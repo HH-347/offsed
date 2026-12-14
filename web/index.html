@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>offsed</title>
+<meta name="claude:search" content="offsed is a free web app that finds and replaces text, or mail-merges a list into a template, in Word, PowerPoint and Excel files while keeping their formatting. Files are processed in the browser with WebAssembly and never uploaded. Changes show as proofreading marks before you download the results.">
+<meta name="description" content="Find and replace text, or mail-merge a list, in Word, PowerPoint and Excel files right in your browser. Formatting stays exactly as it was and files are never uploaded.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600&family=Barlow:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;1,8..60,400&display=swap">
+<style>
+/* offsed: a proof sheet. Non-photo blue (the editor's pencil that never prints) is the brand colour and marks inserted text; red pencil strikes deleted text. */
+:root{color-scheme:light dark;--paper:light-dark(#fff,#10161c);--band:light-dark(#a6daee,#173c4b);--ink:light-dark(#16202a,#e6ecf0);--mute:light-dark(#5a6672,#9aa8b4);--rule:light-dark(#dde3e8,#27323c);--field:light-dark(#f5f8f9,#17202a);--red:light-dark(#c42f27,#ff7b6f);--ins:light-dark(#cdeaf6,#1f4b5d);--btn:light-dark(#16202a,#e6ecf0);--btn-ink:light-dark(#fff,#10161c);--word:light-dark(#2b579a,#79a6ec);--ppt:light-dark(#c43e1c,#f2896a);--excel:light-dark(#1e7145,#5cc48d);--ui:"Barlow","Bahnschrift","Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;--head:"Barlow Semi Condensed","Bahnschrift","DIN Alternate","PingFang SC","Microsoft YaHei",sans-serif;--serif:"Source Serif 4","Iowan Old Style","Palatino Linotype","Songti SC","SimSun","Noto Serif SC",serif;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--ui);overflow-x:clip}
+button,input,textarea{font:inherit;color:inherit}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+[hidden]{display:none!important}
+p,h1,h2{text-wrap:pretty}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--band)}
+.top .wrap{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px 32px;padding-block:24px 26px}
+.brand{flex:1 1 560px;max-width:760px}
+.brand h1{margin:0;font:600 48px/1.05 var(--head);letter-spacing:-.01em}
+.brand p{margin:10px 0 0;max-width:40em;font-size:17px}
+.brand .safe{margin-top:4px;font-size:15px;color:var(--mute)}
+.nav{display:flex;align-items:center;gap:4px}
+.nav button,.nav a{min-height:44px;padding:0 12px;border:0;border-radius:6px;background:none;cursor:pointer;text-decoration:none;font-weight:500;display:inline-flex;align-items:center}
+.nav button[aria-pressed=true]{background:var(--paper)}
+.nav a{text-decoration:underline;text-underline-offset:3px}
+</style>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">
+      <h1>offsed</h1>
+      <p data-t="tagline">在浏览器里批量修改 Word、PowerPoint、Excel 里的文字，字体、颜色和排版保持不变。</p>
+      <p class="safe" data-t="privacy">文件只在你的浏览器里处理，不会上传到任何地方。</p>
+    </div>
+    <nav class="nav" aria-label="Language">
+      <button type="button" data-lang="zh" aria-pressed="true">中文</button>
+      <button type="button" data-lang="en" aria-pressed="false">English</button>
+      <a href="https://github.com/HH-347/offsed">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--rule);margin-top:20px;overflow-x:auto}
+.tabs button{flex:none;min-height:48px;padding:0 6px;margin-right:18px;border:0;border-bottom:3px solid transparent;background:none;cursor:pointer;font:600 19px/1 var(--head);color:var(--mute)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.work{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:24px 48px;padding:24px 0 48px}
+@media (max-width:880px){.work{grid-template-columns:minmax(0,1fr)}}
+.side{display:flex;flex-direction:column;gap:22px}
+.side h2,.proof h2{margin:0 0 8px;font:600 17px/1.3 var(--head)}
+.hint{margin:0 0 10px;color:var(--mute);font-size:15px}
+.loading{padding:40px 0;color:var(--mute)}
+</style>
+<main class="wrap">
+  <div class="tabs" role="tablist" aria-label="offsed">
+    <button type="button" role="tab" id="tab-replace" aria-controls="replace" aria-selected="true" data-t="tabReplace">替换文字</button>
+    <button type="button" role="tab" id="tab-fill" aria-controls="fill" aria-selected="false" data-t="tabFill">按名单生成</button>
+    <button type="button" role="tab" id="tab-text" aria-controls="text" aria-selected="false" data-t="tabText">查看文字</button>
+  </div>
+  <p class="loading" id="loading" data-t="loading">正在加载…</p>
+
+<style>
+.files{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+.file{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 4px 4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--paper)}
+.file .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .size{color:var(--mute);font-size:14px;flex:none}
+.file.bad{border-color:var(--red)}
+.file .err{display:block;color:var(--red);font-size:14px;white-space:normal}
+.badge{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:4px;color:#fff;font:600 13px/1 var(--head)}
+.badge.word{background:var(--word)}.badge.powerpoint{background:var(--ppt)}.badge.excel{background:var(--excel)}.badge.other,.badge.table{background:var(--mute)}.badge.bad{background:var(--red)}
+.badge{color:var(--btn-ink)}
+.x{flex:none;width:36px;height:36px;border:0;border-radius:6px;background:none;cursor:pointer;color:var(--mute);font-size:20px;line-height:1}
+.x:hover{background:var(--field);color:var(--ink)}
+.drop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px;border:1px dashed var(--mute);border-radius:6px;background:var(--field)}
+.drop.over{background:var(--ins);border-style:solid;border-color:var(--ink)}
+.drop span{color:var(--mute);font-size:15px}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--ink);border-radius:6px;background:var(--paper);cursor:pointer;font-weight:600}
+.btn.main{width:100%;min-height:50px;background:var(--btn);color:var(--btn-ink);font:600 18px/1 var(--head)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.note{margin:6px 0 0;font-size:14px;color:var(--mute)}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.field label{font-weight:600;font-size:15px}
+.field input,.paste{width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--rule);border-radius:6px;background:var(--field);font-size:16px}
+.field input:focus,.paste:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 1px var(--ink)}
+.checks{display:flex;flex-direction:column;gap:2px}
+.check{display:flex;align-items:center;gap:10px;min-height:40px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:var(--ink);margin:0}
+.status{margin:8px 0 0;font-size:15px;color:var(--mute);min-height:1.5em}
+.status.err{color:var(--red)}
+</style>
+  <section class="work" id="replace" role="tabpanel" aria-labelledby="tab-replace" hidden>
+    <div class="side">
+      <div>
+        <h2 data-t="files">文件</h2>
+        <ul class="files" id="r-files"></ul>
+        <p class="note" id="r-sample" data-t="sampleNote" hidden>这些是示例文件，删掉后换成你自己的就行。</p>
+        <div class="drop" id="r-drop" style="margin-top:8px">
+          <button type="button" class="btn" id="r-add" data-t="addFiles">添加文件</button>
+          <span data-t="dropHint">或者把 .docx、.pptx、.xlsx 拖到这里</span>
+          <input type="file" id="r-input" multiple accept=".docx,.docm,.dotx,.pptx,.pptm,.potx,.xlsx,.xlsm,.xltx" hidden>
+        </div>
+      </div>
+      <form id="r-form" autocomplete="off">
+        <div class="field"><label for="find" data-t="find">查找</label><input id="find" type="text" spellcheck="false"></div>
+        <div class="field"><label for="repl" data-t="replaceWith">替换为</label><input id="repl" type="text" spellcheck="false"></div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="regex"><span data-t="regex">正则表达式</span></label>
+          <label class="check"><input type="checkbox" id="ic"><span data-t="ignoreCase">忽略大小写</span></label>
+          <label class="check" id="masters-row" hidden><input type="checkbox" id="masters"><span data-t="masters">包括幻灯片母版和版式</span></label>
+        </div>
+      </form>
+      <div>
+        <button type="button" class="btn main" id="r-run" disabled>替换并下载</button>
+        <p class="status" id="r-status" role="status"></p>
+      </div>
+    </div>
+    <div class="proof" id="r-proof" aria-live="polite"></div>
+  </section>
+
+<style>
+.proof{min-height:320px}
+.total{margin:0 0 4px;font:600 28px/1.1 var(--head)}
+.pfile{display:flex;align-items:center;gap:10px;margin-top:22px;padding-bottom:6px;border-bottom:2px solid var(--ink);font-weight:600}
+.pfile .n{margin-left:auto;font-weight:500;color:var(--mute)}
+.item{display:grid;grid-template-columns:7em minmax(0,1fr);gap:4px 18px;padding:10px 0;border-bottom:1px solid var(--rule)}
+@media (max-width:520px){.item{grid-template-columns:minmax(0,1fr)}}
+.at{font:500 14px/1.6 var(--head);color:var(--mute);overflow-wrap:anywhere}
+.doc{margin:0;font:17px/1.6 var(--serif);overflow-wrap:anywhere;white-space:pre-wrap}
+.doc.clip{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+del{color:var(--red);text-decoration:line-through 2px var(--red)}
+ins{text-decoration:none;background:var(--ins);border-radius:2px;padding:0 1px}
+mark{background:var(--ins);color:inherit;border-radius:2px}
+.empty{padding:32px 0;max-width:46ch;color:var(--mute);font-size:17px}
+.more{padding:10px 0;color:var(--mute);font-size:15px}
+.ph{display:inline-block;margin:0 6px 6px 0;padding:2px 8px;border:1px solid var(--rule);border-radius:999px;font:14px/1.6 var(--mono)}
+.ph.miss{border-color:var(--red);color:var(--red)}
+.ph.ok{border-color:var(--ink)}
+.step{display:flex;gap:12px}
+.step b{flex:none;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;border:2px solid var(--ink);font:600 16px/1 var(--head)}
+.step>div{flex:1}
+.paste{min-height:96px;resize:vertical;font:15px/1.5 var(--mono)}
+.tbl{width:100%;margin-top:8px;border-collapse:collapse;font-size:14px}
+.tbl th,.tbl td{padding:4px 8px;border-bottom:1px solid var(--rule);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:12em}
+.tbl th.used{box-shadow:inset 0 -3px 0 var(--ins)}
+.scroll{overflow-x:auto}
+.pager{display:flex;align-items:center;gap:8px;margin:0 0 4px}
+.pager span{min-width:7em;text-align:center;color:var(--mute)}
+.pager .btn{min-width:44px;padding:0}
+.fname{margin:6px 0 0;font-size:15px;color:var(--mute);overflow-wrap:anywhere}
+.fname strong{color:var(--ink);font-weight:600}
+</style>
+  <section class="work" id="fill" role="tabpanel" aria-labelledby="tab-fill" hidden>
+    <div class="side">
+      <div class="step"><b>1</b><div>
+        <h2 data-t="step1">模板</h2>
+        <p class="hint" data-t="step1Hint">在 Word、PowerPoint 或 Excel 文件里，用 {{列名}} 标出要填的地方。</p>
+        <ul class="files" id="f-tpl"></ul>
+        <div class="drop" id="f-drop" style="margin-top:8px">
+          <button type="button" class="btn" id="f-add" data-t="chooseTemplate">选择模板</button>
+          <span data-t="dropOne">或者把文件拖到这里</span>
+          <input type="file" id="f-input" accept=".docx,.docm,.dotx,.pptx,.pptm,.potx,.xlsx,.xlsm,.xltx" hidden>
+        </div>
+        <div id="f-ph" style="margin-top:10px"></div>
+      </div></div>
+      <div class="step"><b>2</b><div>
+        <h2 data-t="step2">名单</h2>
+        <p class="hint" data-t="step2Hint">上传 Excel 或 CSV 文件，或者从表格里复制后粘贴到下面。第一行是列名。</p>
+        <ul class="files" id="f-list"></ul>
+        <div class="drop" id="l-drop" style="margin:8px 0">
+          <button type="button" class="btn" id="l-add" data-t="chooseList">选择名单文件</button>
+          <span data-t="dropOne">或者把文件拖到这里</span>
+          <input type="file" id="l-input" accept=".xlsx,.xlsm,.csv,.tsv,.txt" hidden>
+        </div>
+        <label class="sr" for="paste" data-t="pastePh">在这里粘贴表格</label>
+        <textarea class="paste" id="paste" spellcheck="false" placeholder="在这里粘贴表格"></textarea>
+        <div class="scroll" id="f-table"></div>
+      </div></div>
+      <div class="step"><b>3</b><div>
+        <h2 data-t="step3">文件名</h2>
+        <p class="hint" data-t="step3Hint">用 {{列名}} 组成每个文件的名字。</p>
+        <div class="field"><label class="sr" for="pattern" data-t="step3">文件名</label><input id="pattern" type="text" spellcheck="false"></div>
+        <p class="fname" id="f-example"></p>
+        <label class="check" id="f-masters-row" hidden><input type="checkbox" id="f-masters"><span data-t="masters">包括幻灯片母版和版式</span></label>
+        <button type="button" class="btn main" id="f-run" disabled style="margin-top:12px">生成文件</button>
+        <p class="status" id="f-status" role="status"></p>
+      </div></div>
+    </div>
+    <div class="proof" id="f-proof" aria-live="polite"></div>
+  </section>
+
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+  <section class="work" id="text" role="tabpanel" aria-labelledby="tab-text" hidden>
+    <div class="side">
+      <div>
+        <h2 data-t="files">文件</h2>
+        <ul class="files" id="t-files"></ul>
+        <div class="drop" id="t-drop" style="margin-top:8px">
+          <button type="button" class="btn" id="t-add" data-t="addFiles">添加文件</button>
+          <span data-t="dropHint">或者把 .docx、.pptx、.xlsx 拖到这里</span>
+          <input type="file" id="t-input" multiple accept=".docx,.docm,.dotx,.pptx,.pptm,.potx,.xlsx,.xlsm,.xltx" hidden>
+        </div>
+      </div>
+      <div class="field"><label for="filter" data-t="filter">筛选</label><input id="filter" type="search" spellcheck="false"></div>
+      <div class="tools">
+        <button type="button" class="btn" id="t-copy" data-t="copyAll">复制全部文字</button>
+        <button type="button" class="btn" id="t-save" data-t="saveTxt">下载 .txt</button>
+      </div>
+      <p class="status" id="t-status" role="status"></p>
+    </div>
+    <div class="proof" id="t-proof"></div>
+  </section>
+</main>
+
+<style>
+.foot{border-top:1px solid var(--rule)}
+.foot .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;padding-block:20px 32px;color:var(--mute);font-size:15px}
+.foot p{margin:0}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:calc(100% - 32px);padding:10px 16px;border-radius:6px;background:var(--btn);color:var(--btn-ink);font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+</style>
+<footer class="foot">
+  <div class="wrap">
+    <p data-t="footer">offsed 是开源软件，使用 MIT 许可。也有命令行版本，可以写进脚本里批量处理。</p>
+    <p><a href="https://github.com/HH-347/offsed" data-t="source">GitHub 上的源代码和命令行版本</a></p>
+  </div>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module">
+/*__GLUE__*/
+const WASM_B64 = "/*__WASM__*/";
+const SAMPLES = /*__SAMPLES__*/;
+/*__APP__*/
+</script>
+</body>
+</html>

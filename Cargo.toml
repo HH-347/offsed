@@ -5,21 +5,44 @@ edition = "2024"
 description = "sed for Office files: read, find-and-replace and mail-merge .docx/.pptx/.xlsx while keeping formatting"
 license = "MIT"
 readme = "README.md"
+repository = "https://github.com/HH-347/offsed"
 keywords = ["docx", "pptx", "xlsx", "office", "cli"]
 categories = ["command-line-utilities", "text-processing"]
+
+[workspace]
+members = [".", "web"]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "offsed"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:glob", "dep:serde_json"]
 
 [dependencies]
 anyhow = "1.0.105"
 calamine = "0.40.0"
-clap = { version = "4.6.10", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"], optional = true }
 csv = "1.4.0"
-glob = "0.3.4"
+glob = { version = "0.3.4", optional = true }
 quick-xml = { version = "0.37", default-features = false }
 regex = "1.13.2"
-serde_json = "1.0.157"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+serde_json = { version = "1.0.157", optional = true }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [profile.release]
 lto = true
 strip = true
 codegen-units = 1
+
+# Small WebAssembly build for the web app: cargo build -p offsed-web --profile web
+[profile.web]
+inherits = "release"
+opt-level = "s"
+panic = "abort"
+strip = false

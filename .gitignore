@@ -1,2 +1,4 @@
 target/
 *.offsed-tmp
+web/pkg/
+dist/

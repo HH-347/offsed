@@ -1,0 +1,16 @@
+[package]
+name = "offsed-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "WebAssembly bindings that power the offsed web app"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1.0.105"
+offsed = { path = "..", default-features = false }
+serde_json = "1.0.157"
+wasm-bindgen = "0.2.130"

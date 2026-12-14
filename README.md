@@ -75,6 +75,10 @@ Bob,2027-01-01,5
 
 makes `out/Alice invitation.docx`, `out/Bob invitation.docx`, … `{{_n}}` is the row number. A replacement takes the formatting of the first character of its placeholder.
 
+## Web app
+
+The [`web`](web) folder builds the same tools as a single web page: the Rust code is compiled to WebAssembly, so files are processed in the browser and never uploaded. Run `web/build.sh` (needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`); the page lands in `dist/index.html` and also works when opened straight from disk.
+
 ## Limits
 
 - Text is matched within one paragraph (or one Excel cell). A line break inside a paragraph also splits it.

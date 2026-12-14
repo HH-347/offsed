@@ -1,0 +1,222 @@
+//! WebAssembly bindings for the offsed web app. Everything runs in the
+//! browser: files are read, changed and zipped here and never uploaded.
+
+use offsed::{Bundle, Package};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use wasm_bindgen::prelude::*;
+
+fn err(e: anyhow::Error) -> JsError {
+    JsError::new(&format!("{e:#}"))
+}
+
+/// Byte offset in `s` -> UTF-16 offset, which is how JavaScript indexes strings.
+fn u16_at(s: &str, byte: usize) -> usize {
+    s[..byte].encode_utf16().count()
+}
+
+/// An opened Word, PowerPoint or Excel file.
+#[wasm_bindgen]
+pub struct Doc {
+    pkg: Package,
+}
+
+/// The result of a replace: the new file and how many replacements were made.
+#[wasm_bindgen]
+pub struct Edited {
+    bytes: Vec<u8>,
+    count: usize,
+}
+
+#[wasm_bindgen]
+impl Edited {
+    #[wasm_bindgen(getter)]
+    pub fn bytes(&self) -> Vec<u8> {
+        self.bytes.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn count(&self) -> usize {
+        self.count
+    }
+}
+
+#[wasm_bindgen]
+impl Doc {
+    #[wasm_bindgen(constructor)]
+    pub fn new(data: Vec<u8>) -> Result<Doc, JsError> {
+        Ok(Doc {
+            pkg: Package::from_bytes(data).map_err(err)?,
+        })
+    }
+
+    /// "word", "powerpoint" or "excel".
+    #[wasm_bindgen(getter)]
+    pub fn kind(&self) -> String {
+        self.pkg.kind.name().to_string()
+    }
+
+    /// All visible text as JSON: `[{"at": "slide1", "text": "..."}]`.
+    pub fn dump(&self, masters: bool) -> Result<String, JsError> {
+        let items = offsed::dump(&self.pkg, masters).map_err(err)?;
+        let v: Vec<Value> = items
+            .into_iter()
+            .map(|i| json!({ "at": i.at, "text": i.text }))
+            .collect();
+        Ok(Value::Array(v).to_string())
+    }
+
+    /// What a replace would change, as JSON:
+    /// `{"count": n, "items": [{"at", "before", "after", "del": [[s,e]], "ins": [[s,e]]}], "more": n}`.
+    /// `del` marks the matches in `before`, `ins` the new text in `after` (UTF-16 offsets).
+    pub fn preview(
+        &self,
+        find: &str,
+        replace: &str,
+        regex: bool,
+        ignore_case: bool,
+        masters: bool,
+        limit: usize,
+    ) -> Result<String, JsError> {
+        let finder = offsed::replace_finder(find, replace, regex, ignore_case).map_err(err)?;
+        self.preview_with(&finder, masters, limit)
+    }
+
+    /// What filling this template from one row would change (same JSON as `preview`).
+    pub fn preview_fill(&self, row: &str, masters: bool, limit: usize) -> Result<String, JsError> {
+        let row: HashMap<String, String> =
+            serde_json::from_str(row).map_err(|e| JsError::new(&format!("bad row: {e}")))?;
+        let finder = offsed::fill_finder(&row);
+        self.preview_with(&finder, masters, limit)
+    }
+
+    /// Replace text everywhere in the file and return the new file.
+    pub fn replace(
+        &self,
+        find: &str,
+        replace: &str,
+        regex: bool,
+        ignore_case: bool,
+        masters: bool,
+    ) -> Result<Edited, JsError> {
+        let finder = offsed::replace_finder(find, replace, regex, ignore_case).map_err(err)?;
+        let (bytes, count) = offsed::edit_to_bytes(&self.pkg, masters, &finder).map_err(err)?;
+        Ok(Edited { bytes, count })
+    }
+
+    /// Placeholder names in this template as JSON, e.g. `["date","name"]`.
+    pub fn placeholders(&self, masters: bool) -> Result<String, JsError> {
+        let found = offsed::placeholders(&self.pkg, masters).map_err(err)?;
+        Ok(json!(found).to_string())
+    }
+
+    /// Fill this template from one row, given as a JSON object of column -> value.
+    pub fn fill(&self, row: &str, masters: bool) -> Result<Vec<u8>, JsError> {
+        let row: HashMap<String, String> =
+            serde_json::from_str(row).map_err(|e| JsError::new(&format!("bad row: {e}")))?;
+        let finder = offsed::fill_finder(&row);
+        let (bytes, _) = offsed::edit_to_bytes(&self.pkg, masters, &finder).map_err(err)?;
+        Ok(bytes)
+    }
+}
+
+impl Doc {
+    fn preview_with(
+        &self,
+        finder: &dyn Fn(&str) -> Vec<offsed::Hit>,
+        masters: bool,
+        limit: usize,
+    ) -> Result<String, JsError> {
+        let mut count = 0;
+        let mut items = Vec::new();
+        let mut more = 0;
+        for p in offsed::paragraphs(&self.pkg, masters).map_err(err)? {
+            let hits: Vec<_> = finder(&p.text).into_iter().filter(|h| h.0 < h.1).collect();
+            if hits.is_empty() {
+                continue;
+            }
+            count += hits.len();
+            if items.len() >= limit {
+                more += 1;
+                continue;
+            }
+            let mut after = String::new();
+            let mut del = Vec::new();
+            let mut ins = Vec::new();
+            let mut cur = 0;
+            for (s, e, rep) in &hits {
+                after.push_str(&p.text[cur..*s]);
+                del.push(json!([u16_at(&p.text, *s), u16_at(&p.text, *e)]));
+                let a = after.len();
+                after.push_str(rep);
+                ins.push(json!([u16_at(&after, a), u16_at(&after, after.len())]));
+                cur = *e;
+            }
+            after.push_str(&p.text[cur..]);
+            items.push(json!({
+                "at": p.at, "before": p.text, "after": after, "del": del, "ins": ins,
+            }));
+        }
+        Ok(json!({ "count": count, "items": items, "more": more }).to_string())
+    }
+}
+
+/// Read mail-merge data (CSV, tab-separated text, or an Excel workbook) as JSON:
+/// `{"headers": [...], "rows": [[...]]}`.
+#[wasm_bindgen]
+pub fn read_table(data: &[u8]) -> Result<String, JsError> {
+    let t = offsed::read_table(data).map_err(err)?;
+    Ok(json!({ "headers": t.headers, "rows": t.rows }).to_string())
+}
+
+/// Fill `{{column}}` placeholders in a file-name pattern and make it safe to save.
+#[wasm_bindgen]
+pub fn file_name(pattern: &str, row: &str) -> Result<String, JsError> {
+    let row: HashMap<String, String> =
+        serde_json::from_str(row).map_err(|e| JsError::new(&format!("bad row: {e}")))?;
+    Ok(offsed::safe_name(&offsed::fill_text(pattern, &row)))
+}
+
+/// Collects files into one zip for a single download.
+#[wasm_bindgen]
+pub struct ZipBuilder {
+    inner: Option<Bundle>,
+}
+
+impl Default for ZipBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl ZipBuilder {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ZipBuilder {
+        ZipBuilder {
+            inner: Some(Bundle::new()),
+        }
+    }
+
+    pub fn add(&mut self, name: &str, data: &[u8]) -> Result<(), JsError> {
+        let b = self
+            .inner
+            .as_mut()
+            .ok_or_else(|| JsError::new("zip already finished"))?;
+        b.add(name, data).map_err(err)
+    }
+
+    pub fn finish(&mut self) -> Result<Vec<u8>, JsError> {
+        let b = self
+            .inner
+            .take()
+            .ok_or_else(|| JsError::new("zip already finished"))?;
+        b.finish().map_err(err)
+    }
+}
+
+/// The offsed version, e.g. "0.1.0".
+#[wasm_bindgen]
+pub fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}

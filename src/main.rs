@@ -1,13 +1,8 @@
-mod ooxml;
-mod text;
-
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use ooxml::{Kind, Package};
-use regex::{Regex, RegexBuilder};
-use std::collections::{BTreeSet, HashMap};
+use offsed::{Hit, Package};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use text::Hit;
 
 /// sed for Office files: read, find-and-replace and mail-merge .docx / .pptx / .xlsx
 /// without Microsoft Office, keeping every font, colour and layout intact.
@@ -58,11 +53,12 @@ enum Cmd {
         #[arg(long)]
         masters: bool,
     },
-    /// Make one file per CSV row by filling {{column}} placeholders in a template
+    /// Make one file per row by filling {{column}} placeholders in a template
     Fill {
         /// Template .docx / .pptx / .xlsx containing {{column}} placeholders
         template: PathBuf,
-        /// CSV file; the first row holds the column names
+        /// The data: a CSV or tab-separated file, or an Excel workbook (first sheet).
+        /// The first row holds the column names.
         data: PathBuf,
         /// Output folder
         #[arg(short, long, default_value = "out")]
@@ -101,29 +97,7 @@ fn run(cli: Cli) -> Result<()> {
             dry_run,
             masters,
         } => {
-            let pat = if regex {
-                find.clone()
-            } else {
-                regex::escape(&find)
-            };
-            let re = RegexBuilder::new(&pat)
-                .case_insensitive(ignore_case)
-                .build()
-                .context("invalid pattern")?;
-            let finder = move |s: &str| -> Vec<Hit> {
-                re.captures_iter(s)
-                    .map(|c| {
-                        let m = c.get(0).unwrap();
-                        let mut out = String::new();
-                        if regex {
-                            c.expand(&replace, &mut out);
-                        } else {
-                            out.push_str(&replace);
-                        }
-                        (m.start(), m.end(), out)
-                    })
-                    .collect()
-            };
+            let finder = offsed::replace_finder(&find, &replace, regex, ignore_case)?;
             let files = expand_globs(files)?;
             if let Some(d) = &out_dir {
                 std::fs::create_dir_all(d)?;
@@ -214,7 +188,8 @@ fn sibling(f: &Path, suffix: &str) -> PathBuf {
     f.with_file_name(name)
 }
 
-/// Apply `finder` to every text part. Writes to `dest` when given and something changed.
+/// Apply `finder` to a file. Writes to `dest` when given and something changed
+/// (or always, with `always_write`).
 fn edit_file(
     src: &Path,
     dest: Option<&Path>,
@@ -223,16 +198,7 @@ fn edit_file(
     finder: &dyn Fn(&str) -> Vec<Hit>,
 ) -> Result<usize> {
     let pkg = Package::open(src)?;
-    let mut changed = HashMap::new();
-    let mut count = 0;
-    for part in pkg.text_parts(masters) {
-        let xml = pkg.read(&part)?;
-        let (new, n) = text::rewrite(&xml, finder).with_context(|| format!("in {part}"))?;
-        count += n;
-        if let Some(new) = new {
-            changed.insert(part, new);
-        }
-    }
+    let (changed, count) = offsed::edit(&pkg, masters, finder)?;
     if let Some(dest) = dest
         && (!changed.is_empty() || always_write)
     {
@@ -241,95 +207,19 @@ fn edit_file(
     Ok(count)
 }
 
-fn col_name(mut c: u32) -> String {
-    let mut s = Vec::new();
-    loop {
-        s.push(b'A' + (c % 26) as u8);
-        if c < 26 {
-            break;
-        }
-        c = c / 26 - 1;
-    }
-    s.reverse();
-    String::from_utf8(s).unwrap()
-}
-
-fn cell_text(v: &calamine::Data) -> String {
-    match v {
-        calamine::Data::DateTime(dt) if dt.is_datetime() => {
-            let (y, mo, d, h, mi, s, _) = dt.to_ymd_hms_milli();
-            if (h, mi, s) == (0, 0, 0) {
-                format!("{y:04}-{mo:02}-{d:02}")
-            } else {
-                format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")
-            }
-        }
-        other => other.to_string(),
-    }
-}
-
-fn emit(json: bool, place: &str, text: &str) {
-    if json {
-        println!("{}", serde_json::json!({ "at": place, "text": text }));
-    } else {
-        println!("[{place}] {text}");
-    }
-}
-
 fn dump(file: &Path, json: bool, masters: bool) -> Result<()> {
-    use calamine::{Reader, open_workbook_auto};
     let pkg = Package::open(file)?;
-    if pkg.kind == Kind::Excel {
-        let mut wb = open_workbook_auto(file)?;
-        for sheet in wb.sheet_names() {
-            let range = wb.worksheet_range(&sheet)?;
-            let (r0, c0) = range.start().unwrap_or((0, 0));
-            for (r, c, v) in range.cells() {
-                let s = cell_text(v);
-                if !s.is_empty() {
-                    let at = format!("{sheet}!{}{}", col_name(c0 + c as u32), r0 + r as u32 + 1);
-                    emit(json, &at, &s);
-                }
-            }
-        }
-    }
-    for part in pkg.text_parts(masters) {
-        // Excel cells were printed above; only shapes and charts remain.
-        if pkg.kind == Kind::Excel
-            && (part.starts_with("xl/worksheets/") || part == "xl/sharedStrings.xml")
-        {
-            continue;
-        }
-        let xml = pkg.read(&part)?;
-        let label = part
-            .trim_end_matches(".xml")
-            .rsplit('/')
-            .next()
-            .unwrap_or(&part)
-            .to_string();
-        for g in text::scan(&xml)? {
-            let t = text::joined(&g);
-            if !t.trim().is_empty() {
-                emit(json, &label, &t);
-            }
+    for item in offsed::dump(&pkg, masters)? {
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "at": item.at, "text": item.text })
+            );
+        } else {
+            println!("[{}] {}", item.at, item.text);
         }
     }
     Ok(())
-}
-
-fn safe_name(s: &str) -> String {
-    let s: String = s
-        .chars()
-        .map(|c| {
-            if "<>:\"/\\|?*".contains(c) || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let s = s.trim().trim_end_matches('.').to_string();
-    if s.is_empty() { "untitled".into() } else { s }
 }
 
 fn fill(
@@ -339,36 +229,21 @@ fn fill(
     name: Option<String>,
     masters: bool,
 ) -> Result<()> {
-    let ph = Regex::new(r"\{\{\s*([^{}]+?)\s*\}\}").unwrap();
-    let mut rdr =
-        csv::Reader::from_path(data).with_context(|| format!("cannot read {}", data.display()))?;
-    const CSV_HINT: &str = "if the CSV came from Excel, save it as \"CSV UTF-8\"";
-    let headers: Vec<String> = rdr
-        .headers()
-        .context(CSV_HINT)?
-        .iter()
-        .map(|h| h.trim().trim_start_matches('\u{feff}').to_string())
-        .collect();
+    let bytes = std::fs::read(data).with_context(|| format!("cannot read {}", data.display()))?;
+    let table = offsed::read_table(&bytes).with_context(|| data.display().to_string())?;
 
-    // Warn about placeholders in the template that the CSV does not provide.
+    // Warn about placeholders in the template that the data does not provide.
     let pkg = Package::open(template)?;
-    let mut found = BTreeSet::new();
-    for part in pkg.text_parts(masters) {
-        for g in text::scan(&pkg.read(&part)?)? {
-            for c in ph.captures_iter(&text::joined(&g)) {
-                found.insert(c[1].to_string());
-            }
-        }
-    }
+    let found = offsed::placeholders(&pkg, masters)?;
     if found.is_empty() {
         bail!("no {{{{placeholders}}}} found in {}", template.display());
     }
     let missing: Vec<_> = found
         .iter()
-        .filter(|k| *k != "_n" && !headers.contains(k))
+        .filter(|k| *k != "_n" && !table.headers.contains(k))
         .collect();
     if !missing.is_empty() {
-        eprintln!("warning: no CSV column for {missing:?}; those placeholders are left as is");
+        eprintln!("warning: no column for {missing:?}; those placeholders are left as is");
     }
 
     std::fs::create_dir_all(out_dir)?;
@@ -383,23 +258,10 @@ fn fill(
         .to_string_lossy()
         .into_owned();
     let mut used = BTreeSet::new();
-    let mut n = 0;
-    for (i, rec) in rdr.records().enumerate() {
-        let rec = rec.context(CSV_HINT)?;
-        let mut row: HashMap<String, String> = headers
-            .iter()
-            .cloned()
-            .zip(rec.iter().map(str::to_string))
-            .collect();
-        row.insert("_n".into(), format!("{}", i + 1));
-        let sub = |s: &str| -> String {
-            ph.replace_all(s, |c: &regex::Captures| {
-                row.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_string())
-            })
-            .into_owned()
-        };
+    for i in 0..table.rows.len() {
+        let row = table.row_map(i);
         let base = match &name {
-            Some(p) => safe_name(&sub(p)),
+            Some(p) => offsed::safe_name(&offsed::fill_text(p, &row)),
             None => format!("{stem}-{:03}", i + 1),
         };
         // Avoid overwriting when two rows produce the same name.
@@ -409,17 +271,10 @@ fn fill(
             file = format!("{base} ({k}).{ext}");
             k += 1;
         }
-        let finder = |s: &str| -> Vec<Hit> {
-            ph.captures_iter(s)
-                .filter_map(|c| {
-                    let m = c.get(0).unwrap();
-                    row.get(&c[1]).map(|v| (m.start(), m.end(), v.clone()))
-                })
-                .collect()
-        };
-        edit_file(template, Some(&out_dir.join(&file)), masters, true, &finder)?;
-        n += 1;
+        let finder = offsed::fill_finder(&row);
+        let (changed, _) = offsed::edit(&pkg, masters, &finder)?;
+        pkg.save(&out_dir.join(&file), &changed)?;
     }
-    println!("made {n} file(s) in {}", out_dir.display());
+    println!("made {} file(s) in {}", table.rows.len(), out_dir.display());
     Ok(())
 }

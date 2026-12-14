@@ -5,8 +5,7 @@
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use std::sync::LazyLock;
 use zip::write::SimpleFileOptions;
@@ -17,6 +16,16 @@ pub enum Kind {
     Word,
     PowerPoint,
     Excel,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Word => "word",
+            Kind::PowerPoint => "powerpoint",
+            Kind::Excel => "excel",
+        }
+    }
 }
 
 pub struct Package {
@@ -54,19 +63,32 @@ fn part_rank(name: &str) -> (u8, u64) {
     (group, n)
 }
 
+/// True if the bytes look like a zip file (every Office Open XML file is one).
+pub fn is_zip(data: &[u8]) -> bool {
+    data.starts_with(b"PK\x03\x04")
+}
+
 impl Package {
+    /// Read a package from a file on disk.
     pub fn open(path: &Path) -> Result<Self> {
-        let mut bytes = Vec::new();
-        File::open(path)
-            .with_context(|| format!("cannot open {}", path.display()))?
-            .read_to_end(&mut bytes)?;
-        let archive = ZipArchive::new(std::io::Cursor::new(&bytes)).with_context(|| {
-            format!(
-                "{} is not an Office file (.docx/.pptx/.xlsx)",
-                path.display()
-            )
-        })?;
-        let names: Vec<String> = archive.file_names().map(str::to_string).collect();
+        let bytes =
+            std::fs::read(path).with_context(|| format!("cannot open {}", path.display()))?;
+        Self::from_bytes(bytes).with_context(|| path.display().to_string())
+    }
+
+    /// Read a package from memory.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self> {
+        if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
+            bail!(
+                "this is an old binary Office file (.doc/.ppt/.xls); save it as .docx/.pptx/.xlsx first"
+            );
+        }
+        let archive = ZipArchive::new(Cursor::new(&bytes))
+            .context("not an Office file (.docx/.pptx/.xlsx)")?;
+        let names = archive
+            .file_names()
+            .map(|n| n.map(|n| n.into_owned()))
+            .collect::<Result<Vec<String>, _>>()?;
         let has = |n: &str| names.iter().any(|x| x == n);
         let kind = if has("word/document.xml") {
             Kind::Word
@@ -75,9 +97,14 @@ impl Package {
         } else if has("xl/workbook.xml") {
             Kind::Excel
         } else {
-            bail!("{} is not a Word, PowerPoint or Excel file", path.display());
+            bail!("not a Word, PowerPoint or Excel file");
         };
         Ok(Self { kind, names, bytes })
+    }
+
+    /// The original file bytes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
     }
 
     /// The XML parts that hold visible text, in reading order.
@@ -120,35 +147,40 @@ impl Package {
     }
 
     pub fn read(&self, name: &str) -> Result<Vec<u8>> {
-        let mut archive = ZipArchive::new(std::io::Cursor::new(&self.bytes))?;
+        let mut archive = ZipArchive::new(Cursor::new(&self.bytes))?;
         let mut f = archive.by_name(name)?;
         let mut out = Vec::with_capacity(f.size() as usize);
         f.read_to_end(&mut out)?;
         Ok(out)
     }
 
-    /// Write a copy of the package with some parts replaced.
+    /// A copy of the package with some parts replaced, as bytes.
+    pub fn to_bytes(&self, changed: &HashMap<String, Vec<u8>>) -> Result<Vec<u8>> {
+        if changed.is_empty() {
+            return Ok(self.bytes.clone());
+        }
+        let mut archive = ZipArchive::new(Cursor::new(&self.bytes))?;
+        let mut w = ZipWriter::new(Cursor::new(Vec::with_capacity(self.bytes.len() + 1024)));
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        for i in 0..archive.len() {
+            let name = archive.by_index_raw(i)?.name()?.into_owned();
+            if let Some(data) = changed.get(&name) {
+                w.start_file(name, opts)?;
+                w.write_all(data)?;
+            } else {
+                let f = archive.by_index_raw(i)?;
+                w.raw_copy_file(f)?;
+            }
+        }
+        Ok(w.finish()?.into_inner())
+    }
+
+    /// Write a copy of the package with some parts replaced to a file.
     pub fn save(&self, path: &Path, changed: &HashMap<String, Vec<u8>>) -> Result<()> {
-        let mut archive = ZipArchive::new(std::io::Cursor::new(&self.bytes))?;
+        let data = self.to_bytes(changed)?;
         // Write to a temp file first so a failure never leaves a broken file behind.
         let tmp = path.with_extension("offsed-tmp");
-        {
-            let mut w = ZipWriter::new(
-                File::create(&tmp).with_context(|| format!("cannot write {}", tmp.display()))?,
-            );
-            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-            for i in 0..archive.len() {
-                let name = archive.by_index_raw(i)?.name().to_string();
-                if let Some(data) = changed.get(&name) {
-                    w.start_file(name, opts)?;
-                    w.write_all(data)?;
-                } else {
-                    let f = archive.by_index_raw(i)?;
-                    w.raw_copy_file(f)?;
-                }
-            }
-            w.finish()?;
-        }
+        std::fs::write(&tmp, data).with_context(|| format!("cannot write {}", tmp.display()))?;
         if let Err(e) = std::fs::rename(&tmp, path) {
             let _ = std::fs::remove_file(&tmp);
             return Err(e).with_context(|| {
@@ -156,5 +188,36 @@ impl Package {
             });
         }
         Ok(())
+    }
+}
+
+/// Builds a zip file in memory, e.g. to download many results at once.
+pub struct Bundle {
+    w: ZipWriter<Cursor<Vec<u8>>>,
+}
+
+impl Default for Bundle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Bundle {
+    pub fn new() -> Self {
+        Self {
+            w: ZipWriter::new(Cursor::new(Vec::new())),
+        }
+    }
+
+    pub fn add(&mut self, name: &str, data: &[u8]) -> Result<()> {
+        // Office files are already compressed, so storing them is fast and loses nothing.
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        self.w.start_file(name, opts)?;
+        self.w.write_all(data)?;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<Vec<u8>> {
+        Ok(self.w.finish()?.into_inner())
     }
 }
