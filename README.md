@@ -34,6 +34,10 @@ Download a binary from [Releases](../../releases), or with Rust installed:
 cargo install --git https://github.com/HH-347/offsed
 ```
 
+### Try the examples
+
+The [`examples`](examples) folder has a Word invitation template, a guest list, a slide deck and a spreadsheet. On Windows, double-click `examples\demo.bat` next to `offsed.exe`; it runs `dump`, `replace` and `fill` and opens the results.
+
 ## Usage
 
 ### Print all text
@@ -86,6 +90,10 @@ MIT
 ## 中文说明
 
 **Office 文件版的 `sed`。** 一个命令行程序搞定 Word、PowerPoint、Excel：查看文字、批量替换、按表格批量生成文件。不需要装 Office，也不需要 Python。改完以后字体、颜色、排版完全不变。
+
+### 快速试用
+
+`examples` 文件夹里有请柬模板、宾客名单、PPT 和 Excel 示例。Windows 上双击 `examples\demo.bat`（和 `offsed.exe` 放在一起），就能看到三个命令的效果，结果会自动打开。
 
 ### 常用命令
 

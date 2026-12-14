@@ -11,3 +11,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test
       - run: cargo build --release
+      - name: run the examples end to end
+        shell: bash
+        working-directory: examples
+        run: |
+          bin=../target/release/offsed
+          $bin dump invitation.docx
+          $bin dump deck.pptx
+          $bin dump budget.xlsx
+          $bin replace ACME Globex deck.pptx budget.xlsx -o ../e2e
+          $bin fill invitation.docx guests.csv -o ../e2e --name "{{name}} invitation"
+          ls ../e2e
+      - name: package a test build
+        shell: bash
+        run: |
+          mkdir -p dist/examples
+          cp target/release/offsed target/release/offsed.exe dist/ 2>/dev/null || true
+          cp examples/* dist/examples/
+          cp README.md LICENSE dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offsed-test-build-${{ runner.os }}
+          path: dist/
