@@ -5,9 +5,9 @@
 - 平时常用的都有：改字体字号、加粗、颜色、对齐、编号、缩进、行距、标题，插图片和表格，查找替换，打印和导出 PDF。
 - 批注、修订、文本框、公式这些改不了，会显示成灰色，保存时原样留着。页眉页脚暂时只能看。
 
-**Preview.** A small Word editor that needs no Office. Download the `.exe` below and run it; there is nothing to install, and it works offline.
+**Test version.** Edit Word files without Office. Download the `.exe` below and double-click it. Nothing to install, and it works offline.
 
-- Needs WebView2, which Windows 10 and 11 already include.
-- Not code-signed yet: SmartScreen may warn (choose *More info*, then *Run anyway*), and a PC with Smart App Control turned on blocks it.
-- Edits `.docx`: fonts, sizes, bold, italic, underline, colours, alignment, lists, indents, line spacing, heading styles, pictures, tables, page breaks, links, find and replace, print and PDF.
-- Comments, tracked changes, text boxes and equations show in grey and are kept as they are. Headers and footers can be seen but not changed yet.
+- It uses WebView2, which Windows 10 and 11 already have.
+- It isn't code-signed yet. Windows may say "Windows protected your PC": click *More info*, then *Run anyway*. PCs with Smart App Control turned on will block it.
+- Covers the everyday things: fonts and sizes, bold, colours, alignment, lists, indents, line spacing, headings, pictures, tables, find and replace, printing and PDF.
+- Comments, tracked changes, text boxes and equations can't be edited. They show in grey and are saved as they were. Headers and footers can be seen but not edited yet.
