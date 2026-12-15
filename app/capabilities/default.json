@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "What the editor page may do: listen for window events (closing, dropped files).",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

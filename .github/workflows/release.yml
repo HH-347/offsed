@@ -23,12 +23,12 @@ jobs:
       - name: package
         shell: bash
         run: |
-          name=offsed-${{ github.ref_name }}-${{ matrix.target }}
+          name=offsed-cli-${{ github.ref_name }}-${{ matrix.target }}
           mkdir "$name"
           cp target/${{ matrix.target }}/release/offsed${{ matrix.ext }} README.md LICENSE "$name"/
           if [ "${{ runner.os }}" = "Windows" ]; then 7z a "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            offsed-*.zip
-            offsed-*.tar.gz
+            offsed-cli-*.zip
+            offsed-cli-*.tar.gz

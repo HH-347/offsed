@@ -2,3 +2,7 @@ target/
 *.offsed-tmp
 web/pkg/
 dist/
+editor/node_modules/
+editor/dist/
+app/target/
+app/gen/

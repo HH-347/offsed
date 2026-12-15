@@ -1,0 +1,34 @@
+[package]
+name = "offsed-app"
+version = "0.1.0"
+edition = "2024"
+description = "offsed: a small Word editor that needs no Office"
+license = "MIT"
+repository = "https://github.com/HH-347/offsed"
+publish = false
+
+# The desktop app is built on its own (it needs a system web view), not with the library.
+[workspace]
+
+[[bin]]
+name = "offsed"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-dialog = "2.9.0"
+
+[features]
+default = ["custom-protocol"]
+# serve the built editor page from inside the program (off only for `tauri dev`)
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

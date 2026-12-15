@@ -53,6 +53,15 @@ enum Cmd {
         #[arg(long)]
         masters: bool,
     },
+    /// Open a Word file in the editor model and save it again (for testing)
+    #[command(hide = true)]
+    DocxRoundtrip {
+        input: PathBuf,
+        output: PathBuf,
+        /// Print the editor model as JSON instead
+        #[arg(long)]
+        model: bool,
+    },
     /// Make one file per row by filling {{column}} placeholders in a template
     Fill {
         /// Template .docx / .pptx / .xlsx containing {{column}} placeholders
@@ -143,6 +152,19 @@ fn run(cli: Cli) -> Result<()> {
             if failed > 0 {
                 bail!("{failed} file(s) failed");
             }
+            Ok(())
+        }
+        Cmd::DocxRoundtrip {
+            input,
+            output,
+            model,
+        } => {
+            let mut d = offsed::docx::WordDoc::open(std::fs::read(&input)?)?;
+            let m = d.model()?;
+            if model {
+                println!("{}", serde_json::to_string_pretty(&m)?);
+            }
+            std::fs::write(&output, d.save(&m["doc"])?)?;
             Ok(())
         }
         Cmd::Fill {

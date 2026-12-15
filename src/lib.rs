@@ -2,8 +2,10 @@
 //! files while keeping their formatting. Used by the `offsed` command-line
 //! tool and by the web app (compiled to WebAssembly).
 
+pub mod docx;
 pub mod ooxml;
 pub mod text;
+pub mod xml;
 
 use anyhow::{Context, Result, bail};
 use regex::{Regex, RegexBuilder};

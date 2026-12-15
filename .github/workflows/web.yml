@@ -16,16 +16,27 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      - run: web/build.sh dist/index.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the batch tools page also builds the WebAssembly core (web/pkg) the editor uses
+      - run: web/build.sh dist/tools.html
+      - name: editor page
+        working-directory: editor
+        run: |
+          npm ci
+          node build.mjs ../dist/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: offsed-web
-          path: dist/index.html
+          path: |
+            dist/index.html
+            dist/tools.html
       # The built page goes to the gh-pages branch; GitHub Pages can serve it from there.
       - name: publish to the gh-pages branch
         run: |
           cd dist
           git init -q -b gh-pages
-          git add index.html
+          git add index.html tools.html
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Web app built from ${GITHUB_SHA}"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages

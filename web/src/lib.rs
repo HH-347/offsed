@@ -220,3 +220,59 @@ impl ZipBuilder {
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
+
+/// A Word document open in the editor.
+#[wasm_bindgen]
+pub struct WordEditor {
+    doc: offsed::docx::WordDoc,
+}
+
+#[wasm_bindgen]
+impl WordEditor {
+    /// Open a .docx file.
+    #[wasm_bindgen(constructor)]
+    pub fn new(data: Vec<u8>) -> Result<WordEditor, JsError> {
+        Ok(WordEditor {
+            doc: offsed::docx::WordDoc::open(data).map_err(err)?,
+        })
+    }
+
+    /// A new, empty document.
+    pub fn blank() -> Result<WordEditor, JsError> {
+        Ok(WordEditor {
+            doc: offsed::docx::WordDoc::blank().map_err(err)?,
+        })
+    }
+
+    /// The document for the editor, as JSON.
+    pub fn model(&self) -> Result<String, JsError> {
+        Ok(self.doc.model().map_err(err)?.to_string())
+    }
+
+    /// The bytes of a picture, by relationship id (empty if not found).
+    pub fn media(&self, rid: &str) -> Vec<u8> {
+        self.doc.media(rid).map(|m| m.0).unwrap_or_default()
+    }
+
+    /// The MIME type of a picture, by relationship id.
+    pub fn media_type(&self, rid: &str) -> String {
+        self.doc.media(rid).map(|m| m.1).unwrap_or_default()
+    }
+
+    /// Add a picture to the document; returns the id to put in an image node.
+    pub fn add_image(&mut self, data: Vec<u8>, ext: &str) -> String {
+        self.doc.add_image(data, ext)
+    }
+
+    /// A new list that starts again at 1; returns its id for paragraphs.
+    pub fn new_list(&mut self, bullet: bool) -> String {
+        self.doc.new_list(bullet)
+    }
+
+    /// Build the .docx from the edited document JSON.
+    pub fn save(&mut self, doc: &str) -> Result<Vec<u8>, JsError> {
+        let v: serde_json::Value =
+            serde_json::from_str(doc).map_err(|e| JsError::new(&format!("bad document: {e}")))?;
+        self.doc.save(&v).map_err(err)
+    }
+}

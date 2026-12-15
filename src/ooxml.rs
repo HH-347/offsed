@@ -175,6 +175,35 @@ impl Package {
         Ok(w.finish()?.into_inner())
     }
 
+    /// Like [`Package::to_bytes`], and also add new parts at the end.
+    pub fn to_bytes_with(
+        &self,
+        changed: &HashMap<String, Vec<u8>>,
+        added: &[(String, Vec<u8>)],
+    ) -> Result<Vec<u8>> {
+        if added.is_empty() {
+            return self.to_bytes(changed);
+        }
+        let mut archive = ZipArchive::new(Cursor::new(&self.bytes))?;
+        let mut w = ZipWriter::new(Cursor::new(Vec::with_capacity(self.bytes.len() + 4096)));
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        for i in 0..archive.len() {
+            let name = archive.by_index_raw(i)?.name()?.into_owned();
+            if let Some(data) = changed.get(&name) {
+                w.start_file(name, opts)?;
+                w.write_all(data)?;
+            } else {
+                let f = archive.by_index_raw(i)?;
+                w.raw_copy_file(f)?;
+            }
+        }
+        for (name, data) in added {
+            w.start_file(name.as_str(), opts)?;
+            w.write_all(data)?;
+        }
+        Ok(w.finish()?.into_inner())
+    }
+
     /// Write a copy of the package with some parts replaced to a file.
     pub fn save(&self, path: &Path, changed: &HashMap<String, Vec<u8>>) -> Result<()> {
         let data = self.to_bytes(changed)?;
@@ -212,6 +241,14 @@ impl Bundle {
     pub fn add(&mut self, name: &str, data: &[u8]) -> Result<()> {
         // Office files are already compressed, so storing them is fast and loses nothing.
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        self.w.start_file(name, opts)?;
+        self.w.write_all(data)?;
+        Ok(())
+    }
+
+    /// Add a file compressed (for XML and other text).
+    pub fn add_deflated(&mut self, name: &str, data: &[u8]) -> Result<()> {
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         self.w.start_file(name, opts)?;
         self.w.write_all(data)?;
         Ok(())

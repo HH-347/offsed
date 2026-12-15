@@ -1,14 +1,53 @@
 # offsed
 
-**`sed` for Office files.** Read, find-and-replace and mail-merge `.docx`, `.pptx` and `.xlsx` from the command line, with no Microsoft Office, no Python and no LibreOffice. Every font, colour and layout stays exactly as it was.
+**A small Word editor that needs no Office.** Open a `.docx`, change the words and how they look, save. One portable `offsed.exe` that starts in a moment, works offline and installs nothing. The same editor also runs in a web browser.
+
+Excel and PowerPoint are on the way. offsed is free and open source; it is made to solve a problem, not to sell anything.
 
 [中文说明](#中文说明)
+
+## The editor
+
+What you can do, picked from what most people use Word for:
+
+- New, open, save, save as, print and export to PDF (print, then *Save as PDF*)
+- Cut, copy, paste, undo, redo, find and replace
+- Font, size (including Chinese sizes 初号 to 六号), bold, italic, underline, strikethrough, superscript, subscript, font colour, highlight, clear formatting
+- Alignment, bullets, numbering, indent, first-line indent, line spacing, heading styles
+- Pictures (resize by dragging the corner), tables (add and delete rows and columns), page breaks, links
+- Word count, zoom, Chinese and English interface
+
+What it does not edit, it keeps: comments, tracked changes, text boxes, fields and equations show in grey and are saved exactly as they were. Headers and footers show but cannot be changed yet. Old `.doc` files need to be saved as `.docx` first.
+
+### Download
+
+Get `offsed-…-windows-x64.exe` from [Releases](../../releases) and run it; there is no installer. It needs Microsoft Edge WebView2, which Windows 10 and 11 already have. Open a file by dragging it onto the window or onto `offsed.exe`, or with *Open with*.
+
+The program is not code-signed yet, so Windows SmartScreen may warn before the first start, and a PC with Smart App Control turned on blocks it. Until it is signed, the web version below does the same job.
+
+### In a browser
+
+The editor is one self-contained web page. Files are opened and saved on your own computer; nothing is uploaded. Build it with the steps below, then open `editor/dist/index.html`; it works straight from disk, offline too.
+
+### Building
+
+```bash
+web/build.sh dist/tools.html             # the WebAssembly core (needs the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.130)
+cd editor && npm ci && node build.mjs     # the editor page: editor/dist/index.html
+cd ../app && cargo build --release        # the desktop app: app/target/release/offsed.exe
+```
+
+The core that reads and writes Word files is Rust ([`src/docx.rs`](src/docx.rs)); the page uses ProseMirror; the desktop app is [Tauri](https://tauri.app).
+
+## Command line: `sed` for Office files
+
+The `offsed` command reads, finds-and-replaces and mail-merges `.docx`, `.pptx` and `.xlsx` with every font, colour and layout kept exactly as it was.
 
 ```bash
 offsed replace "ACME Corp" "Globex Inc" *.docx *.pptx *.xlsx
 ```
 
-## Why
+### Why
 
 Office tools usually either *read* files or *generate* new ones. Editing an existing file without breaking it is the hard part, because Word and PowerPoint split one line of text across many formatted "runs":
 
@@ -26,9 +65,9 @@ A naive search for `ACME` in the XML finds nothing. `offsed` joins the runs of e
 - Safe by default: writes `NAME-edited.EXT` unless you pass `--in-place`
 - Wildcards like `*.docx` work on Windows too
 
-## Install
+### Install
 
-Download a binary from [Releases](../../releases), or with Rust installed:
+Download `offsed-cli-…` for your system from [Releases](../../releases), or with Rust installed:
 
 ```bash
 cargo install --git https://github.com/HH-347/offsed
@@ -38,9 +77,9 @@ cargo install --git https://github.com/HH-347/offsed
 
 The [`examples`](examples) folder has a Word invitation template, a guest list, a slide deck and a spreadsheet. On Windows, double-click `examples\demo.bat` next to `offsed.exe`; it runs `dump`, `replace` and `fill` and opens the results.
 
-## Usage
+### Usage
 
-### Print all text
+#### Print all text
 
 ```bash
 offsed dump report.docx
@@ -48,7 +87,7 @@ offsed dump deck.pptx --json        # one JSON object per line, good for scripts
 offsed dump budget.xlsx             # every cell with its address, e.g. [Sheet1!B2] 42
 ```
 
-### Find and replace
+#### Find and replace
 
 ```bash
 offsed replace "2025" "2026" deck.pptx                    # writes deck-edited.pptx
@@ -58,7 +97,7 @@ offsed replace -n "TODO" "" *.docx                         # dry run: count only
 offsed replace "Old Brand" "New Brand" deck.pptx --masters # also slide masters and layouts
 ```
 
-### Mail merge: one file per row
+#### Mail merge: one file per row
 
 Put `{{column}}` placeholders in any Word, PowerPoint or Excel file, then:
 
@@ -75,11 +114,11 @@ Bob,2027-01-01,5
 
 makes `out/Alice invitation.docx`, `out/Bob invitation.docx`, … `{{_n}}` is the row number. A replacement takes the formatting of the first character of its placeholder.
 
-## Web app
+### Batch tools in the browser
 
-The [`web`](web) folder builds the same tools as a single web page: the Rust code is compiled to WebAssembly, so files are processed in the browser and never uploaded. Run `web/build.sh` (needs the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`); the page lands in `dist/index.html` and also works when opened straight from disk.
+The [`web`](web) folder builds replace and mail merge as one web page (`web/build.sh dist/tools.html`). Files are processed in the browser and never uploaded.
 
-## Limits
+### Limits
 
 - Text is matched within one paragraph (or one Excel cell). A line break inside a paragraph also splits it.
 - Old binary formats (`.doc`, `.ppt`, `.xls`) are not supported; save them as the newer format first.
@@ -93,13 +132,41 @@ MIT
 
 ## 中文说明
 
+**不用装 Office 的小巧 Word 编辑器。** 打开 `.docx`，改文字、改格式、保存。只有一个 `offsed.exe`，不用安装，断网也能用，打开很快。同一个编辑器也能在浏览器里用。
+
+Excel 和 PowerPoint 正在制作中。offsed 免费开源，是为了帮人解决问题，不是为了卖。
+
+### 能做什么
+
+按大多数人平时用 Word 的功能来做：
+
+- 新建、打开、保存、另存为、打印、导出 PDF（打印时选“另存为 PDF”）
+- 剪切、复制、粘贴、撤销、重做、查找和替换
+- 字体、字号（含初号到六号）、加粗、倾斜、下划线、删除线、上标、下标、字体颜色、突出显示、清除格式
+- 对齐、项目符号、编号、缩进、首行缩进、行距、标题样式
+- 插入图片（拖角改大小）、表格（增删行列）、分页符、链接
+- 字数统计、缩放、中英文界面
+
+改不了的内容会原样保留：批注、修订、文本框、域、公式显示为灰色，保存时一个字都不动。页眉页脚目前只能看。旧的 `.doc` 文件请先另存为 `.docx`。
+
+### 下载
+
+在 [Releases](../../releases) 下载 `offsed-…-windows-x64.exe`，双击就能用，不用安装。需要 WebView2（Windows 10 和 11 自带）。可以把文件拖到窗口或 `offsed.exe` 上打开，也可以用“打开方式”。
+
+程序目前还没有数字签名，第一次运行时 Windows 可能提示风险；开启了“智能应用控制”的电脑会直接拦截。签名之前，可以先用浏览器版，功能一样。
+
+### 命令行工具
+
+另外还有 `offsed` 命令行工具（Releases 里的 `offsed-cli-…`），用来批量替换和批量生成文件：
+
+
 **Office 文件版的 `sed`。** 一个命令行程序搞定 Word、PowerPoint、Excel：查看文字、批量替换、按表格批量生成文件。不需要装 Office，也不需要 Python。改完以后字体、颜色、排版完全不变。
 
-### 快速试用
+#### 快速试用
 
 `examples` 文件夹里有请柬模板、宾客名单、PPT 和 Excel 示例。Windows 上双击 `examples\demo.bat`（和 `offsed.exe` 放在一起），就能看到三个命令的效果，结果会自动打开。
 
-### 常用命令
+#### 常用命令
 
 ```bash
 # 查看文件里的全部文字
@@ -117,6 +184,6 @@ offsed fill 请柬模板.docx 宾客名单.csv -o 输出 --name "{{姓名}} 请�
 
 CSV 可以直接用 Excel 另存为 “CSV UTF-8”，中文不会乱码。
 
-### 为什么不会弄乱格式
+#### 为什么不会弄乱格式
 
 Word 和 PPT 常常把一句话拆成好几段，每段有自己的格式（比如一个字加粗、一个字变红）。`offsed` 会先把同一段落的文字拼起来再查找，替换后写回原来的格式段里；文件中其他内容一个字节都不动。
