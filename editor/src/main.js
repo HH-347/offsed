@@ -1078,13 +1078,14 @@ async function save(as) {
     return true;
   } catch (e) {
     if (e?.code === 'declined') return false;
-    toast(t('saveFailed') + (e?.message || e), 'error');
+    toast(e?.code === 'unavailable' ? t('noDownloads') : t('saveFailed') + (e?.message || e), 'error');
     return false;
   }
 }
 
 function print() {
   if (!view) return;
+  if (!host.canPrint) { toast(t('printFailed'), 'error'); return; }
   try { host.print(); } catch { toast(t('printFailed'), 'error'); }
 }
 

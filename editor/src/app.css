@@ -14,6 +14,8 @@
   --head-font: "Bahnschrift", "Barlow Semi Condensed", "DIN Alternate", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   --doc-fallback: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { font: 13px/1.4 var(--ui-font); color: var(--ink); background: var(--desk); -webkit-font-smoothing: antialiased; }

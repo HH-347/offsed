@@ -58,6 +58,7 @@ const desktop = {
       if (p) open(p);
     });
   },
+  canPrint: true,
   print() { window.print(); },
 };
 
@@ -110,17 +111,20 @@ const browser = {
           await w.close();
           return { name: ref.handle.name, handle: ref.handle };
         }
-      } catch { /* fall back to a download */ }
+      } catch {
+        return this.saveAs(bytes, ref, true); // the file cannot be written: download a copy
+      }
     }
-    return this.saveAs(bytes, ref, true);
+    return this.saveAs(bytes, ref); // a new file: ask where it goes, where the browser can
   },
   async saveAs(bytes, ref, quiet) {
     const name = ref?.name || 'document.docx';
     if (typeof window.claude?.use === 'function') {
       // inside Claude: its downloads ask the person where the file goes
       const dl = await window.claude.use('downloads');
+      if (!dl) throw Object.assign(new Error('downloads unavailable'), { code: 'unavailable' });
       await dl.save({ filename: name, data: new Blob([bytes], { type: DOCX_MIME }) });
-      return { name };
+      return { name, downloaded: true };
     }
     if (canPick && !quiet) {
       try {
@@ -151,6 +155,8 @@ const browser = {
     });
   },
   onFileDrop() { /* handled by the page's own drop events */ },
+  // A page shown inside Claude runs in a frame that may not print.
+  canPrint: !(window.self !== window.top && typeof window.claude?.use === 'function'),
   print() { window.print(); },
 };
 
