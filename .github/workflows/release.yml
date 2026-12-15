@@ -6,6 +6,8 @@ permissions:
   contents: write
 jobs:
   build:
+    # test versions (tags like v0.1.0-preview.1) carry only the desktop app, from app.yml
+    if: ${{ !contains(github.ref_name, '-') }}
     strategy:
       matrix:
         include:
