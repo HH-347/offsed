@@ -62,6 +62,13 @@ enum Cmd {
         #[arg(long)]
         model: bool,
     },
+    #[command(hide = true)]
+    PptxRoundtrip {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long)]
+        model: bool,
+    },
     /// Make one file per row by filling {{column}} placeholders in a template
     Fill {
         /// Template .docx / .pptx / .xlsx containing {{column}} placeholders
@@ -165,6 +172,44 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&m)?);
             }
             std::fs::write(&output, d.save(&m["doc"])?)?;
+            Ok(())
+        }
+        Cmd::PptxRoundtrip {
+            input,
+            output,
+            model,
+        } => {
+            // every shape marked as moved and retyped: the strongest test of writing back
+            let mut d = offsed::pptx::PptDoc::open(std::fs::read(&input)?)?;
+            let m = d.model()?;
+            if model {
+                println!("{}", serde_json::to_string_pretty(&m)?);
+            }
+            let slides: Vec<serde_json::Value> = m["slides"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| {
+                    let shapes: Vec<serde_json::Value> = s["shapes"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|sh| {
+                            let mut sh = sh.clone();
+                            if sh["locked"].as_bool() != Some(true) {
+                                sh["moved"] = serde_json::json!(true);
+                            }
+                            if let Some(doc) = sh["text"].get("doc").cloned() {
+                                sh["text"] = serde_json::json!(true);
+                                sh["doc"] = doc;
+                            }
+                            sh
+                        })
+                        .collect();
+                    serde_json::json!({"key": s["key"], "shapes": shapes})
+                })
+                .collect();
+            std::fs::write(&output, d.save(&serde_json::json!({ "slides": slides }))?)?;
             Ok(())
         }
         Cmd::Fill {

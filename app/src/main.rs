@@ -86,11 +86,11 @@ async fn pick_open(
         .file()
         .add_filter(
             if zh {
-                "Word、Excel 文件"
+                "Word、Excel、PowerPoint 文件"
             } else {
-                "Word and Excel files"
+                "Word, Excel and PowerPoint files"
             },
-            &["docx", "docm", "dotx", "dotm", "xlsx", "xlsm"],
+            &["docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "pptx"],
         )
         .add_filter(if zh { "所有文件" } else { "All files" }, &["*"])
         .blocking_pick_file();

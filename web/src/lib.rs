@@ -276,3 +276,58 @@ impl WordEditor {
         self.doc.save(&v).map_err(err)
     }
 }
+
+/// A PowerPoint file being edited.
+#[wasm_bindgen]
+pub struct SlideEditor {
+    doc: offsed::pptx::PptDoc,
+}
+
+#[wasm_bindgen]
+impl SlideEditor {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: Vec<u8>) -> Result<SlideEditor, JsError> {
+        Ok(SlideEditor {
+            doc: offsed::pptx::PptDoc::open(bytes).map_err(err)?,
+        })
+    }
+
+    pub fn blank() -> Result<SlideEditor, JsError> {
+        Ok(SlideEditor {
+            doc: offsed::pptx::PptDoc::blank().map_err(err)?,
+        })
+    }
+
+    pub fn model(&self) -> Result<String, JsError> {
+        Ok(self.doc.model().map_err(err)?.to_string())
+    }
+
+    pub fn media(&self, key: &str) -> Vec<u8> {
+        self.doc.media(key).map(|m| m.0).unwrap_or_default()
+    }
+
+    pub fn media_type(&self, key: &str) -> String {
+        self.doc
+            .media(key)
+            .map(|m| m.1.to_string())
+            .unwrap_or_default()
+    }
+
+    pub fn add_image(&mut self, bytes: Vec<u8>, ext: &str) -> String {
+        self.doc.add_image(bytes, ext)
+    }
+
+    pub fn new_slide(&mut self, layout: &str) -> Result<String, JsError> {
+        Ok(self.doc.new_slide(layout).map_err(err)?.to_string())
+    }
+
+    pub fn duplicate_slide(&mut self, key: &str) -> Result<String, JsError> {
+        self.doc.duplicate_slide(key).map_err(err)
+    }
+
+    pub fn save(&mut self, edit: &str) -> Result<Vec<u8>, JsError> {
+        let v: serde_json::Value =
+            serde_json::from_str(edit).map_err(|e| JsError::new(&e.to_string()))?;
+        self.doc.save(&v).map_err(err)
+    }
+}

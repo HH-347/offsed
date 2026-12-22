@@ -12,7 +12,7 @@ import {
   deleteRow, deleteColumn, deleteTable,
 } from 'prosemirror-tables';
 
-import initWasm, { WordEditor } from '../../web/pkg/offsed_web.js';
+import initWasm, { WordEditor, SlideEditor } from '../../web/pkg/offsed_web.js';
 import wasmBytes from '../../web/pkg/offsed_web_bg.wasm';
 
 import { schema, theme, session, clipboardSerializer, fontName, HIGHLIGHT_COLORS } from './schema.js';
@@ -20,7 +20,8 @@ import { lists, listPlugin, listOf, kindOf } from './lists.js';
 import * as C from './commands.js';
 import { findPlugin, findKey, setQuery, findNext, replaceCurrent, replaceAll } from './find.js';
 import { t, lang, setLang } from './i18n.js';
-import { icon, WORD_MARK, EXCEL_MARK } from './icons.js';
+import { icon, WORD_MARK, EXCEL_MARK, PPT_MARK } from './icons.js';
+import { Deck } from './slides.js';
 import { host, isDesktop } from './host.js';
 import { openWorkbook, newWorkbook, showWorkbook, unsupportedParts } from './sheet.js';
 
@@ -51,9 +52,11 @@ let zoom = 1;
 const mediaUrls = new Map();
 const app = document.getElementById('app');
 
-let mode = 'word'; // the kind of file that is open: 'word' or 'sheet'
+let mode = 'word'; // the kind of file that is open: 'word', 'sheet' or 'deck'
 let sheet = null; // the open workbook, when mode is 'sheet'
-const isDirty = () => (mode === 'sheet' ? !!sheet?.changed() : !!(view && savedDoc && !view.state.doc.eq(savedDoc)));
+let deck = null; // the open presentation, when mode is 'deck'
+const EXT_OF = { word: 'docx', sheet: 'xlsx', deck: 'pptx' };
+const isDirty = () => (mode === 'sheet' ? !!sheet?.changed() : mode === 'deck' ? !!deck?.dirty : !!(view && savedDoc && !view.state.doc.eq(savedDoc)));
 const twPt = (v) => (Number(v) || 0) / 20;
 
 // ---------------------------------------------------------------- messages
@@ -956,7 +959,7 @@ function count() {
 
 let lastTitle = '';
 function updateTitle() {
-  const name = file?.name || `${t('untitled')}.${mode === 'sheet' ? 'xlsx' : 'docx'}`;
+  const name = file?.name || `${t('untitled')}.${EXT_OF[mode]}`;
   const dirty = isDirty();
   const el = document.getElementById('docname');
   if (el) {
@@ -1000,7 +1003,8 @@ async function openFile(f) {
   const ext = (f.name.split('.').pop() || '').toLowerCase();
   if (ext === 'xlsx' || ext === 'xlsm') return openSheet(f);
   if (ext === 'xls' || ext === 'csv') { toast(t('oldSheet'), 'error'); return; }
-  if (ext === 'pptx' || ext === 'ppt') { toast(t('notYet'), 'error'); return; }
+  if (ext === 'pptx') return openDeck(f);
+  if (ext === 'ppt') { toast(t('notYet'), 'error'); return; }
   if (ext === 'doc') { toast(t('oldFormat'), 'error'); return; }
   if (!(await askToSave())) return;
   let ed;
@@ -1051,6 +1055,40 @@ async function openSheet(f, isNew) {
 
 function closeSheet() {
   if (sheet) { sheet.destroy(); sheet = null; }
+  if (deck) { deck.destroy(); deck = null; }
+}
+
+// ---------------------------------------------------------------- PowerPoint
+
+async function newDeck() {
+  return openDeck({ name: `${t('untitled')}.pptx` }, true);
+}
+
+async function openDeck(f, isNew) {
+  if (!(await askToSave())) return;
+  let ed;
+  try {
+    ed = isNew ? SlideEditor.blank() : new SlideEditor(f.bytes);
+  } catch (e) {
+    toast(t('openFailed') + (e?.message || e), 'error');
+    return;
+  }
+  closeSheet();
+  mode = 'deck';
+  file = isNew ? { name: f.name } : { name: f.name, path: f.path, handle: f.handle };
+  document.body.classList.add('editing');
+  const body = h('div', { class: 'deck' });
+  app.replaceChildren(h('div', { class: 'shell deck-shell' }, topBar(newDeck, false), body));
+  try {
+    deck = new Deck(ed, body, { toast, changed: updateTitle });
+  } catch (e) {
+    toast(t('openFailed') + (e?.message || e), 'error');
+    mode = 'word';
+    showHome();
+    return;
+  }
+  updateTitle();
+  if (!isNew) remember(f);
 }
 
 let sheetShell = null;
@@ -1116,8 +1154,8 @@ function buildBytes() {
 
 async function save(as) {
   let bytes;
-  const kind = mode === 'sheet' ? 'xlsx' : 'docx';
-  if (mode === 'sheet' ? !sheet : !view) return false;
+  const kind = EXT_OF[mode];
+  if (mode === 'sheet' ? !sheet : mode === 'deck' ? !deck : !view) return false;
   // saving over an Excel file would drop the charts and pictures in it
   if (mode === 'sheet' && !as && file.lost?.length && (file.path || file.handle)) {
     const r = await dialog(t('lostTitle'), h('p', { class: 'dialog-text' }, document.getElementById('sheet-note').textContent), [
@@ -1129,7 +1167,7 @@ async function save(as) {
     if (r === 'as') as = true;
   }
   try {
-    bytes = mode === 'sheet' ? sheet.save() : buildBytes();
+    bytes = mode === 'sheet' ? sheet.save() : mode === 'deck' ? deck.save() : buildBytes();
   } catch (e) {
     toast(t('saveFailed') + (e?.message || e), 'error');
     return false;
@@ -1140,7 +1178,7 @@ async function save(as) {
     if (!ref) return false;
     file = { ...file, ...ref };
     if (as && ref.path !== undefined) delete file.handle;
-    if (mode === 'sheet') { sheet.markSaved(); if (as) file.lost = []; } else savedDoc = view.state.doc;
+    if (mode === 'sheet') { sheet.markSaved(); if (as) file.lost = []; } else if (mode === 'deck') deck.markSaved(); else savedDoc = view.state.doc;
     updateTitle();
     toast(ref.downloaded ? t('downloaded', file.name) : t('saved'));
     if (ref.path) remember({ name: file.name, path: ref.path });
@@ -1187,6 +1225,7 @@ function homeScreen() {
       h('div', { class: 'home-actions' },
         h('button', { class: 'big', type: 'button', onclick: newDocument }, h('span', { class: 'big-ic', html: WORD_MARK }), h('span', {}, t('newDoc'))),
         h('button', { class: 'big', type: 'button', onclick: newSheet }, h('span', { class: 'big-ic', html: EXCEL_MARK }), h('span', {}, t('newSheet'))),
+        h('button', { class: 'big', type: 'button', onclick: newDeck }, h('span', { class: 'big-ic', html: PPT_MARK }), h('span', {}, t('newDeck'))),
         h('button', { class: 'big wide', type: 'button', onclick: () => openPicked(host.pickOpen()) }, h('span', { class: 'big-ic', html: icon('open', 'ic xl') }), h('span', {}, t('openFile')))),
       drop,
       recentList.length ? h('section', { class: 'recent' },
@@ -1198,7 +1237,7 @@ function homeScreen() {
             throw e;
           })),
         }, h('span', { class: 'r-name' }, r.name), h('span', { class: 'r-path' }, r.path.replace(/[\\/][^\\/]*$/, ''))))) : null,
-      h('p', { class: 'soon' }, t('soon')),
+      t('soon') ? h('p', { class: 'soon' }, t('soon')) : null,
       h('button', { class: 'lang', type: 'button', onclick: switchLang }, t('lang'))));
   return el;
 }
@@ -1209,7 +1248,9 @@ function switchLang() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
   editorShell = null;
   sheetShell = null;
-  if (mode === 'sheet' && sheet) {
+  if (mode === 'deck' && deck) {
+    toast(t('lang'));
+  } else if (mode === 'sheet' && sheet) {
     // the workbook stays open; only the frame around it is rebuilt
     const el = document.getElementById('sheet');
     const note = document.getElementById('sheet-note');
@@ -1302,7 +1343,7 @@ document.addEventListener('keydown', (e) => {
   const act = {
     s: editing && (() => save(e.shiftKey)),
     o: () => openPicked(host.pickOpen()),
-    n: mode === 'sheet' && editing ? newSheet : newDocument,
+    n: editing && mode === 'sheet' ? newSheet : editing && mode === 'deck' ? newDeck : newDocument,
     p: editing && mode === 'word' && print,
     f: editing && mode === 'word' && (() => openFind(false)),
     h: editing && mode === 'word' && (() => openFind(true)),
@@ -1334,7 +1375,7 @@ host.onFileDrop((path) => openPicked(host.read(path)));
   if (first) await openFile(first);
   else showHome();
   document.getElementById('boot')?.remove();
-  window.offsed = { open: (bytes, name) => openFile({ bytes, name }), save: () => (mode === 'sheet' ? sheet.save() : buildBytes()), view: () => view, sheet: () => sheet, newDocument, newSheet };
+  window.offsed = { open: (bytes, name) => openFile({ bytes, name }), save: () => (mode === 'sheet' ? sheet.save() : mode === 'deck' ? deck.save() : buildBytes()), view: () => view, sheet: () => sheet, deck: () => deck, newDocument, newSheet, newDeck };
 })().catch((e) => {
   app.textContent = `offsed could not start: ${e?.message || e}`;
 });

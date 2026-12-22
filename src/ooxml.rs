@@ -184,11 +184,24 @@ impl Package {
         if added.is_empty() {
             return self.to_bytes(changed);
         }
+        self.rebuild(changed, added, &std::collections::HashSet::new())
+    }
+
+    /// A copy of the package with parts replaced, added and left out.
+    pub fn rebuild(
+        &self,
+        changed: &HashMap<String, Vec<u8>>,
+        added: &[(String, Vec<u8>)],
+        removed: &std::collections::HashSet<String>,
+    ) -> Result<Vec<u8>> {
         let mut archive = ZipArchive::new(Cursor::new(&self.bytes))?;
         let mut w = ZipWriter::new(Cursor::new(Vec::with_capacity(self.bytes.len() + 4096)));
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         for i in 0..archive.len() {
             let name = archive.by_index_raw(i)?.name()?.into_owned();
+            if removed.contains(&name) {
+                continue;
+            }
             if let Some(data) = changed.get(&name) {
                 w.start_file(name, opts)?;
                 w.write_all(data)?;

@@ -132,14 +132,21 @@ function paraAt(state) {
 }
 
 // Is the selection bold (etc.) once paragraph styles are taken into account?
-export function isOn(state, type) {
-  const m = currentMark(state, type);
-  if (m) return m.attrs.on !== false;
-  const p = paraAt(state);
+// Bold or italic from the paragraph's style (Word) or its master look (slides).
+function styleFlag(p, type) {
+  if (p?.attrs.css != null) {
+    return type === 'bold' ? /font-weight:7/.test(p.attrs.css) : type === 'italic' ? /font-style:italic/.test(p.attrs.css) : false;
+  }
   const props = propsOf(p?.attrs.style);
   if (type === 'bold') return !!(props.bold ?? styleInfo.defaults.bold);
   if (type === 'italic') return !!(props.italic ?? styleInfo.defaults.italic);
   return false;
+}
+
+export function isOn(state, type) {
+  const m = currentMark(state, type);
+  if (m) return m.attrs.on !== false;
+  return styleFlag(paraAt(state), type);
 }
 
 export function setMark(type, attrs) {
@@ -162,9 +169,7 @@ export function setMark(type, attrs) {
 export function toggleOnOff(type) {
   return (state, dispatch) => {
     const now = isOn(state, type);
-    const p = paraAt(state);
-    const props = propsOf(p?.attrs.style);
-    const styleOn = !!(type === 'bold' ? props.bold : type === 'italic' ? props.italic : false);
+    const styleOn = styleFlag(paraAt(state), type);
     // back to what the style gives: drop the mark; otherwise say it explicitly
     return setMark(type, !now === styleOn ? null : { on: !now })(state, dispatch);
   };
@@ -208,6 +213,8 @@ export function currentSize(state) {
   const m = currentMark(state, 'size');
   if (m) return m.attrs.pt;
   const p = paraAt(state);
+  const css = p?.attrs.css && /font-size:([\d.]+)pt/.exec(p.attrs.css);
+  if (css) return Number(css[1]);
   return propsOf(p?.attrs.style).pt ?? styleInfo.defaults.pt ?? 11;
 }
 

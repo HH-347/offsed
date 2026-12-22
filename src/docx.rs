@@ -18,8 +18,8 @@ const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 const WP_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
-const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
-const PKG_REL_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+pub(crate) const PKG_REL_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const CT_NUMBERING: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 const CT_STYLES: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml";
@@ -27,21 +27,21 @@ const CT_STYLES: &str = "application/vnd.openxmlformats-officedocument.wordproce
 // ---------------------------------------------------------------- relationships
 
 #[derive(Debug, Clone)]
-struct Rel {
-    id: String,
-    typ: String,
-    target: String,
-    external: bool,
+pub(crate) struct Rel {
+    pub(crate) id: String,
+    pub(crate) typ: String,
+    pub(crate) target: String,
+    pub(crate) external: bool,
 }
 
 #[derive(Debug, Clone)]
-struct Rels {
-    list: Vec<Rel>,
-    changed: bool,
+pub(crate) struct Rels {
+    pub(crate) list: Vec<Rel>,
+    pub(crate) changed: bool,
 }
 
 impl Rels {
-    fn parse(bytes: Option<Vec<u8>>) -> Result<Rels> {
+    pub(crate) fn parse(bytes: Option<Vec<u8>>) -> Result<Rels> {
         let mut list = Vec::new();
         if let Some(b) = bytes {
             let d = xml::parse(&b)?;
@@ -64,15 +64,15 @@ impl Rels {
         })
     }
 
-    fn get(&self, id: &str) -> Option<&Rel> {
+    pub(crate) fn get(&self, id: &str) -> Option<&Rel> {
         self.list.iter().find(|r| r.id == id)
     }
 
-    fn of_type(&self, suffix: &str) -> Option<&Rel> {
+    pub(crate) fn of_type(&self, suffix: &str) -> Option<&Rel> {
         self.list.iter().find(|r| r.typ.ends_with(suffix))
     }
 
-    fn next_id(&self) -> String {
+    pub(crate) fn next_id(&self) -> String {
         let mut n = self.list.len() + 1;
         loop {
             let id = format!("rId{n}");
@@ -83,7 +83,7 @@ impl Rels {
         }
     }
 
-    fn add(&mut self, typ: &str, target: &str, external: bool) -> String {
+    pub(crate) fn add(&mut self, typ: &str, target: &str, external: bool) -> String {
         let full = format!("{REL}{typ}");
         if let Some(r) = self
             .list
@@ -103,7 +103,7 @@ impl Rels {
         id
     }
 
-    fn to_bytes_without(&self, skip: &BTreeSet<&str>) -> Vec<u8> {
+    pub(crate) fn to_bytes_without(&self, skip: &BTreeSet<&str>) -> Vec<u8> {
         let mut s = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Relationships xmlns=\"",
         );
@@ -128,7 +128,7 @@ impl Rels {
 }
 
 /// Join a relationship target to the folder of the part that owns it.
-fn resolve(dir: &str, target: &str) -> String {
+pub(crate) fn resolve(dir: &str, target: &str) -> String {
     if let Some(t) = target.strip_prefix('/') {
         return t.to_string();
     }
@@ -145,7 +145,7 @@ fn resolve(dir: &str, target: &str) -> String {
     parts.join("/")
 }
 
-fn rels_path(part: &str) -> String {
+pub(crate) fn rels_path(part: &str) -> String {
     match part.rsplit_once('/') {
         Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
         None => format!("_rels/{part}.rels"),
@@ -1373,7 +1373,7 @@ fn theme_fonts(root: &El) -> ThemeFonts {
     t
 }
 
-fn mime_of(ext: &str) -> &'static str {
+pub(crate) fn mime_of(ext: &str) -> &'static str {
     match ext {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",

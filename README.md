@@ -1,16 +1,19 @@
 # offsed
 
-I don't have Office on my computer, and I didn't want to install WPS either. Most of the time I only need to fix a few words in a Word file, change a font size or add a small table. Installing a few gigabytes of software for that felt silly, so I made offsed.
+I don't have Office on my computer, and I didn't want to install WPS either. Most of the time I only need to fix a few words in a Word file, change a number in a spreadsheet or update a slide. Installing a few gigabytes of software for that felt silly, so I made offsed.
 
-It's a single `offsed.exe`, a few megabytes. Double-click it and it opens. There's nothing to install, and it works without internet. Open a `.docx`, change it, save it, and it's still a normal Word file.
+It's a single `offsed.exe`, a few megabytes. Double-click it and it opens. There's nothing to install, and it works without internet. Open a Word, Excel or PowerPoint file, change it, save it, and it's still a normal Office file.
 
-Only Word works for now. Excel and PowerPoint are next. It's free and the code is open.
+It's free and the code is open.
 
 [中文说明](#中文说明)
 
 ## What it can do
 
-It doesn't try to do everything. It does the things people use Word for most:
+It doesn't try to do everything. It does the things people use Office for most.
+
+**Word**
+
 
 - New, open, save, save as, and print. To get a PDF, print and pick *Save as PDF*.
 - Copy and paste, undo, find and replace
@@ -21,7 +24,24 @@ It doesn't try to do everything. It does the things people use Word for most:
 
 Some things it can't edit, like comments, tracked changes, text boxes and equations. Those show up in grey. You can leave them alone: they're saved exactly as they were. Headers and footers can be seen but not edited yet.
 
-Old `.doc` files won't open. Save them as `.docx` in another program first.
+**Excel** (the spreadsheet part is [IronCalc](https://www.ironcalc.com), an open-source spreadsheet engine)
+
+- Type numbers and text, formulas such as `SUM` and `IF` that work themselves out
+- Several sheets, fonts, colours, borders, number formats, merged cells, column widths, freezing rows
+- Insert and delete rows and columns
+
+Charts, pictures and pivot tables in a workbook aren't kept when you save over it yet; offsed warns you and suggests *Save as* first.
+
+**PowerPoint**
+
+- Change any text on a slide, with the same formatting tools as Word
+- Move and resize text boxes, shapes and pictures; add text boxes and pictures
+- New slides from the deck's own layouts; copy, delete and reorder slides
+- Present full screen (F5)
+
+Charts and SmartArt show as grey boxes and are kept as they are.
+
+Old `.doc`, `.xls` and `.ppt` files won't open. Save them in the newer format in another program first.
 
 ## Download
 
@@ -140,15 +160,18 @@ MIT
 
 ## 中文说明
 
-我自己电脑上没装 Office，也不想装 WPS。平时只是偶尔要改个 Word 文件：改几个字、调一下字号、加个表格，为这点事装一个几个 G 的软件，实在不值得。所以做了 offsed。
+我自己电脑上没装 Office，也不想装 WPS。平时只是偶尔要改个 Word 文件、表格里的几个数，或者 PPT 上的几句话，为这点事装一个几个 G 的软件，实在不值得。所以做了 offsed。
 
-它就是一个 `offsed.exe`，几 MB 大，双击就开，不用安装，没网也能用。打开 `.docx`，改完直接保存，还是原来的 Word 文件。
+它就是一个 `offsed.exe`，几 MB 大，双击就开，不用安装，没网也能用。Word、Excel、PowerPoint 文件都能打开，改完直接保存，还是原来的格式。
 
-现在只做了 Word，Excel 和 PowerPoint 在做。完全免费，代码公开。
+完全免费，代码公开。
 
 ### 能做些什么
 
-功能不多，挑的是平时用得最多的那些：
+功能不多，挑的是平时用得最多的那些。
+
+**Word**
+
 
 - 新建、打开、保存、另存为，打印，或者打印时选“另存为 PDF”
 - 复制粘贴、撤销、查找替换
@@ -159,7 +182,24 @@ MIT
 
 有些东西它改不了，比如批注、修订记录、文本框、公式。这些会显示成灰色，你不用管，保存时会原封不动留着。页眉页脚暂时只能看，不能改。
 
-老的 `.doc` 格式打不开，得先用别的软件另存成 `.docx`。
+**Excel**（表格部分用的是开源的 [IronCalc](https://www.ironcalc.com) 表格引擎）
+
+- 输入数字和文字，`SUM`、`IF` 这些公式会自己算好
+- 多个工作表、字体、颜色、边框、数字格式、合并单元格、列宽、冻结行
+- 插入和删除行列
+
+表格里的图表、图片、数据透视表，直接保存会丢掉。遇到这种文件，offsed 会先提醒你，建议用“另存为”。
+
+**PowerPoint**
+
+- 幻灯片上的字都能改，格式工具和 Word 一样
+- 文本框、形状、图片可以拖动、改大小；可以加文本框和图片
+- 用这份 PPT 自带的版式新建幻灯片；复制、删除、调整顺序
+- 全屏放映（按 F5）
+
+图表和 SmartArt 显示成灰色方框，保存时原样保留。
+
+老的 `.doc`、`.xls`、`.ppt` 格式打不开，得先用别的软件另存成新格式。
 
 ### 下载
 

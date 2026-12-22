@@ -65,7 +65,11 @@ export function paraStyle(a) {
   return css.join(';');
 }
 
-const paraAttrs = { ppr: { default: '' }, style: { default: null }, align: { default: null }, num: { default: null }, ind: { default: null }, spacing: { default: null } };
+const paraAttrs = {
+  ppr: { default: '' }, style: { default: null }, align: { default: null }, num: { default: null }, ind: { default: null }, spacing: { default: null },
+  // slides: outline level, the look worked out from the slide master, bullet text, end-of-paragraph mark
+  lvl: { default: null }, css: { default: null }, bullet: { default: null }, end: { default: null },
+};
 
 function alignFromDom(dom) {
   const t = dom.style.textAlign;
@@ -97,6 +101,10 @@ export const schema = new Schema({
       ],
       toDOM(node) {
         const a = node.attrs;
+        if (a.css != null) {
+          const al = { center: 'center', right: 'right', both: 'justify', left: 'left' }[a.align];
+          return ['p', { class: 'sp', style: a.css + (al ? `;text-align:${al}` : ''), 'data-bu': a.bullet || null }, 0];
+        }
         return ['p', { class: `ps-${(a.style || '').replace(/[^\w-]/g, '_') || 'default'}`, style: paraStyle(a) || null }, 0];
       },
     },

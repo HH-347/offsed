@@ -4,6 +4,7 @@
 
 pub mod docx;
 pub mod ooxml;
+pub mod pptx;
 pub mod text;
 pub mod xml;
 
