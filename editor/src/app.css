@@ -108,6 +108,14 @@ body.dragging .home-drop { border-color: var(--word); color: var(--word); backgr
 .btn.small { height: 28px; padding: 0 10px; }
 .btn:focus-visible { outline: 2px solid var(--word); outline-offset: 2px; }
 
+/* ---------- spreadsheets ---------- */
+.sheet-shell { display: flex; flex-direction: column; }
+.sheet { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--paper); }
+.sheet > * { height: 100%; }
+.sheet-note { padding: 7px 12px; background: light-dark(#fff4d6, #3a2f12); border-bottom: 1px solid var(--rule); color: var(--ink); }
+.big.wide { grid-column: 1 / -1; }
+.dialog-text { margin: 0; color: var(--ink); line-height: 1.5; }
+
 /* ---------- menus and palettes ---------- */
 .popup { position: fixed; z-index: 50; max-height: 62vh; padding: 4px; overflow: auto; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); box-shadow: 0 10px 28px rgba(16, 24, 32, 0.18); }
 .menu { display: flex; flex-direction: column; min-width: 9em; }

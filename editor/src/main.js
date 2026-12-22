@@ -20,8 +20,9 @@ import { lists, listPlugin, listOf, kindOf } from './lists.js';
 import * as C from './commands.js';
 import { findPlugin, findKey, setQuery, findNext, replaceCurrent, replaceAll } from './find.js';
 import { t, lang, setLang } from './i18n.js';
-import { icon, WORD_MARK } from './icons.js';
+import { icon, WORD_MARK, EXCEL_MARK } from './icons.js';
 import { host, isDesktop } from './host.js';
+import { openWorkbook, newWorkbook, showWorkbook, unsupportedParts } from './sheet.js';
 
 // ---------------------------------------------------------------- tiny DOM helper
 
@@ -50,7 +51,9 @@ let zoom = 1;
 const mediaUrls = new Map();
 const app = document.getElementById('app');
 
-const isDirty = () => !!(view && savedDoc && !view.state.doc.eq(savedDoc));
+let mode = 'word'; // the kind of file that is open: 'word' or 'sheet'
+let sheet = null; // the open workbook, when mode is 'sheet'
+const isDirty = () => (mode === 'sheet' ? !!sheet?.changed() : !!(view && savedDoc && !view.state.doc.eq(savedDoc)));
 const twPt = (v) => (Number(v) || 0) / 20;
 
 // ---------------------------------------------------------------- messages
@@ -951,8 +954,9 @@ function count() {
   document.getElementById('words').textContent = t('words', cjk + latin, text.replace(/\s/g, '').length);
 }
 
+let lastTitle = '';
 function updateTitle() {
-  const name = file?.name || `${t('untitled')}.docx`;
+  const name = file?.name || `${t('untitled')}.${mode === 'sheet' ? 'xlsx' : 'docx'}`;
   const dirty = isDirty();
   const el = document.getElementById('docname');
   if (el) {
@@ -960,8 +964,11 @@ function updateTitle() {
     el.title = file?.path || name;
     el.parentElement.classList.toggle('dirty', dirty);
   }
-  host.setTitle(`${dirty ? '● ' : ''}${name} - offsed`);
+  const title = `${dirty ? '● ' : ''}${name} - offsed`;
+  if (title !== lastTitle) { lastTitle = title; host.setTitle(title); }
 }
+// a workbook reports its changes by being asked
+setInterval(() => { if (mode === 'sheet' && sheet) updateTitle(); }, 600);
 
 function setZoom(z) {
   zoom = Math.round(Math.min(3, Math.max(0.3, z)) * 100) / 100;
@@ -991,7 +998,9 @@ async function openPicked(promise) {
 
 async function openFile(f) {
   const ext = (f.name.split('.').pop() || '').toLowerCase();
-  if (['xlsx', 'xlsm', 'xls', 'pptx', 'ppt', 'csv'].includes(ext)) { toast(t('notWord'), 'error'); return; }
+  if (ext === 'xlsx' || ext === 'xlsm') return openSheet(f);
+  if (ext === 'xls' || ext === 'csv') { toast(t('oldSheet'), 'error'); return; }
+  if (ext === 'pptx' || ext === 'ppt') { toast(t('notYet'), 'error'); return; }
   if (ext === 'doc') { toast(t('oldFormat'), 'error'); return; }
   if (!(await askToSave())) return;
   let ed;
@@ -1009,6 +1018,51 @@ async function openFile(f) {
 async function newDocument() {
   if (!(await askToSave())) return;
   load(WordEditor.blank(), { name: `${t('untitled')}.docx` }, true);
+}
+
+// ---------------------------------------------------------------- Excel
+
+async function newSheet() {
+  return openSheet({ name: `${t('untitled')}.xlsx` }, true);
+}
+
+async function openSheet(f, isNew) {
+  if (!(await askToSave())) return;
+  let m;
+  const title = f.name.replace(/\.[^.]+$/, '');
+  try {
+    m = isNew ? await newWorkbook(title) : await openWorkbook(f.bytes, title);
+  } catch (e) {
+    toast(t('openFailed') + (e?.message || e), 'error');
+    return;
+  }
+  closeSheet();
+  mode = 'sheet';
+  file = isNew ? { name: f.name } : { name: f.name, path: f.path, handle: f.handle };
+  file.lost = isNew ? [] : unsupportedParts(f.bytes);
+  showSheetShell();
+  sheet = showWorkbook(document.getElementById('sheet'), m, lang);
+  const note = document.getElementById('sheet-note');
+  note.hidden = !file.lost.length;
+  note.textContent = file.lost.length ? t('lostWarn', file.lost.map((x) => t('lost_' + x)).join(t('listSep'))) : '';
+  updateTitle();
+  if (!isNew) remember(f);
+}
+
+function closeSheet() {
+  if (sheet) { sheet.destroy(); sheet = null; }
+}
+
+let sheetShell = null;
+function showSheetShell() {
+  document.body.classList.add('editing');
+  if (!sheetShell) {
+    sheetShell = h('div', { class: 'shell sheet-shell' },
+      topBar(newSheet, false),
+      h('div', { class: 'sheet-note', id: 'sheet-note', role: 'note', hidden: true }),
+      h('div', { class: 'sheet', id: 'sheet' }));
+  }
+  if (sheetShell.parentNode !== app) app.replaceChildren(sheetShell);
 }
 
 function load(ed, f, isNew) {
@@ -1034,6 +1088,8 @@ function load(ed, f, isNew) {
   }
   for (const u of prev.urls.values()) if (u) URL.revokeObjectURL(u);
   prev.editor?.free();
+  closeSheet();
+  mode = 'word';
   model = m;
   session.id = Math.random().toString(36).slice(2);
   applyModel(m);
@@ -1059,19 +1115,32 @@ function buildBytes() {
 }
 
 async function save(as) {
-  if (!view) return false;
   let bytes;
+  const kind = mode === 'sheet' ? 'xlsx' : 'docx';
+  if (mode === 'sheet' ? !sheet : !view) return false;
+  // saving over an Excel file would drop the charts and pictures in it
+  if (mode === 'sheet' && !as && file.lost?.length && (file.path || file.handle)) {
+    const r = await dialog(t('lostTitle'), h('p', { class: 'dialog-text' }, document.getElementById('sheet-note').textContent), [
+      { label: t('saveAsNew'), value: 'as', primary: true },
+      { label: t('saveAnyway'), value: 'save' },
+      { label: t('cancel'), value: null },
+    ]);
+    if (!r) return false;
+    if (r === 'as') as = true;
+  }
   try {
-    bytes = buildBytes();
+    bytes = mode === 'sheet' ? sheet.save() : buildBytes();
   } catch (e) {
     toast(t('saveFailed') + (e?.message || e), 'error');
     return false;
   }
   try {
-    const ref = await (as ? host.saveAs(bytes, file) : host.save(bytes, file));
+    const target = as && mode === 'sheet' ? { name: file.name.replace(/\.xlsm$/i, '.xlsx') } : file;
+    const ref = await (as ? host.saveAs(bytes, target, kind) : host.save(bytes, file, kind));
     if (!ref) return false;
     file = { ...file, ...ref };
-    savedDoc = view.state.doc;
+    if (as && ref.path !== undefined) delete file.handle;
+    if (mode === 'sheet') { sheet.markSaved(); if (as) file.lost = []; } else savedDoc = view.state.doc;
     updateTitle();
     toast(ref.downloaded ? t('downloaded', file.name) : t('saved'));
     if (ref.path) remember({ name: file.name, path: ref.path });
@@ -1084,7 +1153,7 @@ async function save(as) {
 }
 
 function print() {
-  if (!view) return;
+  if (!view || mode !== 'word') return;
   if (!host.canPrint) { toast(t('printFailed'), 'error'); return; }
   try { host.print(); } catch { toast(t('printFailed'), 'error'); }
 }
@@ -1117,7 +1186,8 @@ function homeScreen() {
         h('p', { class: 'tag' }, t('appTag'))),
       h('div', { class: 'home-actions' },
         h('button', { class: 'big', type: 'button', onclick: newDocument }, h('span', { class: 'big-ic', html: WORD_MARK }), h('span', {}, t('newDoc'))),
-        h('button', { class: 'big', type: 'button', onclick: () => openPicked(host.pickOpen()) }, h('span', { class: 'big-ic', html: icon('open', 'ic xl') }), h('span', {}, t('openFile')))),
+        h('button', { class: 'big', type: 'button', onclick: newSheet }, h('span', { class: 'big-ic', html: EXCEL_MARK }), h('span', {}, t('newSheet'))),
+        h('button', { class: 'big wide', type: 'button', onclick: () => openPicked(host.pickOpen()) }, h('span', { class: 'big-ic', html: icon('open', 'ic xl') }), h('span', {}, t('openFile')))),
       drop,
       recentList.length ? h('section', { class: 'recent' },
         h('h2', {}, t('recent')),
@@ -1138,7 +1208,17 @@ function switchLang() {
   setLang(lang === 'zh' ? 'en' : 'zh');
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
   editorShell = null;
-  if (document.body.classList.contains('editing') && view) {
+  sheetShell = null;
+  if (mode === 'sheet' && sheet) {
+    // the workbook stays open; only the frame around it is rebuilt
+    const el = document.getElementById('sheet');
+    const note = document.getElementById('sheet-note');
+    showSheetShell();
+    sheetShell.replaceChild(note, document.getElementById('sheet-note'));
+    sheetShell.replaceChild(el, document.getElementById('sheet'));
+    sheet.setLanguage(lang);
+    updateTitle();
+  } else if (document.body.classList.contains('editing') && view) {
     const state = view.state;
     view.destroy();
     view = null;
@@ -1163,16 +1243,29 @@ function showEditor() {
   if (editorShell.parentNode !== app) app.replaceChildren(editorShell);
 }
 
-function buildEditorShell() {
-  const top = h('header', { class: 'bar' },
-    h('button', { class: 'tb', type: 'button', title: 'offsed', 'aria-label': 'Home', html: icon('home'), onclick: async () => { if (await askToSave()) { savedDoc = null; showHome(); } } }),
+// The bar above a document: home, the file's name, and the file buttons.
+function topBar(onNew, canPrint) {
+  return h('header', { class: 'bar' },
+    h('button', { class: 'tb', type: 'button', title: 'offsed', 'aria-label': 'Home', html: icon('home'), onclick: goHome }),
     h('div', { class: 'title' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { id: 'docname' })),
     h('div', { class: 'bar-actions' },
-      h('button', { class: 'tb', type: 'button', title: `${t('new')} (Ctrl+N)`, 'aria-label': t('new'), html: icon('new'), onclick: newDocument }),
+      h('button', { class: 'tb', type: 'button', title: `${t('new')} (Ctrl+N)`, 'aria-label': t('new'), html: icon('new'), onclick: onNew }),
       h('button', { class: 'tb', type: 'button', title: `${t('open')} (Ctrl+O)`, 'aria-label': t('open'), html: icon('open'), onclick: () => openPicked(host.pickOpen()) }),
       h('button', { class: 'tb', type: 'button', title: `${t('save')} (Ctrl+S)`, 'aria-label': t('save'), html: icon('save'), onclick: () => save(false) }),
       h('button', { class: 'tb', type: 'button', title: `${t('saveAs')} (Ctrl+Shift+S)`, 'aria-label': t('saveAs'), html: icon('saveAs'), onclick: () => save(true) }),
-      h('button', { class: 'tb', type: 'button', title: `${t('print')} (Ctrl+P)`, 'aria-label': t('print'), html: icon('print'), onclick: print })));
+      canPrint ? h('button', { class: 'tb', type: 'button', title: `${t('print')} (Ctrl+P)`, 'aria-label': t('print'), html: icon('print'), onclick: print }) : null));
+}
+
+async function goHome() {
+  if (!(await askToSave())) return;
+  savedDoc = null;
+  closeSheet();
+  mode = 'word';
+  showHome();
+}
+
+function buildEditorShell() {
+  const top = topBar(newDocument, true);
   const page = h('div', { class: 'page' },
     h('div', { class: 'hf head', id: 'hf-head', title: t('headerTip') }),
     h('div', { class: 'doc', id: 'doc' }),
@@ -1209,10 +1302,10 @@ document.addEventListener('keydown', (e) => {
   const act = {
     s: editing && (() => save(e.shiftKey)),
     o: () => openPicked(host.pickOpen()),
-    n: newDocument,
-    p: editing && print,
-    f: editing && (() => openFind(false)),
-    h: editing && (() => openFind(true)),
+    n: mode === 'sheet' && editing ? newSheet : newDocument,
+    p: editing && mode === 'word' && print,
+    f: editing && mode === 'word' && (() => openFind(false)),
+    h: editing && mode === 'word' && (() => openFind(true)),
   }[k];
   if (act) { e.preventDefault(); act(); }
 });
@@ -1241,7 +1334,7 @@ host.onFileDrop((path) => openPicked(host.read(path)));
   if (first) await openFile(first);
   else showHome();
   document.getElementById('boot')?.remove();
-  window.offsed = { open: (bytes, name) => openFile({ bytes, name }), save: () => buildBytes(), view: () => view, newDocument };
+  window.offsed = { open: (bytes, name) => openFile({ bytes, name }), save: () => (mode === 'sheet' ? sheet.save() : buildBytes()), view: () => view, sheet: () => sheet, newDocument, newSheet };
 })().catch((e) => {
   app.textContent = `offsed could not start: ${e?.message || e}`;
 });

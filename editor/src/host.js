@@ -2,6 +2,13 @@
 // the .exe, otherwise through the browser.
 
 export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+// The kinds of file offsed saves.
+export const KINDS = {
+  docx: { ext: 'docx', mime: DOCX_MIME, label: 'Word' },
+  xlsx: { ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', label: 'Excel' },
+  pptx: { ext: 'pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', label: 'PowerPoint' },
+};
+const kindOf = (k) => KINDS[k] || KINDS.docx;
 const tauri = window.__TAURI__;
 
 export const isDesktop = !!tauri?.core;
@@ -22,13 +29,14 @@ const desktop = {
     const buf = await tauri.core.invoke('read_file', { path });
     return { name: baseName(path), path, bytes: new Uint8Array(buf) };
   },
-  async save(bytes, ref) {
-    if (!ref?.path) return this.saveAs(bytes, ref);
+  async save(bytes, ref, kind) {
+    if (!ref?.path) return this.saveAs(bytes, ref, kind);
     await tauri.core.invoke('write_file', bytes, { headers: { path: encodeURIComponent(ref.path) } });
     return { name: baseName(ref.path), path: ref.path };
   },
-  async saveAs(bytes, ref) {
-    const path = await tauri.core.invoke('pick_save', { name: ref?.name || 'document.docx', lang: lang() });
+  async saveAs(bytes, ref, kind) {
+    const k = kindOf(kind);
+    const path = await tauri.core.invoke('pick_save', { name: ref?.name || `document.${k.ext}`, ext: k.ext, lang: lang() });
     if (!path) return null;
     return this.save(bytes, { path });
   },
@@ -85,7 +93,11 @@ async function fromFile(file, handle) {
 }
 
 const canPick = typeof window.showOpenFilePicker === 'function' && window.self === window.top;
-const PICK_TYPES = [{ description: 'Word', accept: { [DOCX_MIME]: ['.docx'] } }];
+const PICK_TYPES = [{
+  description: 'Office',
+  accept: { [DOCX_MIME]: ['.docx'], [KINDS.xlsx.mime]: ['.xlsx', '.xlsm'], [KINDS.pptx.mime]: ['.pptx'] },
+}];
+const saveTypes = (k) => [{ description: k.label, accept: { [k.mime]: [`.${k.ext}`] } }];
 
 const browser = {
   kind: 'browser',
@@ -102,7 +114,7 @@ const browser = {
     return file ? fromFile(file) : null;
   },
   fromFile,
-  async save(bytes, ref) {
+  async save(bytes, ref, kind) {
     if (ref?.handle) {
       try {
         if ((await ref.handle.requestPermission?.({ mode: 'readwrite' })) !== 'denied') {
@@ -112,23 +124,24 @@ const browser = {
           return { name: ref.handle.name, handle: ref.handle };
         }
       } catch {
-        return this.saveAs(bytes, ref, true); // the file cannot be written: download a copy
+        return this.saveAs(bytes, ref, kind, true); // the file cannot be written: download a copy
       }
     }
-    return this.saveAs(bytes, ref); // a new file: ask where it goes, where the browser can
+    return this.saveAs(bytes, ref, kind); // a new file: ask where it goes, where the browser can
   },
-  async saveAs(bytes, ref, quiet) {
-    const name = ref?.name || 'document.docx';
+  async saveAs(bytes, ref, kind, quiet) {
+    const k = kindOf(kind);
+    const name = ref?.name || `document.${k.ext}`;
     if (typeof window.claude?.use === 'function') {
       // inside Claude: its downloads ask the person where the file goes
       const dl = await window.claude.use('downloads');
       if (!dl) throw Object.assign(new Error('downloads unavailable'), { code: 'unavailable' });
-      await dl.save({ filename: name, data: new Blob([bytes], { type: DOCX_MIME }) });
+      await dl.save({ filename: name, data: new Blob([bytes], { type: k.mime }) });
       return { name, downloaded: true };
     }
     if (canPick && !quiet) {
       try {
-        const handle = await window.showSaveFilePicker({ suggestedName: name, types: PICK_TYPES });
+        const handle = await window.showSaveFilePicker({ suggestedName: name, types: saveTypes(k) });
         const w = await handle.createWritable();
         await w.write(bytes);
         await w.close();
@@ -137,7 +150,7 @@ const browser = {
         if (e?.name === 'AbortError') return null;
       }
     }
-    const url = URL.createObjectURL(new Blob([bytes], { type: DOCX_MIME }));
+    const url = URL.createObjectURL(new Blob([bytes], { type: k.mime }));
     const a = document.createElement('a');
     a.href = url;
     a.download = name;

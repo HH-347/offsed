@@ -6,7 +6,11 @@
     "build": "node build.mjs"
   },
   "dependencies": {
+    "@ironcalc/wasm-xlsx": "0.9.1",
+    "@ironcalc/workbook": "0.9.1",
     "esbuild": "0.28.2",
+    "i18next": "26.7.2",
+    "lucide-react": "1.95.0",
     "prosemirror-commands": "1.7.2",
     "prosemirror-dropcursor": "1.8.4",
     "prosemirror-gapcursor": "1.4.1",
@@ -16,6 +20,9 @@
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.13.0",
-    "prosemirror-view": "1.44.4"
+    "prosemirror-view": "1.44.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-i18next": "17.1.13"
   }
 }

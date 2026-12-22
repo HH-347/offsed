@@ -50,3 +50,6 @@ export function icon(name, cls = 'ic') {
 
 // The page-with-a-W mark used on the start screen and for the app.
 export const WORD_MARK = '<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M12 5h17l9 9v29H12z" fill="#fff" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M29 5v9h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="6" y="18" width="22" height="18" rx="2" fill="var(--word)"/><path d="M10 22l2.5 10 2.5-7 2.5 7 2.5-10" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1.5 0)"/></svg>';
+
+// The same page mark for spreadsheets: a green tab with a grid.
+export const EXCEL_MARK = '<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M12 5h17l9 9v29H12z" fill="#fff" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M29 5v9h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M27 22h7M27 28h7M27 34h7" stroke="#1d6f42" stroke-width="2" stroke-linecap="round"/><rect x="6" y="18" width="22" height="18" rx="2" fill="#1d6f42"/><path d="M12 22l10 10M22 22L12 32" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>';

@@ -85,8 +85,12 @@ async fn pick_open(
         .dialog()
         .file()
         .add_filter(
-            if zh { "Word 文档" } else { "Word documents" },
-            &["docx", "docm", "dotx", "dotm"],
+            if zh {
+                "Word、Excel 文件"
+            } else {
+                "Word and Excel files"
+            },
+            &["docx", "docm", "dotx", "dotm", "xlsx", "xlsm"],
         )
         .add_filter(if zh { "所有文件" } else { "All files" }, &["*"])
         .blocking_pick_file();
@@ -97,28 +101,40 @@ async fn pick_open(
     Ok(Some(p.to_string_lossy().into_owned()))
 }
 
+/// `ext` is the kind being saved: docx, xlsx or pptx.
 #[tauri::command]
 async fn pick_save(
     app: AppHandle,
     name: String,
+    ext: Option<String>,
     lang: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Option<String>, String> {
     let zh = lang.as_deref() == Some("zh");
+    let ext = match ext.as_deref() {
+        Some("xlsx") => "xlsx",
+        Some("pptx") => "pptx",
+        _ => "docx",
+    };
+    let label = match (ext, zh) {
+        ("xlsx", true) => "Excel 工作簿",
+        ("xlsx", false) => "Excel workbook",
+        ("pptx", true) => "PowerPoint 演示文稿",
+        ("pptx", false) => "PowerPoint presentation",
+        (_, true) => "Word 文档",
+        (_, false) => "Word document",
+    };
     let picked = app
         .dialog()
         .file()
         .set_file_name(&name)
-        .add_filter(if zh { "Word 文档" } else { "Word document" }, &["docx"])
+        .add_filter(label, &[ext])
         .blocking_save_file();
     let Some(mut p) = picked.and_then(|f| f.into_path().ok()) else {
         return Ok(None);
     };
-    if !p
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("docx"))
-    {
-        p.as_mut_os_string().push(".docx");
+    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+        p.as_mut_os_string().push(format!(".{ext}"));
     }
     state.grant(&p);
     Ok(Some(p.to_string_lossy().into_owned()))
