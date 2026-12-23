@@ -1,5 +1,5 @@
-// Printing something other than the open Word page: it is laid out in a box of
-// its own, which is all that is seen on paper.
+// Printing: what goes on paper is laid out in a box of its own, which is all that is
+// seen there.
 import { host } from './host.js';
 
 // Sizes of paper in millimetres, by the number Windows and Excel give them.
@@ -17,16 +17,14 @@ export async function printNodes(nodes, css, name) {
   style.textContent = `@media print { #app, #toast { display: none !important; } } #print { display: none; } @media print { #print { display: block; } }\n${css}`;
   document.head.append(style);
   document.body.append(box);
-  // Word's page has a style for the paper, which must not be in the way
-  const page = document.getElementById('doc-css');
-  const pageCss = page.textContent;
-  page.textContent = '';
   await Promise.all([...box.querySelectorAll('img')].map((i) => i.decode().catch(() => {})));
   const title = document.title;
   document.title = name.replace(/\.[^.]+$/, '');
   const done = new Promise((resolve) => {
-    // the browser says when it is over; if not, going on working does
-    for (const e of ['afterprint', 'pointerdown', 'keydown']) window.addEventListener(e, resolve, { once: true });
+    // the browser says when it is over; if not, going on working does (not the keys
+    // that asked for printing, which are still on their way)
+    window.addEventListener('afterprint', resolve, { once: true });
+    setTimeout(() => { for (const e of ['pointerdown', 'keydown']) window.addEventListener(e, resolve, { once: true }); }, 400);
   });
   try {
     host.print();
@@ -34,7 +32,6 @@ export async function printNodes(nodes, css, name) {
   } finally {
     box.remove();
     style.remove();
-    page.textContent = pageCss;
     document.title = title;
   }
 }

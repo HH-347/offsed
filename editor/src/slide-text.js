@@ -5,6 +5,7 @@ import { Fragment, Slice } from 'prosemirror-model';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { schema, isHex } from './schema.js';
 import { format } from './lists.js';
+import { typedMarks } from './lines.js';
 
 // Every text of a shape with its path, as the Rust side names them: '' is the
 // shape's own, 'c1,3' the fourth cell in the second row of a table, 'g2' the
@@ -99,12 +100,8 @@ export const slideText = () => new Plugin({
   state: { init: (_, s) => decorate(s.doc), apply: (tr, old) => (tr.docChanged ? decorate(tr.doc) : old) },
   props: { decorations(s) { return this.getState(s); }, transformPasted: forSlide },
   appendTransaction(trs, _old, state) {
-    // text typed on an empty line looks the way the line says
-    const { $from, empty } = state.selection;
-    const p = $from.parent;
-    if (empty && !state.storedMarks && p.attrs.typed?.length && !p.content.size) {
-      return state.tr.setStoredMarks(p.attrs.typed.map((m) => schema.markFromJSON(m)));
-    }
+    const marked = typedMarks(state);
+    if (marked) return marked;
     if (!trs.some((tr) => tr.docChanged)) return null;
     // pasted paragraphs take the look of the ones they are pasted into
     let like = null;

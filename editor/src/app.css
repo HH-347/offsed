@@ -198,15 +198,53 @@ body.dragging .home-drop { border-color: var(--word); color: var(--word); backgr
 /* ---------- the page ---------- */
 .desk { position: relative; overflow: auto; padding: 28px 20px 64px; }
 body.dragging .desk { outline: 3px dashed var(--word); outline-offset: -8px; }
-.page { position: relative; margin: 0 auto; background: #fff; color: #000; box-shadow: 0 0 0 1px rgba(16, 24, 32, 0.06), 0 2px 12px rgba(16, 24, 32, 0.12); zoom: var(--zoom, 1); color-scheme: light; }
-.hf { position: absolute; max-height: 3.2em; overflow: hidden; color: #8a949e; font: 9pt/1.35 var(--ui-font); white-space: pre-line; user-select: none; cursor: default; }
-.hf.foot { text-align: center; }
-.hf:empty { display: none; }
-.doc { min-height: 2em; outline: none; color: #000; }
+.desk { overflow-anchor: none; }
+.page { position: relative; margin: 0 auto; color: #000; zoom: var(--zoom, 1); color-scheme: light; }
+.sheets { position: absolute; inset: 0; }
+.leaf { position: absolute; background: #fff; box-shadow: 0 0 0 1px rgba(16, 24, 32, 0.06), 0 2px 12px rgba(16, 24, 32, 0.12); }
+.hf { position: absolute; user-select: none; cursor: default; }
+.leaf .hf { opacity: 0.55; }
+.leaf .hf.away { visibility: hidden; }
+/* over the text: where a row of a table goes on to the next page, its lines stop */
+.over { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.over > * { position: absolute; }
+.over .band { background: #fff; }
+.over .band.between { background: var(--desk); }
+:root:not([data-theme="light"]) .over .band.between { color-scheme: light dark; }
+:root[data-theme="dark"] .over .band.between { color-scheme: dark; }
+.doc { min-height: 2em; outline: none; color: #000; white-space: pre-wrap; word-wrap: break-word; }
+.hf.doc { min-height: 0; }
+#doc { position: relative; z-index: 1; box-sizing: border-box; }
 .doc p { margin: 0; }
+:where(.doc p.loose) + p.loose { margin-top: 0 !important; }
+:where(.doc) p.loose:has(+ p.loose) { margin-bottom: 0 !important; }
+/* sections whose pages have other sizes or margins: `--rest` is what they lack to the widest one */
+.doc > :is(p, .sdt, .raw-block) { margin-right: var(--rest, 0pt); }
+.doc .sdt > *, .doc td { --rest: 0pt; }
+.doc.many > * { position: relative; left: var(--dx, 0px); }
+.doc.many > .t-mid { left: calc(var(--dx, 0px) - var(--rest, 0px) / 2); }
+.doc.many > .t-end { left: calc(var(--dx, 0px) - var(--rest, 0px)); }
+/* where a page ends: room for what is left of it, the margins, and the space between the sheets */
+.doc:not(.measuring) .pushed { margin-top: var(--push) !important; }
+.gap { user-select: none; pointer-events: none; }
+.g-line { display: inline-block; width: 100%; vertical-align: top; }
+.doc tr.gap:not(.again) td { padding: 0; border-style: none hidden !important; }
+.doc tr.again { opacity: 0.55; }
+.measuring .gap { display: none !important; }
+/* typing in a header or footer: the text steps back */
+.in-side #doc { opacity: 0.4; }
+.side-edit { z-index: 3; min-height: 1.2em; user-select: text; cursor: text; outline: 1px dashed #2b579a; outline-offset: 4px; }
+.side-bar { position: absolute; z-index: 4; display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 6px; background: #2b579a; color: #fff; font: 12px var(--ui-font); box-shadow: 0 2px 8px rgba(16, 24, 32, 0.25); }
+.side-bar .btn { color-scheme: light; }
 .doc .empty::before { content: attr(data-hint); position: absolute; color: #a3adb7; pointer-events: none; }
 .doc .marker { display: inline-block; text-indent: 0; white-space: pre; }
-.doc .tab { display: inline-block; min-width: 2.5em; }
+.doc .tab { white-space: pre; }
+.doc .set { position: relative; display: inline-block; overflow: hidden; height: 1em; text-indent: 0; }
+.doc .set[data-fill]::after { content: ''; position: absolute; left: 2px; right: 2px; bottom: 0.18em; border-bottom: 1px dotted currentColor; }
+.doc .set[data-fill="dash"]::after { border-bottom-style: dashed; }
+.doc .set[data-fill="line"]::after { border-bottom-style: solid; }
+.doc .u .set { overflow: visible; }
+.doc .u .set::before { content: ''; position: absolute; left: 0; right: 0; bottom: -0.12em; border-bottom: 1px solid currentColor; }
 :is(.doc, .tx-body) .u { text-decoration: underline; }
 :is(.doc, .tx-body) .u-double { text-decoration-style: double; }
 :is(.doc, .tx-body) .u-dotted { text-decoration-style: dotted; }
@@ -215,19 +253,42 @@ body.dragging .desk { outline: 3px dashed var(--word); outline-offset: -8px; }
 :is(.doc, .tx-body) .strike { text-decoration: line-through; }
 :is(.doc, .tx-body) .u.strike { text-decoration: underline line-through; }
 .doc a, .doc .link { color: #0563c1; text-decoration: underline; cursor: text; }
-.doc table.tbl { border-collapse: collapse; margin: 0; }
-.doc td { padding: 0 5.4pt; vertical-align: top; }
-.doc .tbl-b td { border: 0.5pt solid #000; }
-.doc .tbl-n td { border: 1px dashed #c9d3db; }
-.doc td.vcont { border-top-color: transparent; }
-.doc td p[class] { padding-top: 0; padding-bottom: 0; }
+.doc table.tbl { border-collapse: collapse; margin-top: 0; margin-bottom: 0; }
+.doc td { padding: var(--pad, 0 5.4pt); vertical-align: top; overflow-wrap: normal; }
+.doc .tbl[style*="fixed"] td { overflow-wrap: anywhere; }
+.doc .tbl > tbody > tr:not(:first-child) > td { border-top: var(--h, none); }
+.doc .tbl > tbody > tr:not(:last-child) > td { border-bottom: var(--h, none); }
+.doc .tbl > tbody > tr > td:not(:first-child) { border-left: var(--v, none); }
+.doc .tbl > tbody > tr > td:not(:last-child) { border-right: var(--v, none); }
+.doc .tbl > tbody > tr > td:first-child { border-left: var(--l, none); }
+.doc .tbl > tbody > tr > td:last-child { border-right: var(--r, none); }
+.doc .tbl > tbody > tr:first-child > td { border-top: var(--t, none); }
+.doc .tbl > tbody > tr:last-child > td { border-bottom: var(--b, none); }
+/* a table in a cell has its own */
+.doc td table { --h: none; --v: none; --t: none; --r: none; --b: none; --l: none; --pad: 0 5.4pt; --line: initial; }
+.doc .tbl > tbody > tr > td.skip { border-style: none; outline: none; background: none; }
+#doc .tbl-n > tbody > tr > td, .side-edit .tbl-n > tbody > tr > td { outline: 1px dashed #d3dce3; outline-offset: -0.5px; }
+/* the empty paragraph Word needs after a table that ends a cell takes no room */
+.doc td > table + p:last-child:has(> br:only-child) { line-height: 0 !important; margin: 0; }
+.doc td.vcont { border-top-color: transparent !important; }
 .doc .selectedCell { background: rgba(43, 87, 154, 0.14); }
 .doc .page-break { position: relative; display: block; height: 0; margin: 12px 0; border-top: 1px dashed #9aa8b4; break-after: page; }
 .doc .page-break::after { content: attr(data-label); position: absolute; left: 50%; top: -0.75em; padding: 0 6px; background: #fff; color: #8a949e; font: 9pt var(--ui-font); transform: translateX(-50%); text-indent: 0; }
 .doc .raw { padding: 0 2px; border-radius: 3px; background: #eef1f4; color: #5a6672; cursor: default; }
 .doc .raw:empty { display: inline-block; width: 0; padding: 0; }
-.doc .raw[data-kind="change"] { background: none; color: #a0362b; text-decoration: underline dotted; }
-.doc .raw-block { margin: 4px 0; padding: 6px 10px; border: 1px dashed #c9d3db; border-radius: 4px; background: #f4f6f8; color: #5a6672; font: 9pt var(--ui-font); white-space: normal; cursor: default; }
+.doc .raw[data-kind="change"] { background: none; color: #a0362b; text-decoration: line-through; }
+.doc .raw[data-kind="symbol"], .hf .raw[data-kind="field"] { padding: 0; background: none; color: inherit; }
+.doc .raw-block[data-kind="marker"], .doc .raw[data-kind="place"]:not(.set) { display: none; }
+.doc .raw.set { padding: 0; background: none; }
+.doc .ins { color: #a0362b; text-decoration: underline; }
+/* what there is to fill in on a form */
+.doc .control { padding: 0 2px; border-radius: 2px; background: #e8f0f7; cursor: pointer; }
+.doc .control.hint { color: #6b7682; }
+.doc .control.locked { background: none; cursor: default; }
+.doc .control:not(.locked):hover, .doc .control.ProseMirror-selectednode { outline: 1.5px solid #2b579a; }
+.doc .sdt { position: relative; }
+.doc .sdt::before { content: ''; position: absolute; top: 0; bottom: 0; left: -8px; border-left: 2px solid #c5d3df; }
+.doc .raw-block:not([data-kind="marker"]) { margin: 4px 0; padding: 6px 10px; border: 1px dashed #c9d3db; border-radius: 4px; background: #f4f6f8; color: #5a6672; font: 9pt var(--ui-font); white-space: normal; cursor: default; }
 .doc .find-hit { background: #ffe58a; }
 .doc .find-hit.current { background: #ffb340; }
 .pic { position: relative; display: inline-block; line-height: 0; vertical-align: bottom; text-indent: 0; }
@@ -240,12 +301,15 @@ body.dragging .desk { outline: 3px dashed var(--word); outline-offset: -8px; }
 
 /* a narrow screen: the text reflows to the screen's width */
 .desk.fluid { padding: 0; }
-.desk.fluid .page { width: auto !important; min-height: 100% !important; padding: 18px 16px 48px !important; box-shadow: none; zoom: 1; }
-.desk.fluid .hf { display: none; }
+.desk.fluid .page { width: auto !important; height: auto !important; min-height: 100%; background: #fff; zoom: 1; }
+.desk.fluid #doc { padding: 18px 16px 48px !important; }
+.desk.fluid .gap { display: none !important; }
+.desk.fluid .doc :is(p, .tab.set) { max-width: 100%; }
 .desk.fluid .pic img, .desk.fluid .pic-missing { max-width: calc(100vw - 32px); height: auto !important; }
 .desk.fluid .doc table.tbl { display: block; overflow-x: auto; }
 
 .status { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 10px; background: var(--chrome); border-top: 1px solid var(--rule); color: var(--mute); font-size: 12px; }
+.counts { display: flex; gap: 16px; }
 .zoom { display: flex; align-items: center; gap: 2px; }
 .zoomval { min-width: 3.6em; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 .zoomval:hover { background: var(--hover); }
@@ -258,6 +322,12 @@ body.dragging .desk { outline: 3px dashed var(--word); outline-offset: -8px; }
 .form { display: flex; flex-direction: column; gap: 10px; }
 .form label { display: flex; flex-direction: column; gap: 4px; color: var(--mute); }
 .form .field { width: 100%; height: 32px; }
+.form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form .four { grid-template-columns: repeat(4, 1fr); }
+.form-head { margin-top: 4px; font-weight: 600; }
+.fill { display: flex; flex-direction: column; gap: 6px; min-width: 200px; max-width: 360px; }
+.fill .menu { padding: 0; }
+.fill-title { color: var(--mute); font-size: 12px; }
 .form .check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); }
 .toast { position: fixed; left: 50%; bottom: 44px; z-index: 200; max-width: min(560px, 90vw); padding: 9px 16px; border-radius: 6px; background: var(--ink); color: var(--paper); opacity: 0; pointer-events: none; transform: translate(-50%, 16px); transition: opacity 0.15s, transform 0.15s; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -277,18 +347,16 @@ body.dragging .desk { outline: 3px dashed var(--word); outline-offset: -8px; }
 }
 
 @media print {
-  html, body, #app { height: auto; background: #fff !important; }
-  .bar, .tools, .tablebar, .findbar, .status, .toast, .popup, .scrim { display: none !important; }
-  .shell { display: block; height: auto; }
-  .desk { overflow: visible; padding: 0 !important; outline: 0 !important; }
-  .page { width: auto !important; min-height: 0 !important; margin: 0; padding: 0 !important; box-shadow: none; zoom: 1 !important; }
-  .hf, .doc .empty::before, .pic-handle { display: none !important; }
-  .doc .tbl-n td { border-color: transparent; }
-  .doc .page-break { margin: 0; border: 0; }
-  .doc .page-break::after { display: none; }
-  .doc .find-hit { background: none; }
-  .doc .raw { background: none; color: inherit; }
-  .pic.sel, .ProseMirror-selectednode { outline: 0; }
-  .doc { caret-color: transparent; }
-  .ProseMirror-gapcursor { display: none; }
+  html, body { height: auto; background: #fff !important; }
+  .toast, .popup, .scrim { display: none !important; }
 }
+/* a Word page on paper */
+.paper { position: relative; overflow: hidden; background: #fff; color: #000; color-scheme: light; }
+.paper .window { position: absolute; overflow: hidden; }
+.paper .cut { position: absolute; }
+.paper .doc tr.again { opacity: 1; }
+.paper .hf { opacity: 1; }
+:is(.printed, .hf:not(.side-edit)) :is(.control, .raw) { padding: 0; background: none; color: inherit; }
+:is(.printed, .hf:not(.side-edit)) .raw-block:not([data-kind="marker"]) { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+:is(.printed, .hf:not(.side-edit)) .sdt::before, .printed .page-break::after { content: none; }
+.printed .page-break { margin: 0; border: 0; }

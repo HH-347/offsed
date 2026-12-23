@@ -1,5 +1,5 @@
 // offsed: a small Word editor. The page, toolbar and file handling.
-import { EditorState, Plugin, NodeSelection, TextSelection } from 'prosemirror-state';
+import { EditorState, Plugin, TextSelection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { Fragment, Slice } from 'prosemirror-model';
 import { keymap } from 'prosemirror-keymap';
@@ -15,12 +15,16 @@ import {
 import initWasm, { WordEditor, SlideEditor, setFileType } from '../../web/pkg/offsed_web.js';
 import loadCore from '../../web/pkg/offsed_web_bg.wasm';
 
-import { schema, theme, session, clipboardSerializer, fontName, HIGHLIGHT_COLORS, cssFont, cssAlign, isHex } from './schema.js';
+import { schema, theme, session, clipboardSerializer, fontName, HIGHLIGHT_COLORS, cssFont, cssAlign, isHex, styleClass, withoutSection, layout, tableStyles } from './schema.js';
 import { lists, listPlugin, listOf, kindOf } from './lists.js';
 import * as C from './commands.js';
 import { findPlugin, findKey, setQuery, findNext, replaceCurrent, replaceAll } from './find.js';
 import { t, lang, setLang } from './i18n.js';
 import { icon, WORD_MARK, EXCEL_MARK, PPT_MARK } from './icons.js';
+import { ParagraphView, grid, newLines, charStyles, typedMarks } from './lines.js';
+import { Pager, pagesPlugin, fill } from './pages.js';
+import { controlsPlugin, closeControl } from './controls.js';
+import { pageSetup } from './page-setup.js';
 import { Deck } from './slides.js';
 import { host, isDesktop, TYPES, extOf } from './host.js';
 import { Workbook } from './sheet.js';
@@ -60,8 +64,16 @@ let mode = 'word'; // the kind of file that is open: 'word', 'sheet' or 'deck'
 let sheet = null; // the open workbook, when mode is 'sheet'
 let deck = null; // the open presentation, when mode is 'deck'
 const EXT_OF = { word: 'docx', sheet: 'xlsx', deck: 'pptx' };
+// What a Word document has besides its text: the page of its last section, its headers
+// and footers by part, and what of that is in the file.
+const word = { page: null, savedPage: '', parts: new Map(), savedParts: new Map(), evenOdd: false, edits: 0, touched: new Set(), pageWas: false };
+let pager = null; // lays the text out on pages
+let side = null; // the header or footer that is being typed in: { view, name, page, kind, el, bar }
+const active = () => side?.view || view; // what the toolbar works on
+const wordChanged = () => !view.state.doc.eq(savedDoc) || JSON.stringify(word.page) !== word.savedPage || changedParts().length > 0;
+const changedParts = () => [...word.parts].filter(([name, doc]) => { const was = word.savedParts.get(name); return !was || !doc.eq(was); });
 // Is there anything that is not in the file yet, what is being typed right now included?
-const isDirty = () => (mode === 'sheet' ? !!sheet?.dirty : mode === 'deck' ? !!deck?.isDirty() : !!(view && savedDoc && !view.state.doc.eq(savedDoc)));
+const isDirty = () => (mode === 'sheet' ? !!sheet?.dirty : mode === 'deck' ? !!deck?.isDirty() : !!(view && savedDoc && wordChanged()));
 const twPt = (v) => (Number(v) || 0) / 20;
 
 // ---------------------------------------------------------------- messages
@@ -102,7 +114,7 @@ function dialog(title, body, buttons) {
 
 // Gives the keyboard back to the document, after a button or a dialog.
 function focusDocument() {
-  if (mode === 'sheet') sheet?.focus(); else if (mode === 'deck') deck?.editing?.view.focus(); else view?.focus();
+  if (mode === 'sheet') sheet?.focus(); else if (mode === 'deck') deck?.editing?.view.focus(); else active()?.focus();
 }
 
 async function askToSave() {
@@ -148,9 +160,10 @@ document.addEventListener('keydown', (e) => {
 
 // Each toolbar action is its own step for Undo, as in Word.
 function run(cmd) {
-  if (!view) return false;
-  const ok = cmd(view.state, (tr) => view.dispatch(closeHistory(tr)), view);
-  view.focus();
+  const v = active();
+  if (!v) return false;
+  const ok = cmd(v.state, (tr) => v.dispatch(closeHistory(tr)), v);
+  v.focus();
   return ok;
 }
 
@@ -194,7 +207,7 @@ function combo(key, width, items, apply, label) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); apply(input.value.trim(), true); }
     if (e.key === 'ArrowDown') { e.preventDefault(); show(); }
-    if (e.key === 'Escape') { input.value = input.dataset.v || ''; view?.focus(); }
+    if (e.key === 'Escape') { input.value = input.dataset.v || ''; active()?.focus(); }
   });
   input.addEventListener('focus', () => input.select());
   input.addEventListener('blur', () => { input.value = input.dataset.v || ''; });
@@ -286,7 +299,7 @@ function tableButton() {
 
 function lineSpacingButton() {
   return menuButton('lineSpacing', t('lineSpacing'), () => {
-    const cur = C.selectedParagraphs(view.state)[0]?.node.attrs.spacing?.['w:line'];
+    const cur = C.selectedParagraphs(active().state)[0]?.node.attrs.spacing?.['w:line'];
     return [1, 1.15, 1.5, 2, 2.5, 3].map((x) => ({
       label: x.toFixed(x % 1 ? 2 : 1).replace(/0$/, '').replace(/\.$/, '.0'),
       on: cur && Number(cur) === Math.round(240 * x),
@@ -388,6 +401,10 @@ function buildToolbar() {
       btn('pageBreak', `${t('pageBreak')} (Ctrl+Enter)`, () => run(C.insertPageBreak())),
       btn('link', `${t('link')} (Ctrl+K)`, editLink),
     ),
+    group(
+      btn('pageSetup', t('pageSetup'), changePage),
+      btn('headFoot', t('headFoot'), () => { if (side) closeSide(); else editSide(pager.current(), 'header'); }, { toggle: true, key: 'headFoot' }),
+    ),
     group(btn('find', `${t('find')} (Ctrl+F)`, () => openFind(false))),
   );
   return bar;
@@ -412,7 +429,7 @@ function setPressed(key, on) {
 
 function syncToolbar() {
   if (!view || !ui.bold) return;
-  const s = view.state;
+  const s = active().state;
   ui.undo.disabled = undoDepth(s) === 0;
   ui.redo.disabled = redoDepth(s) === 0;
   setPressed('bold', C.isOn(s, 'bold'));
@@ -481,8 +498,8 @@ function walkJson(node, fn) {
 }
 
 function contentWidthPt() {
-  const pg = model.page;
-  return twPt(pg.w - pg.left - pg.right);
+  const pg = word.page;
+  return twPt(pg.w - pg.left - pg.right - (pg.gutter || 0));
 }
 const contentWidthTwips = () => Math.round(contentWidthPt() * 20);
 
@@ -509,14 +526,15 @@ async function imageNode(blob) {
 }
 
 async function insertImages(files, pos) {
+  const v = active();
   for (const f of files) {
     const node = await imageNode(f);
     if (!node) continue;
-    const tr = view.state.tr;
+    const tr = v.state.tr;
     if (pos != null) { tr.insert(pos, node); pos += node.nodeSize; } else tr.replaceSelectionWith(node);
-    view.dispatch(tr.scrollIntoView());
+    v.dispatch(tr.scrollIntoView());
   }
-  view.focus();
+  v.focus();
 }
 
 function pickImage() {
@@ -532,6 +550,9 @@ function fixPastedImages(fragment) {
   const out = [];
   fragment.forEach((node) => {
     if (node.type === schema.nodes.image && !node.attrs.rid) {
+      // a picture from another part of this document
+      const own = node.attrs.src && [...mediaUrls].find(([, u]) => u === node.attrs.src);
+      if (own) { out.push(node.type.create({ ...node.attrs, rid: own[0] }, null, node.marks)); return; }
       const m = /^data:(image\/[\w.+-]+);base64,(.*)$/.exec(node.attrs.src || '');
       if (m && EXT[m[1]]) {
         const bin = atob(m[2]);
@@ -551,6 +572,7 @@ function fixPastedImages(fragment) {
 
 class ImageView {
   constructor(node, v, getPos) {
+    this.view = v;
     this.node = node;
     this.getPos = getPos;
     this.dom = h('span', { class: 'pic' });
@@ -603,8 +625,9 @@ class ImageView {
       this.handle.removeEventListener('pointerup', up);
       const pos = this.getPos();
       if (pos == null || Math.abs(w - w0) < 1) return;
-      const node = view.state.doc.nodeAt(pos);
-      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, cx: Math.round(w * 9525), cy: Math.round(w * ratio * 9525) }));
+      const { state } = this.view;
+      const node = state.doc.nodeAt(pos);
+      this.view.dispatch(state.tr.setNodeMarkup(pos, null, { ...node.attrs, cx: Math.round(w * 9525), cy: Math.round(w * ratio * 9525) }));
     };
     this.handle.addEventListener('pointermove', move);
     this.handle.addEventListener('pointerup', up);
@@ -614,8 +637,9 @@ class ImageView {
 // ---------------------------------------------------------------- links
 
 async function editLink() {
-  if (!view) return;
-  const s = view.state;
+  const v = active();
+  if (!v) return;
+  const s = v.state;
   const cur = C.currentMark(s, 'link');
   const url = h('input', { type: 'url', class: 'field', value: cur?.attrs.href || '', placeholder: 'https://' });
   const text = h('input', { type: 'text', class: 'field', value: s.doc.textBetween(s.selection.from, s.selection.to, ' ') });
@@ -626,22 +650,22 @@ async function editLink() {
   if (cur) buttons.splice(1, 0, { label: t('removeLink'), value: 'remove' });
   const r = await dialog(t('link'), body, buttons);
   if (r === 'remove') {
-    const { from, to } = linkRange(view.state) || view.state.selection;
-    view.dispatch(view.state.tr.removeMark(from, to, schema.marks.link));
+    const { from, to } = linkRange(v.state) || v.state.selection;
+    v.dispatch(v.state.tr.removeMark(from, to, schema.marks.link));
   } else if (r === 'ok') {
     let href = url.value.trim();
-    if (!href) return view.focus();
+    if (!href) return v.focus();
     if (!/^[a-z][\w+.-]*:/i.test(href) && !href.startsWith('#')) href = (href.includes('@') && !href.includes('/') ? 'mailto:' : 'https://') + href;
-    if (cur && view.state.selection.empty) {
-      const rng = linkRange(view.state);
+    if (cur && v.state.selection.empty) {
+      const rng = linkRange(v.state);
       if (rng) {
-        view.dispatch(view.state.tr.removeMark(rng.from, rng.to, schema.marks.link).addMark(rng.from, rng.to, schema.marks.link.create({ href })));
-        return view.focus();
+        v.dispatch(v.state.tr.removeMark(rng.from, rng.to, schema.marks.link).addMark(rng.from, rng.to, schema.marks.link.create({ href })));
+        return v.focus();
       }
     }
     run(C.setLink(href, text.value.trim()));
   }
-  view.focus();
+  v.focus();
 }
 
 // The extent of the link around the cursor.
@@ -725,6 +749,7 @@ function openFind(replace) {
     return;
   }
   if (!view || mode !== 'word') return;
+  closeSide();
   const { from, to } = view.state.selection;
   const sel = view.state.doc.textBetween(from, to, ' ');
   ui.wordFind.open(sel.length < 80 && !sel.includes('\n') ? sel : '', replace);
@@ -742,40 +767,40 @@ function propsCss(p) {
   const fam = [p.ascii, p.ea].filter(Boolean).map(cssFont);
   if (fam.length) css.push(`font-family:${[...new Set(fam)].join(',')},var(--doc-fallback)`);
   if (p.align) css.push(`text-align:${cssAlign(p.align)}`);
-  if (p.before != null) css.push(`padding-top:${twPt(p.before)}pt`);
-  if (p.after != null) css.push(`padding-bottom:${twPt(p.after)}pt`);
+  if (p.before != null) css.push(`margin-top:${twPt(p.before)}pt`);
+  if (p.after != null) css.push(`${layout.after}:${twPt(p.after)}pt`);
   if (p.line) css.push(p.line.rule === 'auto' ? `line-height:${(p.line.v / 240) * 1.15}` : `line-height:${twPt(p.line.v)}pt`);
   if (p.left != null) css.push(`margin-left:${twPt(p.left)}pt`);
+  if (p.right != null) css.push(`margin-right:calc(${twPt(p.right)}pt + var(--rest, 0pt))`);
   if (p.first != null) css.push(`text-indent:${twPt(p.first)}pt`);
+  if (p.under && p.under !== 'none') css.push('text-decoration:underline');
+  if (p.strike) css.push('text-decoration:line-through');
+  if (/^[\w#.:; -]+$/.test(p.box || '')) css.push(p.box);
   return css.join(';');
 }
 
-const cssString = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\A ')}"`;
-
 function applyDocCss(m) {
-  const pg = m.page;
+  const pg = word.page;
   const styles = m.styles;
   const rules = [
-    `.page{width:${twPt(pg.w)}pt;min-height:${twPt(pg.h)}pt;padding:${twPt(pg.top)}pt ${twPt(pg.right)}pt ${twPt(pg.bottom)}pt ${twPt(pg.left)}pt}`,
-    `.hf.head{top:${Math.min(twPt(pg.top) / 2, 36)}pt;left:${twPt(pg.left)}pt;right:${twPt(pg.right)}pt}`,
-    `.hf.foot{bottom:${Math.min(twPt(pg.bottom) / 2, 36)}pt;left:${twPt(pg.left)}pt;right:${twPt(pg.right)}pt}`,
+    `.page{width:${twPt(pg.w)}pt}`,
+    `#doc{padding:${twPt(pg.top)}pt ${twPt(pg.right)}pt ${twPt(pg.bottom)}pt ${twPt(pg.left + (pg.gutter || 0))}pt}`,
     `.doc{${propsCss({ ...styles.defaults, align: null, before: null, after: null, line: null, left: null, first: null })}}`,
     `.doc p{${propsCss({ before: styles.defaults.before ?? 0, after: styles.defaults.after ?? 0, line: styles.defaults.line || { v: 240, rule: 'auto' } })}}`,
+    ...tableStyles(styles.tables),
   ];
   for (const s of styles.list) {
     const css = propsCss(s.props);
     if (!css) continue;
-    const cls = s.id.replace(/[^\w-]/g, '_');
+    const cls = styleClass(s.id);
     rules.push(`.doc p.ps-${cls}{${css}}`);
     if (s.props.contextual) {
       // "don't add space between paragraphs of the same style" (list styles use it)
-      rules.push(`.doc p.ps-${cls}:has(+ p.ps-${cls}){padding-bottom:0}.doc p.ps-${cls} + p.ps-${cls}{padding-top:0}`);
+      rules.push(`.doc p.ps-${cls}:has(+ p.ps-${cls}){${layout.after}:0}.doc p.ps-${cls} + p.ps-${cls}{margin-top:0}`);
     }
     if (s.id === styles.default) rules.push(`.doc p.ps-default{${css}}`);
   }
-  const margin = `${twPt(pg.top)}pt ${twPt(pg.right)}pt ${twPt(pg.bottom)}pt ${twPt(pg.left)}pt`;
-  const box = (where, text) => (text ? `@${where}{content:${cssString(text)};font:9pt var(--ui-font);color:#555}` : '');
-  rules.push(`@page{size:${twPt(pg.w)}pt ${twPt(pg.h)}pt;margin:${margin};${box('top-center', m.header)}${box('bottom-center', m.footer)}}`);
+  rules.push(...charStyles(styles.chars));
   document.getElementById('doc-css').textContent = rules.join('\n');
 }
 
@@ -799,6 +824,11 @@ function applyModel(m) {
   }
   C.styleInfo.defaults = m.styles.defaults;
   C.styleInfo.defaultId = m.styles.default;
+  layout.after = m.addSpaces ? 'padding-bottom' : 'margin-bottom';
+  layout.compat = m.compat;
+  grid.pitch = m.page.grid;
+  grid.tab = m.tab;
+  newLines();
   applyDocCss(m);
 }
 
@@ -809,13 +839,22 @@ const HEADING = /^(heading|title|subtitle|标题)/i;
 // after a heading the next paragraph is body text.
 function enter(state, dispatch) {
   const marks = state.storedMarks || (state.selection.$to.parentOffset && state.selection.$from.marks());
+  let section = false;
   return splitBlockAs((node, atEnd) => {
     if (node.type !== schema.nodes.paragraph) return null;
+    const { ppr, sect } = node.attrs;
+    section = !!sect;
     const name = C.styleInfo.names[node.attrs.style] || node.attrs.style || '';
-    if (atEnd && HEADING.test(name)) return { type: node.type, attrs: {} };
+    if (atEnd && HEADING.test(name)) return { type: node.type, attrs: section ? { ppr: /<w:sectPr[\s\S]*<\/w:sectPr>/.exec(ppr)?.[0].replace(/^/, '<w:pPr>') + '</w:pPr>', sect } : {} };
     return { type: node.type, attrs: node.attrs };
   })(state, dispatch && ((tr) => {
     if (marks) tr.ensureMarks(marks);
+    if (section) {
+      // the section ends with the second half
+      const first = tr.selection.$from.before() - 1;
+      const at = tr.doc.resolve(first).before();
+      tr.setNodeMarkup(at, null, withoutSection(tr.doc.nodeAt(at).attrs));
+    }
     dispatch(tr);
   }));
 }
@@ -887,6 +926,40 @@ function appKeys() {
   };
 }
 
+// The widths of a table's columns go on fitting when columns come and go: the others
+// give or take what is needed.
+const columnWidths = new Plugin({
+  appendTransaction(trs, before, state) {
+    if (!trs.some((t) => t.docChanged)) return null;
+    let tr = null;
+    let known = null;
+    state.doc.descendants((node, pos) => {
+      if (node.type !== schema.nodes.table) return !node.isTextblock;
+      const { grid } = node.attrs;
+      const cells = node.firstChild.children;
+      const cols = cells.reduce((n, c) => n + (c.attrs.colspan || 1), 0);
+      if (!grid.length || grid.length >= cols) return true;
+      if (!known) {
+        // the cells there were, with the widths of their columns
+        known = new Map();
+        before.doc.descendants((t) => {
+          if (t.type !== schema.nodes.table) return !t.isTextblock;
+          t.forEach((r) => { let at = 0; r.forEach((c) => { const n = c.attrs.colspan || 1; known.set(c, t.attrs.grid.slice(at, at + n)); at += n; }); });
+          return true;
+        });
+      }
+      const total = grid.reduce((a, b) => a + b, 0);
+      const wide = cells.flatMap((c) => { const w = known.get(c); const n = c.attrs.colspan || 1; return w?.length === n ? w : Array(n).fill(total / cols); });
+      const sum = wide.reduce((a, b) => a + b, 0) || 1;
+      tr = (tr || state.tr).setNodeMarkup(pos, null, { ...node.attrs, grid: wide.map((w) => Math.round((w * total) / sum)) });
+      return true;
+    });
+    return tr;
+  },
+});
+
+const emptyLines = new Plugin({ appendTransaction: (_trs, _old, state) => typedMarks(state) });
+
 // Shows a hint in an empty document.
 const placeholder = new Plugin({
   props: {
@@ -898,50 +971,58 @@ const placeholder = new Plugin({
   },
 });
 
-function makeState(doc) {
+function makeState(doc, isSide) {
   return EditorState.create({
     doc,
     plugins: [
+      controlsPlugin(),
+      ...(isSide ? [keymap({ Escape: () => { closeSide(); return true; }, 'Mod-Enter': () => true })] : [pagesPlugin]),
       keymap(appKeys()),
       keymap(baseKeymap),
       history(),
       dropCursor({ color: '#2b579a', width: 2 }),
       gapCursor(),
       tableEditing(),
+      columnWidths,
+      emptyLines,
       listPlugin,
-      findPlugin,
-      placeholder,
+      ...(isSide ? [] : [findPlugin, placeholder]),
     ],
   });
 }
+
+// What the text and the headers and footers have in common.
+const shared = {
+  nodeViews: { image: (n, v, g) => new ImageView(n, v, g), paragraph: (n) => new ParagraphView(n) },
+  clipboardSerializer,
+  transformPasted: (slice) => new Slice(fixPastedImages(slice.content), slice.openStart, slice.openEnd),
+  handlePaste(v, event, slice) {
+    const files = [...(event.clipboardData?.files || [])].filter((f) => EXT[f.type]);
+    if (files.length && !event.clipboardData.types.includes('text/html')) {
+      insertImages(files);
+      return true;
+    }
+    // Whole paragraphs pasted on an empty line keep their own look (a heading stays
+    // a heading), as in Word.
+    const { $from, empty } = v.state.selection;
+    if (empty && $from.parent.type === schema.nodes.paragraph && !$from.parent.content.size
+        && slice.content.childCount > 1 && slice.content.firstChild.type === schema.nodes.paragraph) {
+      const from = $from.before();
+      const tr = v.state.tr.replace(from, $from.after(), new Slice(slice.content, 0, 0));
+      const end = from + slice.content.size;
+      tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(end, tr.doc.content.size)), -1));
+      v.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+      return true;
+    }
+    return false;
+  },
+};
 
 function createView(state) {
   const mount = document.getElementById('doc');
   view = new EditorView({ mount }, {
     state,
-    nodeViews: { image: (n, v, g) => new ImageView(n, v, g) },
-    clipboardSerializer,
-    transformPasted: (slice) => new Slice(fixPastedImages(slice.content), slice.openStart, slice.openEnd),
-    handlePaste(v, event, slice) {
-      const files = [...(event.clipboardData?.files || [])].filter((f) => EXT[f.type]);
-      if (files.length && !event.clipboardData.types.includes('text/html')) {
-        insertImages(files);
-        return true;
-      }
-      // Whole paragraphs pasted on an empty line keep their own look (a heading stays
-      // a heading), as in Word.
-      const { $from, empty } = v.state.selection;
-      if (empty && $from.parent.type === schema.nodes.paragraph && !$from.parent.content.size
-          && slice.content.childCount > 1 && slice.content.firstChild.type === schema.nodes.paragraph) {
-        const from = $from.before();
-        const tr = v.state.tr.replace(from, $from.after(), new Slice(slice.content, 0, 0));
-        const end = from + slice.content.size;
-        tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(end, tr.doc.content.size)), -1));
-        v.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
-        return true;
-      }
-      return false;
-    },
+    ...shared,
     handleDrop(v, event, slice, moved) {
       if (moved) return false;
       const files = [...(event.dataTransfer?.files || [])];
@@ -961,10 +1042,140 @@ function createView(state) {
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
       syncToolbar();
-      if (tr.docChanged) { updateTitle(); countLater(); }
+      if (tr.docChanged) { word.edits += 1; updateTitle(); countLater(); pager.later(); }
     },
     attributes: { spellcheck: 'false', 'aria-label': 'Document' },
   });
+}
+
+// ---------------------------------------------------------------- headers, footers and the page
+
+// Starts typing in the header or footer of a page.
+function editSide(page, kind) {
+  closeSide();
+  let p = pager?.pages[page];
+  if (!p) return;
+  const own = p.section.page;
+  const which = own.first && p.first ? 'first' : word.evenOdd && p.number % 2 === 0 ? 'even' : 'default';
+  const name = own.refs?.[kind]?.[which] || (which === 'default' ? `new:${kind}` : null);
+  if (!name) { toast(t(which === 'first' ? 'noneOnFirst' : 'noneOnEven')); return; }
+  if (!word.parts.has(name)) {
+    word.parts.set(name, schema.node('doc', null, [schema.node('paragraph', kind === 'footer' ? { align: 'center' } : null)]));
+    pager.layout();
+    p = pager.pages[page];
+  }
+  const el = h('div', { class: 'doc hf side-edit' });
+  const b = (label, onclick) => h('button', { class: 'btn small', type: 'button', onmousedown: (e) => e.preventDefault(), onclick }, label);
+  const bar = h('div', { class: 'side-bar' }, h('span', {}, t(kind)),
+    b(t('pageNumber'), () => insertField('PAGE', p.number)), b(t('pageCount'), () => insertField('NUMPAGES', pager.pages.length)), b(t('done'), () => { closeSide(); view.focus(); }));
+  pager.page.append(el, bar);
+  session.id = `${session.doc}/${name}`; // ids of links and pictures mean something else here
+  const v = new EditorView({ mount: el }, {
+    state: makeState(word.parts.get(name), true),
+    ...shared,
+    dispatchTransaction(tr) {
+      v.updateState(v.state.apply(tr));
+      syncToolbar();
+      if (tr.docChanged) {
+        word.parts.set(name, v.state.doc);
+        word.edits += 1;
+        updateTitle();
+        pager.later();
+      }
+      if (side) numberSide();
+    },
+    attributes: { spellcheck: 'false', 'aria-label': t(kind) },
+  });
+  side = { view: v, name, page, kind, el, bar };
+  pager.editing = { page, kind };
+  pager.hide();
+  pager.page.classList.add('in-side');
+  placeSide();
+  v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+  v.focus();
+  setPressed('headFoot', true);
+  el.scrollIntoView({ block: 'nearest' });
+}
+
+function insertField(name, number) {
+  const run = (inner) => `<w:r>${inner}</w:r>`;
+  const xml = `${run('<w:fldChar w:fldCharType="begin"/>')}${run(`<w:instrText xml:space="preserve"> ${name} </w:instrText>`)}${run('<w:fldChar w:fldCharType="separate"/>')}${run(`<w:t>${number}</w:t>`)}${run('<w:fldChar w:fldCharType="end"/>')}`;
+  const v = side.view;
+  v.dispatch(v.state.tr.replaceSelectionWith(schema.nodes.raw.create({ xml, label: String(number), kind: 'field', instr: name }), false).scrollIntoView());
+  v.focus();
+}
+
+const numberSide = () => fill(side.el, pager.pages[side.page]?.number ?? 1, pager.pages.length);
+
+// Puts the header or footer that is being typed in where its page has it.
+function placeSide() {
+  const p = pager.pages[side.page];
+  if (!p) { closeSide(); return; }
+  const top = side.kind === 'header';
+  const pg = p.section.page;
+  Object.assign(side.el.style, {
+    left: `${p.x + p.left}px`, width: `${p.wide}px`,
+    top: top ? `${p.y + pg.header / 15}px` : 'auto', bottom: top ? 'auto' : `calc(100% - ${p.y + p.tall - pg.footer / 15}px)`,
+  });
+  Object.assign(side.bar.style, { left: `${p.x + p.left}px`, top: top ? `${p.y + p.top + 4}px` : 'auto', bottom: top ? 'auto' : `calc(100% - ${p.y + p.tall - p.bottom - 4}px)` });
+  numberSide();
+}
+
+function closeSide() {
+  if (!side) return;
+  const { view: v, name, el, bar } = side;
+  side = null;
+  session.id = session.doc;
+  // one that was never filled in is not there
+  if (name.startsWith('new:') && !v.state.doc.textContent.trim() && v.state.doc.childCount === 1 && !v.state.doc.firstChild.content.size) word.parts.delete(name);
+  closeControl();
+  v.destroy();
+  el.remove();
+  bar.remove();
+  pager.editing = null;
+  pager.page.classList.remove('in-side');
+  pager.layout();
+  setPressed('headFoot', false);
+  syncToolbar();
+  updateTitle();
+}
+
+// How a paragraph goes with page breaks, from its style and itself.
+function flowRules(node) {
+  const style = C.styleInfo.props[node?.attrs.style || C.styleInfo.defaultId];
+  return { ...C.styleInfo.defaults.flow, ...style?.flow, ...node?.attrs.flow };
+}
+
+// Paper, direction and margins. Sections with another size keep it.
+async function changePage() {
+  if (!pager?.sections) return;
+  closeSide();
+  const was = pager.pages[pager.current()]?.section.page || word.page;
+  const now = await pageSetup(was, { dialog, h });
+  focusDocument();
+  if (!now) return;
+  const change = (pg) => {
+    const { top, bottom, left, right } = now;
+    const same = pg.w === was.w && pg.h === was.h;
+    return { ...pg, top, bottom, left, right, ...(same ? { w: now.w, h: now.h } : {}) };
+  };
+  const tr = view.state.tr;
+  view.state.doc.forEach((n, pos) => { if (n.attrs.sect) tr.setNodeMarkup(pos, null, { ...n.attrs, sect: change(n.attrs.sect) }); });
+  if (tr.docChanged) view.dispatch(tr);
+  word.page = change(word.page);
+  word.edits += 1;
+  applyDocCss(model);
+  pager.layout();
+  fitLayout();
+  updateTitle();
+}
+
+function showPages() {
+  const el = document.getElementById('pages');
+  if (!el || !pager) return;
+  const n = pager.pages.length;
+  const text = n ? t('pageOf', pager.current() + 1, n) : '';
+  if (el.textContent !== text) el.textContent = text;
 }
 
 // ---------------------------------------------------------------- word count, title, zoom
@@ -1004,14 +1215,20 @@ function setZoom(z) {
   zoom = Math.round(Math.min(3, Math.max(0.3, z)) * 100) / 100;
   document.documentElement.style.setProperty('--zoom', zoom);
   document.getElementById('zoomval').textContent = `${Math.round(zoom * 100)}%`;
+  pager?.later();
 }
 
 // On a narrow screen the page reflows to the screen's width instead of shrinking.
 function fitLayout() {
   if (!model) return;
   const desk = document.getElementById('desk');
-  const pagePx = (twPt(model.page.w) * 4) / 3;
-  desk.classList.toggle('fluid', window.innerWidth < pagePx * 0.75 + 40);
+  const pagePx = (twPt(word.page.w) * 4) / 3;
+  const fluid = window.innerWidth < pagePx * 0.75 + 40;
+  if (desk.classList.contains('fluid') !== fluid) {
+    if (fluid) closeSide();
+    desk.classList.toggle('fluid', fluid);
+    pager?.layout();
+  }
 }
 window.addEventListener('resize', fitLayout);
 
@@ -1155,14 +1372,20 @@ function showSheetShell() {
 function load(ed, f, isNew) {
   let m;
   let doc;
+  let parts;
   const prev = { editor, urls: new Map(mediaUrls) };
   try {
     m = JSON.parse(ed.model());
     editor = ed; // pictures are read from the new document from here on
     mediaUrls.clear();
-    walkJson(m.doc, (n) => { if (n.type === 'image') n.attrs.src = mediaUrl(n.attrs.rid); });
-    doc = schema.nodeFromJSON(m.doc);
-    doc.check();
+    const read = (json) => {
+      walkJson(json, (n) => { if (n.type === 'image') n.attrs.src = mediaUrl(n.attrs.rid); });
+      const d = schema.nodeFromJSON(json);
+      d.check();
+      return d;
+    };
+    doc = read(m.doc);
+    parts = new Map(Object.entries(m.parts).map(([name, json]) => [name, read(json)]));
   } catch (e) {
     // keep the document that was open
     for (const u of mediaUrls.values()) if (u) URL.revokeObjectURL(u);
@@ -1175,10 +1398,13 @@ function load(ed, f, isNew) {
   }
   for (const u of prev.urls.values()) if (u) URL.revokeObjectURL(u);
   prev.editor?.free();
+  if (side) closeSide();
   closeSheet();
   mode = 'word';
   model = m;
-  session.id = Math.random().toString(36).slice(2);
+  session.doc = Math.random().toString(36).slice(2);
+  session.id = session.doc;
+  Object.assign(word, { page: m.page, savedPage: JSON.stringify(m.page), parts, savedParts: new Map(parts), evenOdd: m.evenOdd, touched: new Set(), pageWas: false });
   applyModel(m);
   showEditor();
   fillStyleSelect();
@@ -1186,10 +1412,9 @@ function load(ed, f, isNew) {
   if (view) view.updateState(state); else createView(state);
   savedDoc = doc;
   file = isNew ? { name: f.name } : { name: f.name, path: f.path, handle: f.handle };
-  document.getElementById('hf-head').textContent = m.header || '';
-  document.getElementById('hf-foot').textContent = m.footer || '';
   ui.wordFind.el.hidden = true;
   fitLayout();
+  pager.layout();
   syncToolbar();
   updateTitle();
   count();
@@ -1198,7 +1423,17 @@ function load(ed, f, isNew) {
 }
 
 function buildBytes() {
-  return editor.save(JSON.stringify(view.state.doc.toJSON()));
+  const json = view.state.doc.toJSON();
+  if (JSON.stringify(word.page) !== word.savedPage || word.pageWas) { json.page = word.page; word.pageWas = true; }
+  // (every one that differs from the file as it was opened, saved since or not)
+  json.parts = Object.fromEntries(changedParts().concat([...word.parts].filter(([n]) => word.touched.has(n))).map(([n, d]) => { word.touched.add(n); return [n, d.toJSON()]; }));
+  return editor.save(JSON.stringify(json));
+}
+
+function wordSaved() {
+  savedDoc = view.state.doc;
+  word.savedPage = JSON.stringify(word.page);
+  word.savedParts = new Map(word.parts);
 }
 
 // The open file as it is now, for a name that ends in `ext`.
@@ -1244,7 +1479,7 @@ async function save(as) {
     const ref = await write(target, bytes);
     if (!ref) return false;
     file = ref.downloaded ? { ...file, name: ref.name } : ref;
-    if (mode === 'sheet') sheet.markSaved(); else if (mode === 'deck') deck.markSaved(); else savedDoc = view.state.doc;
+    if (mode === 'sheet') sheet.markSaved(); else if (mode === 'deck') deck.markSaved(); else wordSaved();
     await forgetCopy();
     updateTitle();
     if (ref.downloaded) toast(t('downloaded', file.name));
@@ -1283,7 +1518,7 @@ async function write(target, bytes) {
 const unsaved = {
   dirty: isDirty,
   // tells whether something changed since the last copy
-  stamp: () => (mode === 'sheet' ? sheet.version : mode === 'deck' ? deck.version : view.state.doc),
+  stamp: () => (mode === 'sheet' ? sheet.version : mode === 'deck' ? deck.version : word.edits),
   copy: () => {
     const ext = saveTypes()[0].replace(/^[ct]sv$/, 'xlsx');
     return { name: file.name, path: file.path, bytes: build(ext).bytes };
@@ -1321,7 +1556,7 @@ async function print() {
   try {
     if (mode === 'sheet') await printTheSheet();
     else if (mode === 'deck') await printTheSlides();
-    else if (view) host.print();
+    else if (view) { closeSide(); await pager.print(file.name); }
   } catch (e) {
     console.error(e);
     toast(t('printFailed'), 'error');
@@ -1438,15 +1673,15 @@ function switchLang() {
     sheet.setLanguage(lang);
     updateTitle();
   } else if (document.body.classList.contains('editing') && view) {
+    closeSide();
     const state = view.state;
     view.destroy();
     view = null;
     showEditor();
     fillStyleSelect();
     createView(state);
-    document.getElementById('hf-head').textContent = model.header || '';
-    document.getElementById('hf-foot').textContent = model.footer || '';
     fitLayout();
+    pager.layout();
     syncToolbar();
     updateTitle();
     count();
@@ -1479,6 +1714,7 @@ function topBar(onNew) {
 async function goHome() {
   if (!(await askToSave())) return;
   savedDoc = null;
+  closeSide();
   closeSheet();
   mode = 'word';
   showHome();
@@ -1486,26 +1722,46 @@ async function goHome() {
 
 function buildEditorShell() {
   const top = topBar(newDocument);
-  const page = h('div', { class: 'page' },
-    h('div', { class: 'hf head', id: 'hf-head', title: t('headerTip') }),
-    h('div', { class: 'doc', id: 'doc' }),
-    h('div', { class: 'hf foot', id: 'hf-foot', title: t('headerTip') }));
+  const sheets = h('div', { class: 'sheets', 'aria-hidden': 'true' });
+  const page = h('div', { class: 'page' }, sheets, h('div', { class: 'doc', id: 'doc' }));
   const desk = h('main', { class: 'desk', id: 'desk' }, page);
+  pager?.destroy();
+  pager = new Pager(page, sheets, {
+    view: () => view,
+    page: () => word.page,
+    parts: word.parts,
+    evenOdd: () => word.evenOdd,
+    rules: flowRules,
+    changed: () => { if (side) placeSide(); showPages(); },
+  });
+  Object.defineProperty(pager.hooks, 'parts', { get: () => word.parts });
+  desk.addEventListener('scroll', showPages, { passive: true });
+  // two clicks in the margin at the top or bottom: the header or footer
+  const inMargin = (e) => (e.target.closest('.side-edit, .side-bar') || desk.classList.contains('fluid') ? null : pager.hit(e.clientX, e.clientY));
+  page.addEventListener('dblclick', (e) => {
+    const hit = !side && inMargin(e);
+    if (hit?.kind) { e.preventDefault(); editSide(hit.page, hit.kind); }
+  }, true);
+  page.addEventListener('mousedown', (e) => {
+    if (!side || e.target.closest('.side-edit, .side-bar')) return;
+    const hit = inMargin(e);
+    if (hit?.kind) { e.preventDefault(); e.stopPropagation(); editSide(hit.page, hit.kind); } else closeSide();
+  }, true);
   desk.addEventListener('wheel', (e) => {
     if (!e.ctrlKey) return;
     e.preventDefault();
     setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
   }, { passive: false });
   desk.addEventListener('mousedown', (e) => {
-    // clicking the grey around the page puts the cursor at the end
-    if (e.target === desk && view) {
+    // clicking around the text puts the cursor at the end
+    if ((e.target === desk || e.target === page || sheets.contains(e.target)) && view) {
       e.preventDefault();
       view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
       view.focus();
     }
   });
   const status = h('footer', { class: 'status' },
-    h('span', { id: 'words' }),
+    h('span', { class: 'counts' }, h('span', { id: 'pages' }), h('span', { id: 'words' })),
     h('span', { class: 'zoom' },
       h('button', { class: 'tb sm', type: 'button', 'aria-label': `${t('zoom')} -`, html: icon('zoomOut', 'ic sm'), onclick: () => setZoom(zoom - 0.1) }),
       h('button', { class: 'zoomval', id: 'zoomval', type: 'button', title: t('zoom'), onclick: () => setZoom(1) }, '100%'),

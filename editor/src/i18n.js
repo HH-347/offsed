@@ -38,7 +38,9 @@ const T = {
     newSheet: '新建 Excel 表格',
     saveAsNew: '另存为新文件', saveAnyway: '仍然保存',
     removeLink: '删除链接', typeHere: '在这里输入…', downloaded: (n) => `已下载 ${n}`, printFailed: '这里不能打印。请用 offsed 程序，或在浏览器里直接打开这个网页再打印。', noDownloads: '这里不能保存文件。',
-    headerTip: '页眉和页脚在这里只能看，不能改；保存时会原样保留。',
+    pageSetup: '页面设置', headFoot: '页眉和页脚', header: '页眉', footer: '页脚', pageNumber: '插入页码', pageCount: '插入总页数', done: '完成', pageOf: (n, m) => `第 ${n} 页，共 ${m} 页`,
+    noneOnFirst: '这份文档设了“首页不同”，第一页没有页眉页脚。可以在后面的页里改。', noneOnEven: '这份文档设了“奇偶页不同”，双数页没有页眉页脚。',
+    margins: '页边距', topM: '上', bottomM: '下', leftM: '左', rightM: '右', customPaper: '自定义', cm: '厘米', inch: '英寸', fillIn: '填写',
     styleNames: { normal: '正文', title: '标题', subtitle: '副标题', 'heading 1': '标题 1', 'heading 2': '标题 2', 'heading 3': '标题 3', 'heading 4': '标题 4', 'list paragraph': '列表段落', quote: '引用', 'no spacing': '无间隔' },
   },
   en: {
@@ -79,7 +81,9 @@ const T = {
     newSheet: 'New Excel workbook',
     saveAsNew: 'Save as a new file', saveAnyway: 'Save anyway',
     removeLink: 'Remove link', typeHere: 'Start typing…', downloaded: (n) => `Downloaded ${n}`, printFailed: 'Printing is not available here. Use the offsed program, or open this page directly in a browser and print from there.', noDownloads: 'Saving files is not available here.',
-    headerTip: 'Headers and footers can be seen here but not changed. They are kept as they are when you save.',
+    pageSetup: 'Page setup', headFoot: 'Header and footer', header: 'Header', footer: 'Footer', pageNumber: 'Page number', pageCount: 'Number of pages', done: 'Done', pageOf: (n, m) => `Page ${n} of ${m}`,
+    noneOnFirst: 'In this document the first page is different, and has no header or footer. Change them on a later page.', noneOnEven: 'In this document left pages are different, and have no header or footer.',
+    margins: 'Margins', topM: 'Top', bottomM: 'Bottom', leftM: 'Left', rightM: 'Right', customPaper: 'Custom', cm: 'cm', inch: 'in', fillIn: 'Fill in',
     styleNames: { normal: 'Normal', title: 'Title', subtitle: 'Subtitle', 'heading 1': 'Heading 1', 'heading 2': 'Heading 2', 'heading 3': 'Heading 3', 'heading 4': 'Heading 4', 'list paragraph': 'List paragraph', quote: 'Quote', 'no spacing': 'No spacing' },
   },
 };

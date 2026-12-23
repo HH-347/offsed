@@ -212,6 +212,10 @@ pub struct WordDoc {
     /// headers for left and right pages; how far apart tabs are
     even_odd: bool,
     tab_stop: i64,
+    /// spaces after and before are added up (else the larger one counts)
+    add_spaces: bool,
+    /// the version of Word whose layout it asks for (15: 2013 and later)
+    compat: i64,
 }
 
 fn val(e: Option<&El>) -> Option<String> {
@@ -301,6 +305,16 @@ impl WordDoc {
             .and_then(|v| v.parse().ok())
             .filter(|v| *v > 0)
             .unwrap_or(720);
+        let add_spaces = set("w:compat")
+            .and_then(|c| c.child("w:doNotUseHTMLParagraphAutoSpacing"))
+            .is_some_and(on);
+        let compat = set("w:compat")
+            .into_iter()
+            .flat_map(|c| c.elements())
+            .find(|e| e.attr("w:name") == Some("compatibilityMode"))
+            .and_then(|e| val(Some(e)))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(12);
         let mut w = WordDoc {
             pkg,
             part,
@@ -318,6 +332,8 @@ impl WordDoc {
             sides: Vec::new(),
             even_odd,
             tab_stop,
+            add_spaces,
+            compat,
         };
         w.lists = w.find_list_ids();
         w.sides = w.read_sides();
@@ -416,6 +432,8 @@ impl WordDoc {
             "parts": sides,
             "evenOdd": self.even_odd,
             "tab": self.tab_stop,
+            "addSpaces": self.add_spaces,
+            "compat": self.compat,
             "styles": self.styles_model(),
             "numbering": self.numbering_model(),
             "lists": {"bullet": self.lists.bullet, "decimal": self.lists.decimal},
@@ -629,7 +647,109 @@ impl WordDoc {
                 chars.insert(id.to_string(), p.to_json());
             }
         }
-        json!({"defaults": base.to_json(), "default": default_id, "list": list, "chars": chars})
+        let mut tables = Map::new();
+        if let Some(st) = &self.styles {
+            for s in st
+                .root
+                .elements()
+                .filter(|s| s.name == "w:style" && s.attr("w:type") == Some("table"))
+            {
+                let id = s.attr("w:styleId").unwrap_or_default();
+                let mut t = Map::new();
+                self.table_style(&st.root, id, &mut Vec::new(), &mut t);
+                tables.insert(id.to_string(), Value::Object(t));
+            }
+        }
+        // the one new tables get
+        tables.entry(TABLE_GRID).or_insert_with(|| {
+            let mut t = Map::new();
+            if let Ok(s) = xml::parse_fragment(TABLE_GRID_STYLE) {
+                self.table_parts(&s, &mut t);
+            }
+            Value::Object(t)
+        });
+        json!({"defaults": base.to_json(), "default": default_id, "list": list, "chars": chars, "tables": tables})
+    }
+
+    /// A table style with what it is based on: its lines, margins and indent, and for
+    /// the whole table and each part of it (`firstRow`, `band1Horz`, ...) the look of
+    /// the cells and of the text in them.
+    fn table_style(
+        &self,
+        styles: &El,
+        id: &str,
+        seen: &mut Vec<String>,
+        t: &mut Map<String, Value>,
+    ) {
+        if seen.iter().any(|s| s == id) || seen.len() > 20 {
+            return;
+        }
+        seen.push(id.to_string());
+        let Some(s) = styles
+            .elements()
+            .find(|s| s.name == "w:style" && s.attr("w:styleId") == Some(id))
+        else {
+            return;
+        };
+        if let Some(b) = val(s.child("w:basedOn")) {
+            self.table_style(styles, &b, seen, t);
+        }
+        self.table_parts(s, t);
+    }
+
+    fn table_parts(&self, s: &El, t: &mut Map<String, Value>) {
+        if let Some(pr) = s.child("w:tblPr") {
+            let v = table_view(pr);
+            for k in ["pad", "ind"] {
+                if !v[k].is_null() {
+                    t.insert(k.into(), v[k].clone());
+                }
+            }
+            merge_lines(t, "lines", lines_of(pr.child("w:tblBorders")));
+        }
+        let whole = std::iter::once(("whole", s));
+        let parts = s
+            .elements()
+            .filter(|e| e.name == "w:tblStylePr")
+            .filter_map(|e| Some((e.attr("w:type")?, e)));
+        let mut all = t
+            .get("parts")
+            .and_then(|p| p.as_object().cloned())
+            .unwrap_or_default();
+        for (name, e) in whole.chain(parts) {
+            let mut p = StyleProps::default();
+            self.style_props(e.child("w:pPr"), e.child("w:rPr"), &mut p);
+            let cell = e.child("w:tcPr");
+            let mut o = all
+                .get(name)
+                .and_then(|p| p.as_object().cloned())
+                .unwrap_or_default();
+            for (k, v) in p.to_json().as_object().into_iter().flatten() {
+                let empty = v.as_array().is_some_and(Vec::is_empty)
+                    || v.as_object().is_some_and(Map::is_empty);
+                if !v.is_null() && !empty {
+                    o.insert(k.clone(), v.clone());
+                }
+            }
+            merge_lines(
+                &mut o,
+                "lines",
+                cell.and_then(|c| lines_of(c.child("w:tcBorders"))),
+            );
+            if let Some(f) = cell
+                .and_then(|c| c.child("w:shd"))
+                .and_then(|s| s.attr("w:fill"))
+                .filter(|c| is_hex(c))
+            {
+                o.insert("fill".into(), json!(f));
+            }
+            if !o.is_empty() {
+                all.insert(name.to_string(), Value::Object(o));
+            }
+        }
+        if !all.is_empty() {
+            t.insert("parts".into(), Value::Object(all));
+        }
     }
 
     // ------------------------------------------------------------ numbering
@@ -951,6 +1071,7 @@ impl WordDoc {
         let missing: Vec<&str> = BUILTIN_STYLES
             .iter()
             .map(|(id, _)| *id)
+            .chain([TABLE_GRID])
             .filter(|id| used_styles.contains(*id) && !self.has_style(id))
             .collect();
         if !missing.is_empty() {
@@ -1253,6 +1374,122 @@ fn tabs_of(ppr: &El) -> Vec<Value> {
         .collect()
 }
 
+/// How wide a table is, where it stands and what its lines are, from `w:tblPr`.
+fn table_view(pr: &El) -> Value {
+    let width = |e: Option<&El>| -> (Option<i64>, Option<f64>) {
+        let (Some(e), k) = (e, "w:w") else {
+            return (None, None);
+        };
+        let v = e.attr(k).unwrap_or("");
+        let n = v
+            .trim_end_matches('%')
+            .parse::<f64>()
+            .ok()
+            .filter(|n| *n > 0.0);
+        match e.attr("w:type") {
+            Some("pct") if v.ends_with('%') => (None, n),
+            Some("pct") => (None, n.map(|n| n / 50.0)),
+            Some("dxa") | None => (n.map(|n| n as i64), None),
+            _ => (None, None),
+        }
+    };
+    let (w, pct) = width(pr.child("w:tblW"));
+    let ind = pr
+        .child("w:tblInd")
+        .filter(|e| e.attr("w:type") != Some("pct"))
+        .and_then(|e| e.attr("w:w"))
+        .and_then(|v| v.parse::<i64>().ok());
+    // which parts of the style are on: as attributes, or as bits in older files
+    let look = pr.child("w:tblLook");
+    let bits = look
+        .and_then(|l| l.attr("w:val"))
+        .and_then(|v| i64::from_str_radix(v, 16).ok())
+        .unwrap_or(0x04A0);
+    let part = |k: &str, bit: i64| match look.and_then(|l| l.attr(k)) {
+        Some(v) => matches!(v, "1" | "true" | "on"),
+        None => bits & bit != 0,
+    };
+    json!({
+        "style": val(pr.child("w:tblStyle")),
+        "fixed": pr.child("w:tblLayout").and_then(|l| l.attr("w:type")) == Some("fixed"),
+        "w": w, "pct": pct, "ind": ind, "align": val(pr.child("w:jc")),
+        "lines": lines_of(pr.child("w:tblBorders")),
+        "pad": padding_of(pr.child("w:tblCellMar")),
+        "firstRow": part("w:firstRow", 0x20), "lastRow": part("w:lastRow", 0x40),
+        "firstCol": part("w:firstColumn", 0x80), "lastCol": part("w:lastColumn", 0x100),
+        "bands": !part("w:noHBand", 0x200), "colBands": !part("w:noVBand", 0x400),
+    })
+}
+
+/// The lines of a table by side (with `insideH` and `insideV`), as CSS.
+fn lines_of(e: Option<&El>) -> Option<Value> {
+    let mut m = Map::new();
+    for l in e?.elements() {
+        let side = match l.name.as_str() {
+            "w:start" => "left",
+            "w:end" => "right",
+            n => n.trim_start_matches("w:"),
+        };
+        if matches!(
+            side,
+            "top" | "left" | "bottom" | "right" | "insideH" | "insideV"
+        ) {
+            m.insert(side.to_string(), json!(line_css(l)));
+        }
+    }
+    (!m.is_empty()).then_some(Value::Object(m))
+}
+
+/// Space between the lines and the text of cells: top, right, bottom, left.
+fn padding_of(e: Option<&El>) -> Option<Value> {
+    let e = e?;
+    let n = |a: &str, b: &str| {
+        e.child(a)
+            .or_else(|| e.child(b))
+            .and_then(|s| s.attr("w:w"))
+            .and_then(|v| v.parse::<i64>().ok())
+    };
+    Some(json!([
+        n("w:top", "w:top"),
+        n("w:right", "w:end"),
+        n("w:bottom", "w:bottom"),
+        n("w:left", "w:start")
+    ]))
+}
+
+/// Lines of a style over those of the one it is based on.
+fn merge_lines(o: &mut Map<String, Value>, k: &str, new: Option<Value>) {
+    if let Some(Value::Object(new)) = new {
+        let mut all = o
+            .get(k)
+            .and_then(|l| l.as_object().cloned())
+            .unwrap_or_default();
+        all.extend(new);
+        o.insert(k.to_string(), Value::Object(all));
+    }
+}
+
+/// One line, as the value of a CSS border.
+fn line_css(e: &El) -> String {
+    let kind = e.attr("w:val").unwrap_or("nil");
+    if matches!(kind, "nil" | "none") {
+        return "none".into();
+    }
+    let style = match kind {
+        "double" | "triple" => "double",
+        k if k.contains("dot") || k.contains("Dot") => "dotted",
+        k if k.contains("dash") || k.contains("Dash") => "dashed",
+        _ => "solid",
+    };
+    let size = e
+        .attr("w:sz")
+        .and_then(|v| v.parse::<f64>().ok())
+        .unwrap_or(4.0);
+    let wide = (size / 8.0).clamp(0.25, 12.0) * if style == "double" { 3.0 } else { 1.0 };
+    let color = e.attr("w:color").filter(|c| is_hex(c)).unwrap_or("000000");
+    format!("{wide}pt {style} #{color}")
+}
+
 fn is_hex(c: &str) -> bool {
     c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -1271,25 +1508,16 @@ fn frame_of(pr: &El) -> Option<String> {
         }) else {
             continue;
         };
-        let kind = e.attr("w:val").unwrap_or("nil");
-        if matches!(kind, "nil" | "none") {
-            css.push_str(&format!("border-{side}:none;"));
+        let line = line_css(e);
+        css.push_str(&format!("border-{side}:{line};"));
+        if line == "none" {
             continue;
         }
-        let n = |k: &str| e.attr(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-        let style = match kind {
-            "double" | "triple" => "double",
-            k if k.contains("dot") || k.contains("Dot") => "dotted",
-            k if k.contains("dash") || k.contains("Dash") => "dashed",
-            _ => "solid",
-        };
-        let wide = (n("w:sz") / 8.0).clamp(0.25, 12.0) * if style == "double" { 3.0 } else { 1.0 };
-        let color = e.attr("w:color").filter(|c| is_hex(c)).unwrap_or("000000");
-        css.push_str(&format!("border-{side}:{wide}pt {style} #{color};"));
         if pr.name == "w:pPr" {
+            let space = e.attr("w:space").and_then(|v| v.parse::<f64>().ok());
             css.push_str(&format!(
                 "padding-{side}:{}pt;",
-                n("w:space").clamp(0.0, 31.0)
+                space.unwrap_or(0.0).clamp(0.0, 31.0)
             ));
         }
     }
@@ -1305,6 +1533,13 @@ fn frame_of(pr: &El) -> Option<String> {
             Some("center") => css.push_str("vertical-align:middle;"),
             Some("bottom") => css.push_str("vertical-align:bottom;"),
             _ => {}
+        }
+        if let Some(p) = padding_of(pr.child("w:tcMar")) {
+            for (i, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
+                if let Some(n) = p[i].as_f64() {
+                    css.push_str(&format!("padding-{side}:{}pt;", n / 20.0));
+                }
+            }
         }
     }
     (!css.is_empty()).then_some(css)
@@ -1411,9 +1646,20 @@ impl<'a> Reader<'a> {
         let mut content = Vec::new();
         let els: Vec<&El> = p.elements().collect();
         self.inline(&els, &Vec::new(), &mut content);
-        let mut node = json!({"type": "paragraph", "attrs": para_attrs(p.child("w:pPr"))});
+        let ppr = p.child("w:pPr");
+        let mut node = json!({"type": "paragraph", "attrs": para_attrs(ppr)});
         if !content.is_empty() {
             node["content"] = Value::Array(content);
+        } else if let Some(mark) = ppr.and_then(|p| p.child("w:rPr")) {
+            // what is typed on an empty line looks like the mark at its end
+            let mut mark = mark.clone();
+            for k in ["w:ins", "w:del", "w:moveFrom", "w:moveTo", "w:rPrChange"] {
+                mark.remove_children(k);
+            }
+            let marks = rpr_marks(Some(&mark));
+            if !marks.is_empty() {
+                node["attrs"]["typed"] = json!(marks);
+            }
         }
         node
     }
@@ -1570,7 +1816,24 @@ impl<'a> Reader<'a> {
             rows.push(self.row(tr, extra)?);
         }
         finish(&mut rows, after)?;
-        Some(json!({"type": "table", "attrs": {"tblpr": tblpr, "grid": grid}, "content": rows}))
+        // rows that end before the others have a cell there that is not in the file
+        let long = |r: &Value| -> i64 {
+            let cells = r["content"].as_array().into_iter().flatten();
+            cells.filter_map(|c| c["attrs"]["colspan"].as_i64()).sum()
+        };
+        let most = rows.iter().map(long).max().unwrap_or(0);
+        for r in &mut rows {
+            let n = most - long(r);
+            if n > 0
+                && let Some(cells) = r["content"].as_array_mut()
+            {
+                cells.push(no_cell("short", n));
+            }
+        }
+        let view = t.child("w:tblPr").map(table_view);
+        Some(
+            json!({"type": "table", "attrs": {"tblpr": tblpr, "grid": grid, "view": view}, "content": rows}),
+        )
     }
 
     fn row(&self, tr: &El, mut attrs: Value) -> Option<Value> {
@@ -1596,6 +1859,22 @@ impl<'a> Reader<'a> {
         }
         finish(&mut cells, after)?;
         attrs["trpr"] = json!(trpr);
+        let gap = |k: &str| {
+            val(tr.child("w:trPr").and_then(|p| p.child(k)))
+                .and_then(|v| v.parse::<i64>().ok())
+                .filter(|n| (1..64).contains(n))
+        };
+        if let Some(n) = gap("w:gridBefore") {
+            cells.insert(0, no_cell("before", n));
+        }
+        if let Some(n) = gap("w:gridAfter") {
+            cells.push(no_cell("after", n));
+        }
+        if let Some(e) = tr.child("w:tblPrEx") {
+            attrs["look"] = json!({
+                "lines": lines_of(e.child("w:tblBorders")), "pad": padding_of(e.child("w:tblCellMar")),
+            });
+        }
         Some(json!({"type": "table_row", "attrs": attrs, "content": cells}))
     }
 
@@ -1648,6 +1927,52 @@ impl<'a> Reader<'a> {
         }
         json!({"type": "table_cell", "attrs": attrs, "content": blocks})
     }
+}
+
+/// A place in a row without a cell. It takes the place of one in the editor, so that
+/// the cells of a column stay in line, and becomes one when something is typed in it.
+fn no_cell(place: &str, columns: i64) -> Value {
+    json!({"type": "table_cell", "attrs": {"skip": place, "colspan": columns},
+        "content": [{"type": "paragraph", "attrs": para_attrs(None)}]})
+}
+
+fn is_no_cell(c: &Value) -> bool {
+    let empty =
+        |b: &Value| b["type"] == "paragraph" && b["content"].as_array().is_none_or(Vec::is_empty);
+    c["attrs"]["skip"].is_string()
+        && c["content"]
+            .as_array()
+            .is_none_or(|b| b.len() < 2 && b.iter().all(empty))
+}
+
+/// Row properties with this many columns left out before or after the cells.
+fn with_gap(trpr: &str, name: &str, columns: i64) -> Result<String> {
+    let mut w = xml::parse_fragment(&format!("<x>{trpr}</x>"))?;
+    let was = val(w.child("w:trPr").and_then(|p| p.child(name)))
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0);
+    if was == columns {
+        return Ok(trpr.to_string());
+    }
+    if w.child("w:trPr").is_none() {
+        // (after the exceptions from the table's properties)
+        w.children.push(Node::El(El::new("w:trPr")));
+    }
+    let p = w.child_mut("w:trPr").unwrap();
+    p.remove_children(name);
+    // its width is that of the columns
+    p.remove_children(if name == "w:gridBefore" {
+        "w:wBefore"
+    } else {
+        "w:wAfter"
+    });
+    if columns > 0 {
+        p.children.insert(
+            0,
+            Node::El(El::new(name).with_attr("w:val", &columns.to_string())),
+        );
+    }
+    Ok(w.elements().map(El::to_xml).collect())
 }
 
 /// What came after the last row or cell goes with it. None if there are none.
@@ -1735,7 +2060,10 @@ fn field_length(els: &[&El]) -> Option<usize> {
     }
     let mut depth = 0;
     for (n, r) in els.iter().enumerate() {
-        if r.name == "w:proofErr" {
+        if matches!(
+            r.name.as_str(),
+            "w:proofErr" | "w:bookmarkStart" | "w:bookmarkEnd"
+        ) {
             continue;
         }
         if r.name != "w:r" {
@@ -1880,6 +2208,10 @@ fn raw_inline(el: &El, around: &Around) -> Value {
     } else if el.name == "w:r" && el.child("w:sym").is_some() {
         kind = "symbol";
         label = said(el);
+    } else if let Some(t) = el.child("w:ptab") {
+        // a tab to the left, the middle or the right of the page
+        kind = "place";
+        instr = t.attr("w:alignment").map(str::to_string);
     }
     let v = json!({"type": "raw", "attrs": {
         "xml": el.to_xml(), "label": label, "kind": kind, "instr": instr,
@@ -2146,6 +2478,9 @@ const BUILTIN_STYLES: [(&str, &str); 5] = [
     ("ListParagraph", "List Paragraph"),
 ];
 
+const TABLE_GRID: &str = "TableGrid";
+const TABLE_GRID_STYLE: &str = r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr></w:style>"#;
+
 fn builtin_props(id: &str) -> Value {
     match id {
         "Title" => json!({"pt": 26, "bold": false, "before": 0, "after": 120}),
@@ -2164,6 +2499,7 @@ fn builtin_props(id: &str) -> Value {
 
 fn builtin_style_xml(id: &str) -> &'static str {
     match id {
+        TABLE_GRID => TABLE_GRID_STYLE,
         "Title" => {
             r#"<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="120"/><w:contextualSpacing/></w:pPr><w:rPr><w:kern w:val="28"/><w:sz w:val="52"/><w:szCs w:val="52"/></w:rPr></w:style>"#
         }
@@ -2829,7 +3165,11 @@ impl<'a> Writer<'a> {
         out.push_str("<w:tbl>");
         match a["tblpr"].as_str().filter(|s| !s.is_empty()) {
             Some(x) => out.push_str(x),
-            None => out.push_str("<w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr>"),
+            None => {
+                // what Word gives a new table
+                self.used.styles.insert(TABLE_GRID.to_string());
+                out.push_str("<w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblLook w:val=\"04A0\" w:firstRow=\"1\" w:lastRow=\"0\" w:firstColumn=\"1\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"1\"/></w:tblPr>");
+            }
         }
         let mut grid: Vec<i64> = a["grid"]
             .as_array()
@@ -2855,9 +3195,29 @@ impl<'a> Writer<'a> {
 
     fn row(&mut self, r: &Value, grid: &[i64], out: &mut String) -> Result<()> {
         out.push_str("<w:tr>");
-        out.push_str(r["attrs"]["trpr"].as_str().unwrap_or(""));
-        let col = Cell::new(0usize);
-        self.members(&r["content"], out, |w, c, out| {
+        let span = |c: &Value| c["attrs"]["colspan"].as_i64().unwrap_or(1).max(1);
+        let mut cells = r["content"].as_array().cloned().unwrap_or_default();
+        let mut trpr = r["attrs"]["trpr"].as_str().unwrap_or("").to_string();
+        let mut before = 0;
+        if cells.iter().any(|c| !is_no_cell(c)) {
+            while cells.first().is_some_and(is_no_cell) {
+                before += span(&cells.remove(0));
+            }
+            let mut after = 0;
+            while cells.last().is_some_and(is_no_cell) {
+                let c = cells.pop().unwrap();
+                after += if c["attrs"]["skip"] == "short" {
+                    0
+                } else {
+                    span(&c)
+                };
+            }
+            trpr = with_gap(&trpr, "w:gridBefore", before)?;
+            trpr = with_gap(&trpr, "w:gridAfter", after)?;
+        }
+        out.push_str(&trpr);
+        let col = Cell::new(before as usize);
+        self.members(&Value::Array(cells), out, |w, c, out| {
             let ca = &c["attrs"];
             let span = ca["colspan"].as_i64().unwrap_or(1).max(1);
             let width: i64 = grid.iter().skip(col.get()).take(span as usize).sum();
@@ -3400,6 +3760,94 @@ mod tests {
             let rid = m.model().unwrap()["doc"]["content"][1]["content"][0]["attrs"]["rid"].clone();
             assert_eq!(m.media(rid.as_str().unwrap()).unwrap().0, [1, 2, 3]);
         }
+    }
+
+    #[test]
+    fn rows_that_begin_later_or_end_earlier() {
+        let row = |pr: &str, cells: &[(&str, i64)]| {
+            let cells: String = cells
+                .iter()
+                .map(|(t, n)| format!("<w:tc><w:tcPr><w:tcW w:w=\"100\" w:type=\"dxa\"/><w:gridSpan w:val=\"{n}\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">{t}</w:t></w:r></w:p></w:tc>"))
+                .collect();
+            format!("<w:tr>{pr}{cells}</w:tr>")
+        };
+        let gap = "<w:trPr><w:gridBefore w:val=\"1\"/><w:gridAfter w:val=\"2\"/><w:wBefore w:w=\"100\" w:type=\"dxa\"/></w:trPr>";
+        let rows = [
+            row("", &[("a", 2), ("b", 2)]),
+            row(gap, &[("c", 2)]),
+            row("", &[("d", 2)]),
+        ]
+        .concat();
+        let body = format!(
+            "<w:tbl><w:tblPr/><w:tblGrid>{}</w:tblGrid>{rows}</w:tbl><w:p/>",
+            "<w:gridCol w:w=\"100\"/>".repeat(5)
+        );
+        let mut d = WordDoc::open(file(&body, &[])).unwrap();
+        let mut m = d.model().unwrap();
+        // every row has as many columns, so that nobody "repairs" the table
+        let spans: Vec<Vec<i64>> = m["doc"]["content"][0]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let cells = r["content"].as_array().unwrap().iter();
+                cells
+                    .map(|c| c["attrs"]["colspan"].as_i64().unwrap())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(spans, [vec![2, 2, 1], vec![1, 2, 2], vec![2, 3]]);
+        let x = part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        assert_eq!(x.matches("<w:tc>").count(), 4, "{x}");
+        assert!(x.contains(gap), "{x}");
+        assert_eq!(x.matches("w:gridAfter").count(), 1, "{x}");
+        // one more column before, and something typed where no cell was
+        let cells = &mut m["doc"]["content"][0]["content"];
+        cells[1]["content"][0]["attrs"]["colspan"] = json!(2);
+        cells[2]["content"][1]["content"][0]["content"] = json!([{"type": "text", "text": "new"}]);
+        let x = part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        assert!(
+            x.contains("<w:trPr><w:gridBefore w:val=\"2\"/><w:gridAfter w:val=\"2\"/></w:trPr>"),
+            "{x}"
+        );
+        assert!(
+            x.contains(
+                "<w:gridSpan w:val=\"3\"/></w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">new"
+            ),
+            "{x}"
+        );
+    }
+
+    #[test]
+    fn empty_lines_and_old_check_boxes() {
+        let body = [
+            "<w:p><w:pPr><w:rPr><w:ins w:id=\"1\"/><w:b/><w:sz w:val=\"44\"/></w:rPr></w:pPr></w:p>",
+            "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"><w:ffData><w:checkBox><w:default w:val=\"0\"/></w:checkBox></w:ffData></w:fldChar></w:r><w:bookmarkStart w:id=\"1\" w:name=\"Check1\"/><w:r><w:instrText xml:space=\"preserve\"> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:bookmarkEnd w:id=\"1\"/><w:r><w:t xml:space=\"preserve\"> yes</w:t></w:r></w:p>",
+        ]
+        .concat();
+        let mut d = WordDoc::open(file(&body, &[])).unwrap();
+        let m = d.model().unwrap();
+        let ps = &m["doc"]["content"];
+        let marks = ps[0]["attrs"]["typed"].as_array().unwrap();
+        assert_eq!(marks.len(), 2, "{marks:?}");
+        assert_eq!(marks[1]["attrs"]["pt"], 22.0);
+        let c = &ps[1]["content"][0];
+        assert_eq!(
+            (&c["type"], &c["attrs"]["kind"]),
+            (&json!("control"), &json!("check"))
+        );
+        let x = part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        assert!(x.contains(&body), "{x}");
+        let on =
+            crate::docx::controls::set(c["attrs"]["xml"].as_str().unwrap(), &json!({"on": true}))
+                .unwrap();
+        assert_eq!(on["attrs"]["label"], "☒");
+        assert!(
+            on["attrs"]["xml"]
+                .as_str()
+                .unwrap()
+                .contains("w:bookmarkStart")
+        );
     }
 
     #[test]

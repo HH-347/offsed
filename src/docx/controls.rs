@@ -20,13 +20,20 @@ fn xml_of(els: &[El]) -> String {
 
 /// Only text, tabs and line breaks?
 fn plain(r: &El) -> bool {
-    r.name == "w:r"
-        && r.elements().all(|c| {
-            matches!(
-                c.name.as_str(),
-                "w:rPr" | "w:t" | "w:tab" | "w:br" | "w:cr" | "w:sym" | "w:lastRenderedPageBreak"
-            )
-        })
+    matches!(r.name.as_str(), "w:bookmarkStart" | "w:bookmarkEnd")
+        || r.name == "w:r"
+            && r.elements().all(|c| {
+                matches!(
+                    c.name.as_str(),
+                    "w:rPr"
+                        | "w:t"
+                        | "w:tab"
+                        | "w:br"
+                        | "w:cr"
+                        | "w:sym"
+                        | "w:lastRenderedPageBreak"
+                )
+            })
 }
 
 fn say<'a>(runs: impl Iterator<Item = &'a El>) -> String {
@@ -329,7 +336,10 @@ fn set_field(els: &mut Vec<El>, value: &Value) -> Result<()> {
     } else {
         text.to_string()
     };
-    els.splice(a..b, [run(&text, look.as_ref())]);
+    let mut new = vec![run(&text, look.as_ref())];
+    // bookmarks stay
+    new.extend(els[a..b].iter().filter(|e| e.name != "w:r").cloned());
+    els.splice(a..b, new);
     Ok(())
 }
 

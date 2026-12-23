@@ -25,6 +25,8 @@ const P = {
   image: '<rect x="2.5" y="4" width="15" height="12" rx="1"/><circle cx="7" cy="8" r="1.4"/><path d="M3 15l4.5-4.5 3 3 2-2 5 5"/>',
   table: '<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><path d="M2.5 8h15M2.5 12.3h15M7.5 3.5v13M12.5 3.5v13"/>',
   pageBreak: '<path d="M5 2.5v5h10v-5"/><path d="M5 17.5v-5h10v5"/><path d="M2.5 10h2M7 10h2M11 10h2M15.5 10h2"/>',
+  pageSetup: '<path d="M4.5 2.5h11v15h-11z"/><path d="M7.5 2.5v15M12.5 2.5v15M4.5 5.5h11M4.5 14.5h11" stroke-width="1"/>',
+  headFoot: '<path d="M4.5 2.5h11v15h-11z"/><path d="M7 5h6M7 15h6"/><path d="M4.5 7.5h11M4.5 12.5h11" stroke-width="1" stroke-dasharray="1.5 1.5"/>',
   link: '<path d="M8.5 11.5a3 3 0 0 0 4.2 0l3-3a3 3 0 0 0-4.2-4.2l-1 1"/><path d="M11.5 8.5a3 3 0 0 0-4.2 0l-3 3a3 3 0 0 0 4.2 4.2l1-1"/>',
   find: '<circle cx="8.5" cy="8.5" r="5"/><path d="M12.2 12.2l5 5"/>',
   chevron: '<path d="M5.5 8l4.5 4.5L14.5 8"/>',
