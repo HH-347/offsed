@@ -221,6 +221,35 @@ test('copy, cut and paste still work from the keyboard', async () => {
   await app.close();
 });
 
+test('a new workbook takes what people type', async () => {
+  const app = await newPage({ locale: 'en-US', context: { timezoneId: 'Asia/Singapore' } });
+  await app.page.click('.home-actions button >> nth=1');
+  await app.page.waitForSelector('.sheet canvas');
+  assert.equal(await app.page.evaluate(() => window.offsed.sheet().model.canUndo()), false);
+  const rows = [
+    ['5 Jan 2026', '5-Jan-26', 46027], ['5/1/2026', '5/1/2026', 46027], ['2026年1月5日', '2026年1月5日', 46027],
+    ['30.34%', '30.34%', 0.3034], ['(1,234)', '-1,234', -1234], ['9:30', '9:30', 0.395833333333333], ["'001", '001', '001'],
+    ['1/1/1900', '1/1/1900', 1], ['=COUNTIF(A1:A7,">30%")', '5', 5], ['=LEFT("张三138",LENB("张三138")-LEN("张三138"))', '张三', '张三'],
+  ];
+  await select(app, 1, 1);
+  for (const [typed] of rows) {
+    await app.page.keyboard.type(typed);
+    await app.page.keyboard.press('Enter');
+  }
+  assert.deepEqual(await column(app, 1, rows.length), rows.map((r) => r[1]));
+  const p = unzip(await app.save('Untitled.xlsx'));
+  const strings = [...(p['xl/sharedStrings.xml'] || '').matchAll(/<si>.*?<t[^>]*>(.*?)<\/t>.*?<\/si>/gs)].map((m) => m[1]);
+  rows.forEach(([typed, , value], i) => {
+    const c = cell(p['xl/worksheets/sheet1.xml'], `A${i + 1}`);
+    const v = c.match(/<v>(.*?)<\/v>/)?.[1];
+    const found = /t="s"/.test(c) ? strings[Number(v)] : /t="str"/.test(c) ? v : Number(v);
+    if (typeof value === 'number') assert.ok(Math.abs(found - value) < 1e-9, `${typed}: ${c}`);
+    else assert.equal(found, value, `${typed}: ${c}`);
+  });
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
 test('dates are read the way they are written where the person is', async () => {
   for (const [locale, timezoneId, typed, iso] of [
     ['en-US', 'Asia/Singapore', '23/12/2026', 46379],
@@ -291,6 +320,13 @@ test('a table is sorted by the column of the selected cell', async () => {
 test('a filter hides rows, is saved the way Excel does it, and comes back', async () => {
   const app = await newPage();
   await list(app);
+  // a total of the rows that are shown
+  await select(app, 10, 2);
+  await app.page.keyboard.type('=SUBTOTAL(9,B2:B7)');
+  await app.page.keyboard.press('Enter');
+  const total = () => show(app, 10, 2);
+  assert.equal(await total(), '155');
+  await select(app, 3, 2);
   await app.page.click('[aria-label="Filter (Ctrl+Shift+L)"]');
   assert.equal(await app.page.locator('.ic-filter-button').count(), 4);
   // only the Pear and the Fig
@@ -300,6 +336,7 @@ test('a filter hides rows, is saved the way Excel does it, and comes back', asyn
   await app.page.locator('.ic-filter-item', { hasText: 'Fig' }).click();
   await app.page.click('.ic-filter-ok');
   assert.deepEqual(await hiddenRows(app), [3, 4, 5, 7]);
+  assert.equal(await total(), '130');
   // and of these one day
   await app.page.locator('.ic-filter-button').nth(2).click();
   assert.equal(await app.page.locator('.ic-filter-item').count(), 3);
@@ -316,14 +353,17 @@ test('a filter hides rows, is saved the way Excel does it, and comes back', asyn
 
   await app.open('again.xlsx', saved);
   assert.equal(await app.page.locator('.ic-filter-button--on').count(), 2);
+  assert.equal(await total(), '30');
   // saving without a change changes nothing
   assert.deepEqual(unzip(await app.save('again.xlsx')), p);
   await app.page.locator('.ic-filter-button').nth(2).click();
   await app.page.getByText('Show all of this column').click();
   assert.deepEqual(await hiddenRows(app), [3, 4, 5, 7]);
+  assert.equal(await total(), '130');
   await select(app, 1, 1);
   await app.page.keyboard.press('Control+Shift+L');
   assert.deepEqual(await hiddenRows(app), []);
+  assert.equal(await total(), '155');
   assert.equal(await app.page.locator('.ic-filter-button').count(), 0);
   const without = unzip(await app.save('again.xlsx'));
   assert.doesNotMatch(without['xl/worksheets/sheet1.xml'], /autoFilter|hidden="1"/);

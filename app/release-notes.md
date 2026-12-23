@@ -5,7 +5,7 @@ If your PC won't run it, take the `web.html` file instead: save it, double-click
 **New in this version**
 
 - Excel files keep everything offsed doesn't show: charts, pictures, drop-down lists, filters, table styles, protection. Before, saving lost them.
-- Formulas give what they give in Excel. I compared the results with those Excel had saved in more than 300 workbooks, and fixed what came out different: sums over several sheets, `SUMPRODUCT` and `XLOOKUP` with conditions, dates in Chinese formats, fractions, red negative numbers.
+- Formulas give what they give in Excel. I compared the results with those Excel had saved in more than 300 workbooks, and fixed what came out different: sums over several sheets, `SUMIF` and `COUNTIF` with percentages or dates, averages and `SUMPRODUCT` with conditions, `XLOOKUP`, Chinese date formats, fractions, red negative numbers.
 - Cells that take their numbers from another file show the last ones Excel saved, not an error.
 - Excel can sort, filter, search and print, and opens CSV files.
 - Text like "00123" or a long ID number stays as it is when you copy, move or fill cells.

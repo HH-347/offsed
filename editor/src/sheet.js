@@ -28,6 +28,13 @@ function withZone(make) {
 
 // The engine calls the two ways to write a date after countries.
 const locale = () => (dateOrder() === 'dmy' ? 'en-GB' : 'en');
+// A workbook with nothing in it; the steps to it are still there to be undone.
+const empty = (name) => {
+  const model = withZone((tz) => new Model(name, locale(), tz, 'en'));
+  // (by itself it has a way of its own to count days before March 1900)
+  model.setDateSystem('Excel1900');
+  return model;
+};
 
 function read(bytes, name, filters = []) {
   const m = withZone((tz) => Model.fromXlsx(sheetForEngine(bytes), name, locale(), tz, 'en'));
@@ -49,11 +56,10 @@ export class Workbook {
   // A new workbook counts as an empty file that was opened: saving is always the same.
   static async blank(name) {
     await start();
-    const model = withZone((tz) => new Model(name, locale(), tz, 'en'));
+    const model = empty(name);
     const bytes = model.toXlsx();
-    const book = new Workbook(model, name, { bytes, info: { active: 0, filters: [] } });
-    book.before = { bytes, sheets: model.getWorksheetsProperties() };
-    return book;
+    model.free();
+    return Workbook.open(bytes, name);
   }
 
   // A CSV file becomes a workbook; what is needed to write it again is kept.
@@ -62,7 +68,7 @@ export class Workbook {
     const { text, encoding, bom } = decode(bytes);
     const sep = separator(text);
     const rows = parse(text, sep);
-    const filled = withZone((tz) => new Model(name, locale(), tz, 'en'));
+    const filled = empty(name);
     filled.pasteCsvText({ sheet: 0, row: 1, column: 1, width: 1, height: 1 }, write(rows.map((r) => r.map(typed)), '\t', '\n'));
     // columns as wide as what is in them, within reason
     const wide = (s) => [...s].reduce((n, c) => n + (c > '\u2e80' ? 2 : 1), 0);
