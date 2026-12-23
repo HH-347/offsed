@@ -3304,8 +3304,10 @@ mod tests {
         let mut j = m["doc"].clone();
         let new =
             controls::set(c["attrs"]["xml"].as_str().unwrap(), &json!({"text": "Tan"})).unwrap();
-        j["content"][0]["content"][0]["content"][1]["content"][0]["content"][0]["attrs"]["xml"] =
-            new["xml"].clone();
+        let place = &mut j["content"][0]["content"][0]["content"][1]["content"][0]["content"][0];
+        let up = place["attrs"]["up"].clone();
+        *place = new;
+        place["attrs"]["up"] = up;
         j["content"][1]["content"][0]["content"] = json!([{"type": "text", "text": "typed", "marks": [{"type": "rprx", "attrs": {"xml": "<w:rStyle w:val=\"PlaceholderText\"/>"}}]}]);
         // and a row of the repeated part moved out of it, before the first
         let moved = j["content"][0]["content"].as_array_mut().unwrap().remove(1);

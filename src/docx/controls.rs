@@ -203,7 +203,7 @@ fn run(text: &str, like: Option<&El>) -> El {
 }
 
 /// Put `value` in a control: `{"text"}` for text, lists and dates (with
-/// `{"date": "2026-12-23"}`), `{"on"}` for check boxes. Gives its new attributes.
+/// `{"date": "2026-12-23"}`), `{"on"}` for check boxes. Gives its new node.
 pub fn set(x: &str, value: &Value) -> Result<Value> {
     let mut els = pieces(x)?;
     if els.len() == 1 && els[0].name == "w:sdt" {
@@ -211,9 +211,8 @@ pub fn set(x: &str, value: &Value) -> Result<Value> {
     } else {
         set_field(&mut els, value)?;
     }
-    let xml = xml_of(&els);
-    let again = pieces(&xml)?;
-    read(&again.iter().collect::<Vec<_>>())
+    let again = pieces(&xml_of(&els))?;
+    super::control(&again.iter().collect::<Vec<_>>(), &Vec::new())
         .ok_or_else(|| anyhow!("this control cannot be filled in here"))
 }
 
@@ -340,6 +339,15 @@ mod tests {
 
     fn sdt(pr: &str, content: &str) -> String {
         format!("<w:sdt><w:sdtPr>{pr}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>")
+    }
+    /// The attributes after filling in, with those of `info` next to the others.
+    fn set(x: &str, value: &Value) -> Result<Value> {
+        let mut a = super::set(x, value)?["attrs"].take();
+        let info = a["info"].take();
+        a.as_object_mut()
+            .unwrap()
+            .extend(info.as_object().unwrap().clone());
+        Ok(a)
     }
     fn info(x: &str) -> Value {
         let p = pieces(x).unwrap();

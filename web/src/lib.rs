@@ -278,7 +278,7 @@ impl WordEditor {
 }
 
 /// Fill in a control of a Word form: its XML and `{"text"}`, `{"on"}` or
-/// `{"text", "date"}`. Gives its new attributes as JSON.
+/// `{"text", "date"}`. Gives its new node as JSON.
 #[wasm_bindgen(js_name = setControl)]
 pub fn set_control(xml: &str, value: &str) -> Result<String, JsError> {
     let v: serde_json::Value =
