@@ -45,8 +45,14 @@ jobs:
           cd editor && node build.mjs
           cp dist/index.html ../dist/index.html
       - name: try it in Chrome
-        run: npm test
         working-directory: editor
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test.log || {
+            # (what failed is shown on the page of the run, too)
+            grep -A16 '^✖ ' test.log | head -80 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g;s/^/::error title=tests in Chrome::/'
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: offsed-web

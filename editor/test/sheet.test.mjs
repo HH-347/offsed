@@ -250,6 +250,27 @@ test('a new workbook takes what people type', async () => {
   await app.close();
 });
 
+test('nothing goes wrong when typing is faster than the computer', async () => {
+  const app = await newPage();
+  await app.open('book.xlsx', file('workbook.xlsx'));
+  await select(app, 40, 1);
+  await app.page.keyboard.type('=1');
+  // Key after key without a pause for anything that was put off
+  await app.page.evaluate(async () => {
+    const box = document.activeElement;
+    const write = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    for (let i = 0; i < 80; i++) {
+      write.call(box, `${box.value}+1`);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await null;
+    }
+  });
+  await app.page.keyboard.press('Enter');
+  assert.deepEqual(app.errors, []);
+  assert.equal(await show(app, 40, 1), '81');
+  await app.close();
+});
+
 test('dates are read the way they are written where the person is', async () => {
   for (const [locale, timezoneId, typed, iso] of [
     ['en-US', 'Asia/Singapore', '23/12/2026', 46379],
