@@ -55,6 +55,7 @@ pub(super) fn page_of(sect: Option<&El>) -> Value {
         "grid": if grid { n("w:docGrid", "w:linePitch").unwrap_or(0) } else { 0 },
         "first": part("w:titlePg").is_some_and(super::on),
         "start": n("w:pgNumType", "w:start"),
+        "numbers": part("w:pgNumType").and_then(|t| t.attr("w:fmt")),
         "kind": part("w:type").and_then(|t| t.attr("w:val")).unwrap_or("nextPage"),
     })
 }

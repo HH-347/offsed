@@ -13,15 +13,15 @@ const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/mai
 const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const OX = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
 function docx(body, { sect = A4, parts = {}, settings = '' } = {}) {
-  const side = Object.keys(parts); // header1.xml: its content
+  const side = Object.keys(parts); // header1.xml: its content; footnotes.xml too
   const rel = (id, type, target) => `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`;
-  const kind = (n) => (n.startsWith('header') ? ['hdr', 'header'] : ['ftr', 'footer']);
+  const kind = (n) => (n.startsWith('header') ? ['hdr', 'header'] : n.startsWith('footer') ? ['ftr', 'footer'] : [n.slice(0, -4), n.slice(0, -4)]);
   return zip({
     '[Content_Types].xml': `${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${OX}.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="${OX}.settings+xml"/>${side.map((n) => `<Override PartName="/word/${n}" ContentType="${OX}.${kind(n)[1]}+xml"/>`).join('')}</Types>`,
     '_rels/.rels': `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel('rId1', 'officeDocument', 'word/document.xml')}</Relationships>`,
     'word/_rels/document.xml.rels': `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rel('rId1', 'settings', 'settings.xml')}${side.map((n, i) => rel(`rId${i + 2}`, kind(n)[1], n)).join('')}</Relationships>`,
     'word/settings.xml': `${X}<w:settings ${NS}>${settings}<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`,
-    'word/document.xml': `${X}<w:document ${NS}><w:body>${body}<w:sectPr>${side.map((n, i) => `<w:${kind(n)[1]}Reference w:type="default" r:id="rId${i + 2}"/>`).join('')}${sect}</w:sectPr></w:body></w:document>`,
+    'word/document.xml': `${X}<w:document ${NS}><w:body>${body}<w:sectPr>${side.filter((n) => !n.includes('notes')).map((n) => [n, side.indexOf(n)]).map(([n, i]) => `<w:${kind(n)[1]}Reference w:type="default" r:id="rId${i + 2}"/>`).join('')}${sect}</w:sectPr></w:body></w:document>`,
     ...Object.fromEntries(side.map((n) => [`word/${n}`, `${X}<w:${kind(n)[0]} ${NS}>${parts[n]}</w:${kind(n)[0]}>`])),
   });
 }
@@ -61,7 +61,7 @@ async function printed(app) {
         // what of the text can be seen in the window of the page
         const w = s.querySelector('.window')?.getBoundingClientRect();
         const seen = [...s.querySelectorAll('.window p')].filter((q) => { const r = document.createRange(); r.selectNodeContents(q); const b = r.getBoundingClientRect(); return b.height && b.bottom > w.top + 4 && b.top < w.bottom - 4; }).map((q) => q.textContent);
-        return { w: Math.round(box.width), h: Math.round(box.height), text: seen, header: s.querySelector('.hf.header')?.textContent, footer: s.querySelector('.hf.footer')?.textContent, again: [...s.querySelectorAll('tr.again')].map((r) => r.textContent) };
+        return { w: Math.round(box.width), h: Math.round(box.height), text: seen, header: s.querySelector('.hf.header')?.textContent, footer: s.querySelector('.hf.footer')?.textContent, again: [...s.querySelectorAll('tr.again')].map((r) => r.textContent), notes: [...s.querySelectorAll('.notes p')].map((q) => q.textContent) };
       });
     };
   });
@@ -365,6 +365,43 @@ test('on a narrow screen the text flows, and still prints in pages', async () =>
   await settled(app);
   assert.equal(await app.page.locator('.leaf').count(), paper.length);
   assert.deepEqual(await outside(app), []);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('footnotes stand at the bottom of their page and endnotes after the text', async () => {
+  const app = await newPage();
+  const note = (k, id, text) => `<w:${k} w:id="${id}"><w:p><w:r><w:${k}Ref/></w:r><w:r><w:t xml:space="preserve"> ${text}</w:t></w:r></w:p></w:${k}>`;
+  const ref = (k, id) => `<w:p><w:r><w:t>With a ${k}</w:t></w:r><w:r><w:${k}Reference w:id="${id}"/></w:r></w:p>`;
+  const body = [lines(10), ref('footnote', 2), lines(20), ref('footnote', 3), lines(60), ref('footnote', 4), ref('endnote', 2), lines(3)].join('');
+  const bytes = docx(body, { parts: { 'footnotes.xml': note('footnote', 2, 'The first') + note('footnote', 3, 'The second, which is longer. '.repeat(20)) + note('footnote', 4, 'The third'), 'endnotes.xml': note('endnote', 2, 'At the end') } });
+  await app.open('a.docx', bytes);
+  await settled(app);
+  const numbers = () => app.page.$$eval('#doc .raw[data-kind="note"]', (r) => r.map((e) => e.textContent).join());
+  assert.equal(await numbers(), '1,2,3,i');
+  const notes = () => app.page.$$eval('.leaf', (l) => l.map((s) => [...s.querySelectorAll('.notes p')].map((q) => q.textContent.slice(0, 14)).join('|')));
+  assert.deepEqual(await notes(), ['1 The first|2 The second, ', '3 The third|i At the end']);
+  // no line of the text runs into them
+  const gap = await app.page.evaluate(() => {
+    const [leaf] = document.querySelectorAll('.leaf');
+    const top = leaf.querySelector('.notes').getBoundingClientRect().top;
+    const page = leaf.getBoundingClientRect();
+    const last = [...document.querySelectorAll('#doc p')].map((e) => e.getBoundingClientRect()).filter((r) => r.top < page.bottom).at(-1);
+    return top - last.bottom;
+  });
+  assert.ok(gap > -1 && gap < 30, `${gap}`);
+  // one number less: the others follow, and the note goes from its page
+  await app.page.locator('#doc p', { hasText: 'With a footnote' }).first().click();
+  await app.page.keyboard.press('End');
+  await app.page.keyboard.press('Backspace');
+  await settled(app);
+  assert.equal(await numbers(), '1,2,i');
+  assert.match((await notes())[0], /^1 The second, $/);
+  const paper = await printed(app);
+  assert.equal(paper.length, 2);
+  assert.deepEqual(paper.map((s) => s.notes.map((n) => n.slice(0, 11))), [['1 The secon'], ['2 The third', 'i At the en']]);
+  const x = xml(await app.save('a.docx'));
+  assert.equal(x.match(/<w:footnoteReference /g).length, 2);
   assert.deepEqual(app.errors, []);
   await app.close();
 });

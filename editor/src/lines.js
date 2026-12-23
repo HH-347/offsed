@@ -2,7 +2,7 @@
 // font says (more for Chinese, Japanese and Korean fonts), and in documents with a
 // line grid every line takes whole grid lines.
 import { DOMSerializer } from 'prosemirror-model';
-import { schema, cssFont, theme, isHex, styleClass } from './schema.js';
+import { schema, cssFont, fontFamily, theme, isHex, styleClass } from './schema.js';
 import { styleInfo } from './commands.js';
 
 export const grid = { pitch: 0, tab: 720 }; // of the open document, in twips
@@ -85,7 +85,16 @@ export function linesOf(p) {
       high = `calc(${one} * ${own ? own.v / 240 : `var(--line, ${line.v / 240})`})`;
     }
   }
-  return { size: `${least}pt`, high };
+  // Two fonts in a line make it higher, as each sits differently in it. So if all of
+  // the text has one that is not that of the style, the paragraph has it as well.
+  let font = null;
+  const all = p.firstChild ? [] : [p.attrs.typed?.find((m) => m.type === 'font')?.attrs.map];
+  p.forEach((n) => { if (n.isText) all.push(n.marks.find((m) => m.type.name === 'font')?.attrs.map); });
+  if (all.length && all.every(Boolean)) {
+    const [one, ...more] = all.map(fontFamily);
+    if (one && more.every((f) => f === one)) font = `${one}, var(--doc-fallback)`;
+  }
+  return { size: `${least}pt`, high, font };
 }
 
 let cache = new WeakMap();
@@ -96,6 +105,7 @@ function dress(dom, node) {
   if (!l) { l = linesOf(node); cache.set(node, l); }
   if (dom.style.fontSize !== l.size) dom.style.fontSize = l.size;
   if (dom.style.lineHeight !== l.high) dom.style.lineHeight = l.high;
+  if (dom.ownFont !== l.font) { dom.ownFont = l.font; dom.style.fontFamily = l.font || ''; }
 }
 
 // Text typed on an empty line looks the way the line says.
@@ -229,9 +239,13 @@ export function charStyles(chars) {
     if (isHex(p.color || '')) css.push(`color:#${p.color}`);
     if (p.under && p.under !== 'none') css.push('text-decoration:underline');
     if (p.strike) css.push('text-decoration:line-through');
+    if (p.vert === 'superscript' || p.vert === 'subscript') css.push(`vertical-align:${p.vert === 'subscript' ? 'sub' : 'super'}`, 'line-height:0', ...(p.pt ? [] : ['font-size:66%']));
     const fam = [p.ascii, p.ea].filter(Boolean).map(cssFont);
     if (fam.length) css.push(`font-family:${fam.join(',')},var(--doc-fallback)`);
-    if (css.length) rules.push(`.doc .cs-${styleClass(id)}{${css.join(';')}}`);
+    const name = `.cs-${styleClass(id)}`;
+    if (css.length) rules.push(`.doc ${name}{${css.join(';')}}`);
+    // raised by the style and by hand is raised once
+    if (p.vert) rules.push(`.doc :is(sup,sub) ${name},.doc ${name} :is(sup,sub){vertical-align:baseline;font-size:inherit}`);
   }
   return rules;
 }

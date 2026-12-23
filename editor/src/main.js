@@ -16,7 +16,7 @@ import initWasm, { WordEditor, SlideEditor, setFileType } from '../../web/pkg/of
 import loadCore from '../../web/pkg/offsed_web_bg.wasm';
 
 import { schema, theme, session, clipboardSerializer, fontName, HIGHLIGHT_COLORS, cssFont, cssAlign, isHex, styleClass, withoutSection, layout, tableStyles } from './schema.js';
-import { lists, listPlugin, listOf, kindOf } from './lists.js';
+import { lists, listPlugin, listOf, kindOf, format } from './lists.js';
 import * as C from './commands.js';
 import { findPlugin, findKey, setQuery, findNext, replaceCurrent, replaceAll } from './find.js';
 import { t, lang, setLang } from './i18n.js';
@@ -1105,7 +1105,7 @@ function insertField(name, number) {
   v.focus();
 }
 
-const numberSide = () => fill(side.el, pager.pages[side.page]?.number ?? 1, pager.pages.length);
+const numberSide = () => { const p = pager.pages[side.page]; fill(side.el, format(p?.number ?? 1, p?.section.page.numbers), pager.pages.length); };
 
 // Puts the header or footer that is being typed in where its page has it.
 function placeSide() {
@@ -1405,6 +1405,7 @@ function load(ed, f, isNew) {
   session.doc = Math.random().toString(36).slice(2);
   session.id = session.doc;
   Object.assign(word, { page: m.page, savedPage: JSON.stringify(m.page), parts, savedParts: new Map(parts), evenOdd: m.evenOdd, touched: new Set(), pageWas: false });
+  word.notes = Object.fromEntries(Object.entries(m.notes || {}).map(([k, v]) => [k, { ...v, texts: new Map(Object.entries(v.texts).map(([id, d]) => [id, schema.nodeFromJSON(d)])) }]));
   applyModel(m);
   showEditor();
   fillStyleSelect();
@@ -1731,6 +1732,7 @@ function buildEditorShell() {
     page: () => word.page,
     parts: word.parts,
     evenOdd: () => word.evenOdd,
+    notes: () => word.notes,
     rules: flowRules,
     changed: () => { if (side) placeSide(); showPages(); },
   });

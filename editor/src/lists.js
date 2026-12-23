@@ -34,6 +34,7 @@ export function format(n, fmt) {
     case 'ideographTraditional': return '甲乙丙丁戊己庚辛壬癸'[(n - 1) % 10];
     case 'decimalEnclosedCircle': case 'decimalEnclosedCircleChinese': return n <= 20 ? String.fromCharCode(0x2460 + n - 1) : String(n);
     case 'decimalZero': return String(n).padStart(2, '0');
+    case 'numberInDash': return `- ${n} -`;
     case 'none': return '';
     default: return String(n);
   }

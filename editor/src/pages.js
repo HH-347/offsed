@@ -4,13 +4,15 @@
 // The text stays one piece. It is measured, and at every place where a page ends a
 // gap is put into it that is as high as what is left of the page, the margins and
 // the space between two sheets. For paper, each page gets a copy of its part.
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import { draw, setTabs, setTabsLater } from './lines.js';
+import { format } from './lists.js';
 import { printNodes } from './print.js';
 
 const PX = 96 / 1440; // of a twip
 const BETWEEN = 16; // from one sheet to the next, on the screen
+const LINE = 15; // the line above footnotes, with its space
 
 export const pagesKey = new PluginKey('pages');
 // Holds the gaps. The pager works out where they go after every change.
@@ -20,8 +22,41 @@ export const pagesPlugin = new Plugin({
     init: () => DecorationSet.empty,
     apply: (tr, old) => tr.getMeta(pagesKey) || (tr.docChanged ? old.map(tr.mapping, tr.doc) : old),
   },
-  props: { decorations: (state) => pagesKey.getState(state) },
+  props: {
+    decorations: (state) => pagesKey.getState(state),
+    handleKeyDown(view, e) {
+      const way = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+      return !!way && !e.ctrlKey && !e.metaKey && !e.altKey && !view.composing && overGap(view, way, e.shiftKey);
+    },
+  },
 });
+
+// Up or down a line from one page to another within a paragraph. (Browsers lose their
+// way at the gap, and end up at the end of the document.)
+function overGap(view, way, select) {
+  const { selection: s, doc } = view.state;
+  if (!(s instanceof TextSelection)) return false;
+  const p = view.domAtPos(s.$head.start()).node;
+  const gaps = (p.nodeType === 1 ? p : p.parentElement).closest('p')?.querySelectorAll('.g-line');
+  if (!gaps?.length) return false;
+  const high = Number.parseFloat(getComputedStyle(gaps[0].closest('p')).lineHeight) || 20;
+  const scale = gaps[0].getBoundingClientRect().height / gaps[0].offsetHeight || 1;
+  // where a line ends for want of room, one place is at its end and at the next one's start
+  for (const side of [1, -1]) {
+    const c = view.coordsAtPos(s.head, side);
+    for (const g of gaps) {
+      const r = g.getBoundingClientRect();
+      const far = way > 0 ? r.top - c.bottom : c.top - r.bottom;
+      if (Math.abs(far) > (high * scale) * 0.7) continue;
+      const to = view.posAtCoords({ left: c.left, top: way > 0 ? r.bottom + (high * scale) / 2 : r.top - (high * scale) / 2 });
+      if (!to) return false;
+      const head = doc.resolve(to.pos);
+      view.dispatch(view.state.tr.setSelection(select ? TextSelection.between(s.$anchor, head) : TextSelection.near(head)).scrollIntoView());
+      return true;
+    }
+  }
+  return false;
+}
 
 function h(tag, cls, ...kids) {
   const el = document.createElement(tag);
@@ -133,9 +168,10 @@ function cutRow(row, y, at) {
 }
 
 // Works out the pages. `sheet(section, first, page before)` gives the margins and the
-// room of one; `sections` are { page, from, to } by number of block. Every page has the
-// part of the text it shows (`from` and `to`), and `breaks` where to put the gaps.
-function paginate(root, at, sections, flowAt, sheet) {
+// room of one; `sections` are { page, from, to } by number of block; `notes` are the
+// footnotes, { y, high } by where their numbers stand. Every page has the part of the
+// text it shows (`from` and `to`), and `brk` with the place before which its gap goes.
+function paginate(root, at, sections, flowAt, sheet, notes) {
   const flow = flowOf(root);
   const sectionOf = (index) => sections.find((s) => index <= s.to) || sections.at(-1);
   const pages = [];
@@ -144,7 +180,14 @@ function paginate(root, at, sections, flowAt, sheet) {
     page = { from, to: from, section, first, brk, head: 0, ...sheet(section, first, page) };
     pages.push(page);
   };
+  // What the footnotes of the text between two heights take of a page.
+  const below = (a, b) => {
+    let sum = 0;
+    for (const n of notes) if (n.y >= a && n.y < b) sum += n.high;
+    return sum && sum + LINE;
+  };
   const end = () => page.from + page.room;
+  const fits = (y) => y + (notes.length ? below(page.from + page.head, y) : 0) <= end() + 0.5;
   const inside = (y) => { page.to = Math.max(page.to, y); };
   let section = sectionOf(0);
   open(0, section, true, null);
@@ -185,7 +228,7 @@ function paginate(root, at, sections, flowAt, sheet) {
       });
     } else if (flow[i].forced && top > page.from + 0.5) open(top, section, false, before);
 
-    if (bottom <= end() + 0.5) { inside(bottom); continue; }
+    if (fits(bottom)) { inside(bottom); continue; }
 
     // it does not fit: the page goes over within it, or before it
     const whole = () => {
@@ -211,10 +254,10 @@ function paginate(root, at, sections, flowAt, sheet) {
       for (let k = 0; k < rows.length; k++) {
         const r = rows[k].getBoundingClientRect();
         const [a, b] = [at(r.top), at(r.bottom)];
-        if (b <= end() + 0.5) { inside(b); continue; }
+        if (fits(b)) { inside(b); continue; }
         const again = k >= heads.length && heads.length ? heads : [];
         const high = again.reduce((n, x) => n + x.getBoundingClientRect().height, 0) / at.scale;
-        const cut = rows[k].dataset.keep ? null : cutRow(rows[k], end(), at);
+        const cut = rows[k].dataset.keep ? null : cutRow(rows[k], end() - (notes.length ? below(page.from + page.head, end()) : 0), at);
         if (cut != null && cut > page.from + 0.5) {
           inside(cut);
           open(cut - high, section, false, { el: rows[k], kind: 'cut', y: cut, again });
@@ -245,7 +288,7 @@ function paginate(root, at, sections, flowAt, sheet) {
     let moved = false;
     while (s < lines.length) {
       let n = s; // the first line that does not fit
-      while (n < lines.length && lines[n].bottom <= end() + 0.5) n += 1;
+      while (n < lines.length && fits(lines[n].bottom)) n += 1;
       if (n === lines.length) break;
       let k = n;
       if (rules.widow !== false) {
@@ -257,7 +300,7 @@ function paginate(root, at, sections, flowAt, sheet) {
       if (k === 0) k = n;
       if (k === s) {
         // a line that no page is high enough for
-        page.room = lines[s].bottom - page.from;
+        page.room = lines[s].bottom - page.from + below(page.from, lines[s].bottom);
         inside(lines[s].bottom);
         k = s + 1;
         if (k === lines.length) break;
@@ -382,6 +425,7 @@ export class Pager {
     this.pages = [];
     this.timer = 0;
     this.heights = new Map();
+    this.texts = new WeakMap(); // of notes, drawn
     this.editing = null; // the header or footer that is being typed in: { page, kind }
     this.over = h('div', 'over'); // what lies over the text
     this.over.setAttribute('aria-hidden', 'true');
@@ -484,7 +528,9 @@ export class Pager {
       return r;
     };
     this.at = at;
-    const pages = paginate(root, at, this.geo.all, flowAt, (section, first, before) => this.sheet(section, first, before));
+    const { foot, end } = this.findNotes(root, at);
+    const pages = paginate(root, at, this.geo.all, flowAt, (section, first, before) => this.sheet(section, first, before), foot);
+    this.placeNotes(pages, foot, end);
     const x0 = box.left + Number.parseFloat(style.paddingLeft) * scale - this.geo.left * scale;
     for (const p of pages) {
       // (higher than its paper when something on it cannot be split)
@@ -492,6 +538,105 @@ export class Pager {
       if (p.brk?.kind === 'cut') p.cells = cellsOf(p.brk.el, (x) => (x - x0) / scale);
     }
     return pages;
+  }
+
+  // The foot- and endnotes with a number in the text, in their order, with how high
+  // each is. Where notes begin anew on every page, their numbers are not known yet.
+  findNotes(root, at) {
+    const out = { foot: [], end: [] };
+    const all = this.hooks.notes?.();
+    if (!all) return out;
+    const count = { foot: 0, end: 0 };
+    for (const el of root.querySelectorAll('.raw[data-kind="note"]')) {
+      if (el.closest('.gap')) continue;
+      const [kind, id, own] = el.dataset.instr.split(':');
+      const set = all[kind];
+      if (!set) continue;
+      if (!own) {
+        count[kind] += 1;
+        this.number(el, set, kind, count[kind]);
+      }
+      const doc = set.texts.get(id);
+      const r = el.getBoundingClientRect();
+      if (!doc || !r.height) continue;
+      const y = at((r.top + r.bottom) / 2);
+      let wide = this.geo.all[0].wide;
+      if (this.geo.many) {
+        let top = el;
+        while (top.parentElement !== root) top = top.parentElement;
+        const i = [...root.children].indexOf(top);
+        wide = this.geo.all.find((g) => i <= g.to).wide;
+      }
+      out[kind].push({ el, doc, own, wide, y, high: this.note(doc, wide).high });
+    }
+    out.foot.sort((a, b) => a.y - b.y);
+    return out;
+  }
+
+  number(el, set, kind, n) {
+    const text = format((set.start || 1) + n - 1, set.fmt || (kind === 'end' ? 'lowerRoman' : 'decimal'));
+    if (el.textContent !== text) el.textContent = text;
+    return text;
+  }
+
+  // Which notes stand on which page. Endnotes come after the text, on more pages if
+  // there is no room.
+  placeNotes(pages, foot, end) {
+    const set = this.hooks.notes?.().foot;
+    pages.forEach((p, i) => {
+      p.foot = foot.filter((n) => n.y >= p.from + p.head && (i === pages.length - 1 || n.y < p.to));
+      if (set?.restart === 'eachPage') p.foot.filter((n) => !n.own).forEach((n, k) => this.number(n.el, set, 'foot', k + 1));
+      p.end = [];
+    });
+    let p = pages.at(-1);
+    let y = p.to - p.from + LINE;
+    for (const n of end) {
+      const room = p.room - (p.foot.length ? p.foot.reduce((a, b) => a + b.high, LINE) : 0);
+      if (y + n.high > room && y > LINE) {
+        p = { from: p.to, to: p.to, section: p.section, first: false, brk: { kind: 'none' }, foot: [], end: [], ...this.sheet(p.section, false, p) };
+        pages.push(p);
+        y = 0;
+      }
+      p.end.push({ ...n, top: y });
+      y += n.high;
+    }
+  }
+
+  // The text of a note, drawn in this width.
+  note(doc, wide) {
+    const known = this.texts.get(doc);
+    if (known?.wide === wide) return known;
+    const el = h('div', 'doc', draw(doc));
+    el.style.cssText = `position:absolute;visibility:hidden;min-height:0;width:${wide}px`;
+    this.page.append(el);
+    const scale = el.getBoundingClientRect().width / wide || 1;
+    el.querySelectorAll('p').forEach((q) => setTabs(q, scale));
+    const entry = { wide, el, high: el.getBoundingClientRect().height / scale };
+    el.remove();
+    el.style.cssText = 'min-height:0';
+    this.texts.set(doc, entry);
+    return entry;
+  }
+
+  // The notes of a page: those at its bottom, and those that follow the text.
+  drawNotes(p) {
+    const copy = (n) => {
+      const el = this.note(n.doc, n.wide).el.cloneNode(true);
+      el.querySelectorAll('.raw[data-instr="self"]').forEach((s) => { s.textContent = n.el.textContent; });
+      return el;
+    };
+    const out = [];
+    if (p.foot?.length) {
+      const el = h('div', 'notes', ...p.foot.map(copy));
+      el.style.cssText = `left:${p.left}px;width:${p.wide}px;bottom:${p.bottom + p.tall - p.high}px`;
+      out.push(el);
+    }
+    for (const n of p.end || []) {
+      const el = h('div', 'notes end', copy(n));
+      el.style.cssText = `left:${p.left}px;width:${p.wide}px;top:${p.top + n.top}px`;
+      out.push(el);
+    }
+    return out;
   }
 
   // After a change: once the typing stops for a moment.
@@ -509,6 +654,8 @@ export class Pager {
     const root = view.dom;
     if (this.page.parentElement.classList.contains('fluid')) {
       setTabsLater(1);
+      this.geo = this.geometry(this.sections());
+      this.findNotes(root, (y) => y);
       this.pages = [];
       this.sheets.replaceChildren();
       this.over.replaceChildren();
@@ -571,6 +718,7 @@ export class Pager {
     // a block goes down by a larger space above it, instead of the one it has
     const push = (el, end) => [before(el), 'push', Math.round((high + at(el.getBoundingClientRect().top) - end) * 64) / 64, null, el.pmViewDesc?.node.nodeSize];
     if (brk.kind === 'block') return [push(brk.el, at(brk.after.getBoundingClientRect().bottom))];
+    if (brk.kind === 'none') return [];
     if (brk.kind === 'end') return [[view.state.doc.content.size, 'end', high]];
     if (brk.kind === 'row') return [[before(brk.el), 'row', high, brk.again, n]];
     const line = (p, y) => { const s = startOf(p, y, at); return s && [view.posAtDOM(s.node, s.offset), 'line', high]; };
@@ -626,7 +774,7 @@ export class Pager {
     const name = p[kind];
     if (!name) return null;
     const el = this.side(name, p.wide).el.cloneNode(true);
-    fill(el, p.number, this.pages.length);
+    fill(el, format(p.number, p.section.page.numbers), this.pages.length);
     el.classList.add(kind);
     Object.assign(el.style, { left: `${p.left}px`, width: `${p.wide}px` });
     if (kind === 'header') el.style.top = `${mm(p.section.page.header)}px`; else el.style.bottom = `${mm(p.section.page.footer)}px`;
@@ -682,14 +830,14 @@ export class Pager {
     const old = [...this.sheets.children];
     this.pages.forEach((p, i) => {
       const key = ['header', 'footer'].map((k) => (p[k] ? `${p[k]}` : '')).join() + [p.number, this.pages.length, p.wide, p.left, p.section.page.header, p.section.page.footer].join();
-      const docs = [p.header, p.footer].map((n) => n && this.hooks.parts.get(n));
+      const docs = [p.header, p.footer].map((n) => n && this.hooks.parts.get(n)).concat([...p.foot, ...p.end].flatMap((n) => [n.doc, n.el.textContent, n.top]));
       let el = old[i];
       if (!el) { el = h('div', 'leaf'); this.sheets.append(el); }
       Object.assign(el.style, { left: `${p.x}px`, top: `${p.y}px`, height: `${p.tall}px`, width: `${p.w}px` });
-      if (el.key !== key || docs.some((d, k) => d !== el.docs[k])) {
+      if (el.key !== key || docs.length !== el.docs.length || docs.some((d, k) => d !== el.docs[k])) {
         el.key = key;
         el.docs = docs;
-        el.replaceChildren(...['header', 'footer'].map((k) => this.drawSide(p, k)).filter(Boolean));
+        el.replaceChildren(...['header', 'footer'].map((k) => this.drawSide(p, k)).filter(Boolean), ...this.drawNotes(p));
       }
     });
     old.slice(this.pages.length).forEach((el) => el.remove());
@@ -763,7 +911,7 @@ export class Pager {
       this.pages = pages; // (for the number of pages in headers and footers)
       const blocks = piecesOf(copy);
       const out = pages.map((p, i) => {
-        const sheet = h('section', 'paper', ...['header', 'footer'].map((k) => this.drawSide(p, k)).filter(Boolean));
+        const sheet = h('section', 'paper', ...['header', 'footer'].map((k) => this.drawSide(p, k)).filter(Boolean), ...this.drawNotes(p));
         sheet.style.cssText = `width:${p.w}px;height:${p.tall}px`;
         sheet.dataset.size = `${p.w}x${p.tall}`;
         const from = p.from + p.head;

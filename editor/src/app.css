@@ -272,26 +272,36 @@ body.dragging .desk { outline: 3px dashed var(--word); outline-offset: -8px; }
 .doc td > table + p:last-child:has(> br:only-child) { line-height: 0 !important; margin: 0; }
 .doc td.vcont { border-top-color: transparent !important; }
 .doc .selectedCell { background: rgba(43, 87, 154, 0.14); }
-.doc .page-break { position: relative; display: block; height: 0; margin: 12px 0; border-top: 1px dashed #9aa8b4; break-after: page; }
-.doc .page-break::after { content: attr(data-label); position: absolute; left: 50%; top: -0.75em; padding: 0 6px; background: #fff; color: #8a949e; font: 9pt var(--ui-font); transform: translateX(-50%); text-indent: 0; }
-.doc .raw { padding: 0 2px; border-radius: 3px; background: #eef1f4; color: #5a6672; cursor: default; }
-.doc .raw:empty { display: inline-block; width: 0; padding: 0; }
-.doc .raw[data-kind="change"] { background: none; color: #a0362b; text-decoration: line-through; }
-.doc .raw[data-kind="symbol"], .hf .raw[data-kind="field"] { padding: 0; background: none; color: inherit; }
+/* What is marked on the screen only (a page break, things to fill in, what cannot be
+   edited) takes no room for it: on paper the lines have to end in the same places. */
+.doc .page-break { position: relative; display: block; height: 0; break-after: page; }
+.doc .page-break::before { content: ''; position: absolute; left: 0; right: 0; top: 9px; border-top: 1px dashed #9aa8b4; }
+.doc .page-break::after { content: attr(data-label); position: absolute; left: 50%; top: 9px; padding: 0 6px; background: #fff; color: #8a949e; font: 9pt var(--ui-font); transform: translate(-50%, -50%); text-indent: 0; }
+.doc .raw { --bg: #eef1f4; border-radius: 1px; background: var(--bg); box-shadow: -2px 0 0 var(--bg), 2px 0 0 var(--bg); color: #5a6672; cursor: default; }
+.doc .raw:empty { display: inline-block; width: 0; box-shadow: none; }
+.doc .raw[data-kind="change"] { background: none; box-shadow: none; color: #a0362b; text-decoration: line-through; }
+.doc .raw:is([data-kind="symbol"], [data-kind="note"]), .hf .raw[data-kind="field"] { background: none; box-shadow: none; color: inherit; }
+/* the number of a note, and the notes at the bottom of a page */
+.doc .raw[data-kind="note"] { vertical-align: super; font-size: 66%; line-height: 0; }
+.doc :is(sup, [class^="cs-"]) > .raw[data-kind="note"] { vertical-align: baseline; font-size: inherit; }
+.notes { position: absolute; user-select: none; }
+.notes::before { content: ''; display: block; height: 11px; width: 33%; border-top: 1px solid #000; margin-top: 4px; box-sizing: border-box; }
+.notes.end::before { content: none; }
 .doc .raw-block[data-kind="marker"], .doc .raw[data-kind="place"]:not(.set) { display: none; }
-.doc .raw.set { padding: 0; background: none; }
+.doc .raw.set { background: none; box-shadow: none; }
 .doc .ins { color: #a0362b; text-decoration: underline; }
 /* what there is to fill in on a form */
-.doc .control { padding: 0 2px; border-radius: 2px; background: #e8f0f7; cursor: pointer; }
+.doc .control { --bg: #e8f0f7; border-radius: 1px; background: var(--bg); box-shadow: -2px 0 0 var(--bg), 2px 0 0 var(--bg); cursor: pointer; }
 .doc .control.hint { color: #6b7682; }
-.doc .control.locked { background: none; cursor: default; }
+.doc .control.locked { background: none; box-shadow: none; cursor: default; }
 .doc .control:not(.locked):hover, .doc .control.ProseMirror-selectednode { outline: 1.5px solid #2b579a; }
 .doc .sdt { position: relative; }
 .doc .sdt::before { content: ''; position: absolute; top: 0; bottom: 0; left: -8px; border-left: 2px solid #c5d3df; }
-.doc .raw-block:not([data-kind="marker"]) { margin: 4px 0; padding: 6px 10px; border: 1px dashed #c9d3db; border-radius: 4px; background: #f4f6f8; color: #5a6672; font: 9pt var(--ui-font); white-space: normal; cursor: default; }
+.doc .raw-block:not([data-kind="marker"]) { outline: 1px dashed #c9d3db; outline-offset: 3px; background: #f4f6f8; color: #5a6672; white-space: normal; cursor: default; }
 .doc .find-hit { background: #ffe58a; }
 .doc .find-hit.current { background: #ffb340; }
-.pic { position: relative; display: inline-block; line-height: 0; vertical-align: bottom; text-indent: 0; }
+/* (one wider than the text stands out into the margin, and what comes after it stays on its line) */
+.pic { position: relative; display: inline-block; max-width: 100%; line-height: 0; vertical-align: bottom; text-indent: 0; }
 .pic img { display: block; max-width: none; }
 .pic.sel { outline: 2px solid #2b579a; }
 .pic-handle { position: absolute; right: -6px; bottom: -6px; display: none; width: 11px; height: 11px; border: 1.5px solid #2b579a; border-radius: 2px; background: #fff; cursor: nwse-resize; touch-action: none; }
@@ -356,7 +366,6 @@ body.dragging .desk { outline: 3px dashed var(--word); outline-offset: -8px; }
 .paper .cut { position: absolute; }
 .paper .doc tr.again { opacity: 1; }
 .paper .hf { opacity: 1; }
-:is(.printed, .hf:not(.side-edit)) :is(.control, .raw) { padding: 0; background: none; color: inherit; }
-:is(.printed, .hf:not(.side-edit)) .raw-block:not([data-kind="marker"]) { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
-:is(.printed, .hf:not(.side-edit)) .sdt::before, .printed .page-break::after { content: none; }
-.printed .page-break { margin: 0; border: 0; }
+:is(.printed, .notes, .hf:not(.side-edit)) :is(.control, .raw) { background: none; box-shadow: none; color: inherit; }
+:is(.printed, .notes, .hf:not(.side-edit)) .raw-block:not([data-kind="marker"]) { outline: none; background: none; color: inherit; }
+:is(.printed, .notes, .hf:not(.side-edit)) .sdt::before, .printed .page-break::before, .printed .page-break::after { content: none; }

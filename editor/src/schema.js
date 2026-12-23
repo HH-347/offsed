@@ -258,7 +258,7 @@ export const schema = new Schema({
       ],
       toDOM(node) {
         const { kind, instr, label } = node.attrs;
-        return ['span', { class: 'raw', 'data-kind': kind, 'data-instr': instr, title: kind === 'symbol' ? null : t('rawTip'), contenteditable: 'false' }, label || ''];
+        return ['span', { class: 'raw', 'data-kind': kind, 'data-instr': instr, title: kind === 'symbol' || kind === 'note' ? null : t('rawTip'), contenteditable: 'false' }, label || ''];
       },
     },
   },

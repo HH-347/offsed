@@ -216,6 +216,8 @@ pub struct WordDoc {
     add_spaces: bool,
     /// the version of Word whose layout it asks for (15: 2013 and later)
     compat: i64,
+    /// How foot- and endnotes are numbered in all of the document.
+    notes: Value,
 }
 
 fn val(e: Option<&El>) -> Option<String> {
@@ -315,6 +317,7 @@ impl WordDoc {
             .and_then(|e| val(Some(e)))
             .and_then(|v| v.parse().ok())
             .unwrap_or(12);
+        let notes = json!({"foot": set("w:footnotePr").map(note_numbers), "end": set("w:endnotePr").map(note_numbers)});
         let mut w = WordDoc {
             pkg,
             part,
@@ -334,6 +337,7 @@ impl WordDoc {
             tab_stop,
             add_spaces,
             compat,
+            notes,
         };
         w.lists = w.find_list_ids();
         w.sides = w.read_sides();
@@ -384,6 +388,49 @@ impl WordDoc {
     }
 
     /// The editor model as JSON: the document plus what the editor needs to show it.
+    /// Foot- or endnotes: the part they are in, and its relationships.
+    fn note_part(&self, kind: &str) -> Option<(String, xml::Doc, Rels)> {
+        let r = self.rels.of_type(&format!("/{kind}notes"))?;
+        let name = resolve(&self.dir, &r.target);
+        let mut doc = xml::parse(&self.pkg.read(&name).ok()?).ok()?;
+        hoist(&mut doc.root);
+        let rels = Rels::parse(self.pkg.read(&rels_path(&name)).ok()).ok()?;
+        Some((name, doc, rels))
+    }
+
+    /// The texts of the foot- or endnotes by their id, and how they are numbered.
+    fn note_texts(&self, kind: &str) -> Value {
+        let mut texts = Map::new();
+        if let Some((name, doc, rels)) = self.note_part(kind) {
+            let reader = Reader::new(&rels, &name);
+            for n in doc
+                .root
+                .elements()
+                .filter(|n| n.attr("w:type").is_none_or(|t| t == "normal"))
+            {
+                let mut blocks = Vec::new();
+                for e in n.elements() {
+                    reader.block(e, &mut blocks);
+                }
+                if let Some(id) = n.attr("w:id").filter(|_| !blocks.is_empty()) {
+                    texts.insert(id.to_string(), json!({"type": "doc", "content": blocks}));
+                }
+            }
+        }
+        // a section can have its own numbering; that of the last one counts here
+        let own = self
+            .body()
+            .and_then(|b| b.child("w:sectPr"))
+            .and_then(|s| s.child(&format!("w:{kind}notePr")))
+            .map(note_numbers);
+        let mut v = own.unwrap_or_else(|| self.notes[kind].clone());
+        if v.is_null() {
+            v = json!({});
+        }
+        v["texts"] = Value::Object(texts);
+        v
+    }
+
     pub fn model(&self) -> Result<Value> {
         let reader = Reader::new(&self.rels, "");
         let mut blocks = Vec::new();
@@ -430,6 +477,7 @@ impl WordDoc {
             "doc": {"type": "doc", "content": blocks},
             "page": page(last, &mut refs),
             "parts": sides,
+            "notes": {"foot": self.note_texts("foot"), "end": self.note_texts("end")},
             "evenOdd": self.even_odd,
             "tab": self.tab_stop,
             "addSpaces": self.add_spaces,
@@ -496,6 +544,7 @@ impl WordDoc {
                     "w:i" => p.italic = Some(on(c)),
                     "w:caps" => p.caps = Some(on(c)),
                     "w:strike" => p.strike = Some(on(c)),
+                    "w:vertAlign" => p.vert = c.attr("w:val").map(str::to_string),
                     "w:u" => p.under = c.attr("w:val").map(str::to_string),
                     "w:sz" => p.size = c.attr("w:val").and_then(|v| v.parse().ok()),
                     "w:color" => {
@@ -544,6 +593,14 @@ impl WordDoc {
                         }
                         if let Some(v) = n("w:after") {
                             p.after = Some(v);
+                        }
+                        // "automatic", as web pages have it: 14 points
+                        let auto = |k: &str| matches!(c.attr(k), Some("1" | "true" | "on"));
+                        if auto("w:beforeAutospacing") {
+                            p.before = Some(280);
+                        }
+                        if auto("w:afterAutospacing") {
+                            p.after = Some(280);
                         }
                         if let Some(v) = n("w:line") {
                             p.line = Some((v, c.attr("w:lineRule").unwrap_or("auto").to_string()));
@@ -1566,6 +1623,12 @@ struct Reader<'a> {
     next: Cell<i64>,
 }
 
+/// The numbering of notes: `fmt`, the first number, and where it begins again.
+fn note_numbers(pr: &El) -> Value {
+    let v = |k: &str| val(pr.child(k));
+    json!({"fmt": v("w:numFmt"), "start": v("w:numStart").and_then(|n| n.parse::<i64>().ok()), "restart": v("w:numRestart")})
+}
+
 /// The marks that say what an inline piece is in: a link, a tracked insertion.
 type Around = Vec<Value>;
 
@@ -2208,6 +2271,25 @@ fn raw_inline(el: &El, around: &Around) -> Value {
     } else if el.name == "w:r" && el.child("w:sym").is_some() {
         kind = "symbol";
         label = said(el);
+    } else if let Some((r, k)) = [
+        ("w:footnoteReference", "foot"),
+        ("w:endnoteReference", "end"),
+    ]
+    .iter()
+    .find_map(|(n, k)| Some((el.child(n)?, k)))
+    {
+        // the number of a note; `own` if there is another mark in its place
+        kind = "note";
+        let own = if r.attr("w:customMarkFollows").is_some_and(|v| v != "0") {
+            ":own"
+        } else {
+            ""
+        };
+        instr = Some(format!("{k}:{}{own}", r.attr("w:id").unwrap_or_default()));
+        label = said(el);
+    } else if el.child("w:footnoteRef").is_some() || el.child("w:endnoteRef").is_some() {
+        kind = "note";
+        instr = Some("self".to_string());
     } else if let Some(t) = el.child("w:ptab") {
         // a tab to the left, the middle or the right of the page
         kind = "place";
@@ -2216,7 +2298,7 @@ fn raw_inline(el: &El, around: &Around) -> Value {
     let v = json!({"type": "raw", "attrs": {
         "xml": el.to_xml(), "label": label, "kind": kind, "instr": instr,
     }});
-    let look = if matches!(kind, "field" | "symbol") {
+    let look = if matches!(kind, "field" | "symbol" | "note") {
         look_of(&[el], around)
     } else {
         around.clone()
@@ -2447,6 +2529,7 @@ struct StyleProps {
     right: Option<i64>,
     under: Option<String>,
     strike: Option<bool>,
+    vert: Option<String>,
     /// how it goes with page breaks (see `flow_of`), its tab stops, lines and shading
     flow: Map<String, Value>,
     tabs: Vec<Value>,
@@ -2464,7 +2547,7 @@ impl StyleProps {
             "left": self.left, "first": self.first,
             "num": self.num.as_ref().map(|(id, lvl)| json!({"id": id, "lvl": lvl})),
             "contextual": self.contextual,
-            "right": self.right, "under": self.under, "strike": self.strike,
+            "right": self.right, "under": self.under, "strike": self.strike, "vert": self.vert,
             "flow": self.flow, "tabs": self.tabs, "box": self.frame,
         })
     }
@@ -3848,6 +3931,57 @@ mod tests {
                 .unwrap()
                 .contains("w:bookmarkStart")
         );
+    }
+
+    #[test]
+    fn notes_are_read() {
+        let note = |k: &str, id: &str, more: &str, text: &str| {
+            format!(
+                "<w:{k} w:id=\"{id}\"{more}><w:p><w:r><w:{k}Ref/></w:r><w:r><w:t>{text}</w:t></w:r></w:p></w:{k}>"
+            )
+        };
+        let part = |k: &str, inner: String| format!("<w:{k}s xmlns:w=\"{W_NS}\">{inner}</w:{k}s>");
+        let foot = part(
+            "footnote",
+            note("footnote", "-1", " w:type=\"separator\"", "")
+                + &note("footnote", "2", "", "About this"),
+        );
+        let end = part("endnote", note("endnote", "3", "", "At the end"));
+        let body = "<w:p><w:r><w:t xml:space=\"preserve\">text</w:t></w:r><w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:footnoteReference w:id=\"2\"/></w:r><w:r><w:endnoteReference w:customMarkFollows=\"1\" w:id=\"3\"/><w:t>*</w:t></w:r></w:p><w:sectPr><w:footnotePr><w:numFmt w:val=\"upperRoman\"/><w:numRestart w:val=\"eachPage\"/></w:footnotePr></w:sectPr>";
+        let bytes = file(
+            body,
+            &[
+                ("footnotes.xml", &foot, "footnotes"),
+                ("endnotes.xml", &end, "endnotes"),
+            ],
+        );
+        let mut d = WordDoc::open(bytes).unwrap();
+        let m = d.model().unwrap();
+        let p = &m["doc"]["content"][0]["content"];
+        assert_eq!(
+            (&p[1]["attrs"]["kind"], &p[1]["attrs"]["instr"]),
+            (&json!("note"), &json!("foot:2"))
+        );
+        assert_eq!(
+            (&p[2]["attrs"]["label"], &p[2]["attrs"]["instr"]),
+            (&json!("*"), &json!("end:3:own"))
+        );
+        let foot = &m["notes"]["foot"];
+        assert_eq!(
+            (&foot["fmt"], &foot["restart"]),
+            (&json!("upperRoman"), &json!("eachPage"))
+        );
+        assert_eq!(foot["texts"].as_object().unwrap().len(), 1);
+        assert_eq!(
+            foot["texts"]["2"]["content"][0]["content"][1]["text"],
+            "About this"
+        );
+        assert_eq!(
+            m["notes"]["end"]["texts"]["3"]["content"][0]["content"][0]["attrs"]["instr"],
+            "self"
+        );
+        let x = super::tests::part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        assert!(x.contains(body.split("<w:sectPr>").next().unwrap()), "{x}");
     }
 
     #[test]
