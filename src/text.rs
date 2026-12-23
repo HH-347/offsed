@@ -31,19 +31,16 @@ pub type Group = Vec<Segment>;
 /// A match to replace: byte range in the joined paragraph text, and the new text.
 pub type Hit = (usize, usize, String);
 
-fn local(name: &[u8]) -> &[u8] {
-    match name.iter().rposition(|&b| b == b':') {
-        Some(i) => &name[i + 1..],
-        None => name,
-    }
+fn local(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
 }
 
-fn is_container(l: &[u8]) -> bool {
-    matches!(l, b"p" | b"si" | b"is")
+fn is_container(l: &str) -> bool {
+    matches!(l, "p" | "si" | "is")
 }
 
-fn is_break(l: &[u8]) -> bool {
-    matches!(l, b"br" | b"tab" | b"cr")
+fn is_break(l: &str) -> bool {
+    matches!(l, "br" | "tab" | "cr")
 }
 
 /// Scan an XML part and return its text, grouped by paragraph.
@@ -64,16 +61,16 @@ pub fn scan(xml: &[u8]) -> Result<Vec<Group>> {
             Event::Start(e) => {
                 let name = e.name();
                 let l = local(name.as_ref());
-                if l == b"rPh" {
+                if l == "rPh" {
                     rph_depth += 1;
                 } else if is_container(l) {
                     stack.push(Vec::new());
-                } else if l == b"t" && rph_depth == 0 && !stack.is_empty() {
+                } else if l == "t" && rph_depth == 0 && !stack.is_empty() {
                     current = Some(Segment {
                         tag: (pos, end),
                         span: (end, end),
                         text: String::new(),
-                        needs_preserve: name.as_ref() != b"a:t",
+                        needs_preserve: name.as_ref() != "a:t",
                         editable: true,
                     });
                 } else if is_break(l) {
@@ -91,22 +88,31 @@ pub fn scan(xml: &[u8]) -> Result<Vec<Group>> {
                         seg.span.0 = pos;
                     }
                     seg.span.1 = end;
-                    seg.text.push_str(&t.unescape()?);
+                    seg.text.push_str(&t);
+                }
+            }
+            Event::GeneralRef(r) => {
+                if let Some(seg) = current.as_mut() {
+                    if seg.text.is_empty() {
+                        seg.span.0 = pos;
+                    }
+                    seg.span.1 = end;
+                    seg.text.push_str(&crate::xml::entity(&r)?);
                 }
             }
             Event::CData(c) => {
                 if let Some(seg) = current.as_mut() {
                     // Rare in Office files: visible to dump, never edited.
-                    seg.text.push_str(&String::from_utf8_lossy(&c));
+                    seg.text.push_str(&c);
                     seg.editable = false;
                 }
             }
             Event::End(e) => {
                 let name = e.name();
                 let l = local(name.as_ref());
-                if l == b"rPh" {
+                if l == "rPh" {
                     rph_depth = rph_depth.saturating_sub(1);
-                } else if l == b"t" {
+                } else if l == "t" {
                     if let (Some(seg), Some(top)) = (current.take(), stack.last_mut()) {
                         top.push(seg);
                     }

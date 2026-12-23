@@ -1,6 +1,7 @@
 // Build the editor into one self-contained HTML file (default: editor/dist/index.html).
 // The same file is the desktop app's window and the page that runs in a browser.
 // Needs web/pkg/ from wasm-bindgen (see web/build.sh).
+import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -55,7 +56,21 @@ const css = [
 ].map((f) => readFileSync(join(here, f), 'utf8')).join('\n');
 const cssMin = (await build({ stdin: { contents: css, loader: 'css' }, minify: true, write: false, logLevel: 'warning' })).outputFiles[0].text;
 
+// Only this page's own script may run, and nothing may be loaded from anywhere.
+// (ipc: is how the desktop app's window talks to the program itself.)
+const csp = [
+  "default-src 'none'",
+  `script-src 'sha256-${createHash('sha256').update(code).digest('base64')}' 'wasm-unsafe-eval'`,
+  "style-src 'unsafe-inline'",
+  'img-src blob: data:',
+  'font-src data:',
+  'connect-src ipc: http://ipc.localhost',
+  "form-action 'none'",
+  "base-uri 'none'",
+].join('; ');
+
 const page = readFileSync(join(here, 'index.html'), 'utf8')
+  .replace('/*__CSP__*/', () => csp)
   .replace('/*__CSS__*/', () => cssMin)
   .replace('/*__JS__*/', () => code);
 mkdirSync(dirname(out), { recursive: true });

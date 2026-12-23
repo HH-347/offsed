@@ -15,7 +15,7 @@ import {
 import initWasm, { WordEditor, SlideEditor } from '../../web/pkg/offsed_web.js';
 import wasmBytes from '../../web/pkg/offsed_web_bg.wasm';
 
-import { schema, theme, session, clipboardSerializer, fontName, HIGHLIGHT_COLORS } from './schema.js';
+import { schema, theme, session, clipboardSerializer, fontName, HIGHLIGHT_COLORS, cssFont, cssAlign, isHex } from './schema.js';
 import { lists, listPlugin, listOf, kindOf } from './lists.js';
 import * as C from './commands.js';
 import { findPlugin, findKey, setQuery, findNext, replaceCurrent, replaceAll } from './find.js';
@@ -711,10 +711,10 @@ function propsCss(p) {
   if (p.bold != null) css.push(`font-weight:${p.bold ? 700 : 400}`);
   if (p.italic != null) css.push(`font-style:${p.italic ? 'italic' : 'normal'}`);
   if (p.caps) css.push('text-transform:uppercase');
-  if (p.color && p.color !== 'auto') css.push(`color:#${p.color}`);
-  const fam = [p.ascii, p.ea].filter(Boolean).map((f) => `"${f.replace(/"/g, '')}"`);
+  if (isHex(p.color)) css.push(`color:#${p.color}`);
+  const fam = [p.ascii, p.ea].filter(Boolean).map(cssFont);
   if (fam.length) css.push(`font-family:${[...new Set(fam)].join(',')},var(--doc-fallback)`);
-  if (p.align) css.push(`text-align:${{ both: 'justify', distribute: 'justify', start: 'left', end: 'right' }[p.align] || p.align}`);
+  if (p.align) css.push(`text-align:${cssAlign(p.align)}`);
   if (p.before != null) css.push(`padding-top:${twPt(p.before)}pt`);
   if (p.after != null) css.push(`padding-bottom:${twPt(p.after)}pt`);
   if (p.line) css.push(p.line.rule === 'auto' ? `line-height:${(p.line.v / 240) * 1.15}` : `line-height:${twPt(p.line.v)}pt`);

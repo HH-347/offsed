@@ -155,16 +155,12 @@ impl Ctx<'_> {
     fn color(&self, holder: &El) -> Option<String> {
         for c in holder.elements() {
             let base = match c.name.as_str() {
-                "a:srgbClr" => c.attr("val").map(|v| v.to_uppercase()),
+                "a:srgbClr" => c.attr("val").map(hex6),
                 "a:schemeClr" => c.attr("val").and_then(|v| self.scheme(v)),
-                "a:sysClr" => {
-                    c.attr("lastClr")
-                        .map(str::to_string)
-                        .or_else(|| match c.attr("val") {
-                            Some("window") => Some("FFFFFF".into()),
-                            _ => Some("000000".into()),
-                        })
-                }
+                "a:sysClr" => c.attr("lastClr").map(hex6).or_else(|| match c.attr("val") {
+                    Some("window") => Some("FFFFFF".into()),
+                    _ => Some("000000".into()),
+                }),
                 "a:prstClr" => c.attr("val").map(preset_color).map(str::to_string),
                 "a:scrgbClr" => {
                     let p =
@@ -312,6 +308,16 @@ fn preset_color(name: &str) -> &'static str {
         "gray" | "grey" => "808080",
         "orange" => "FFA500",
         _ => "000000",
+    }
+}
+
+/// A colour as six hex digits; anything else in the file becomes black.
+/// (Colours and font names end up in the page's CSS.)
+fn hex6(v: &str) -> String {
+    if v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()) {
+        v.to_uppercase()
+    } else {
+        "000000".into()
     }
 }
 
@@ -469,9 +475,9 @@ fn find_ph<'a>(tree: &'a El, ph: &Ph, master: bool) -> Option<&'a El> {
         && let Some(e) = shapes
             .iter()
             .find(|e| ph_of(e).unwrap().idx.as_deref() == Some(idx))
-        {
-            return Some(e);
-        }
+    {
+        return Some(e);
+    }
     shapes
         .into_iter()
         .find(|e| same_kind(&ph_of(e).unwrap().typ, &ph.typ))
@@ -590,10 +596,11 @@ impl PptDoc {
         }
         let m = PartDoc::load(&self.pkg, part)?;
         if let Some(t) = m.target("/theme")
-            && !self.themes.contains_key(&t) {
-                let th = xml::parse(&self.pkg.read(&t)?)?;
-                self.themes.insert(t, read_theme(&th.root));
-            }
+            && !self.themes.contains_key(&t)
+        {
+            let th = xml::parse(&self.pkg.read(&t)?)?;
+            self.themes.insert(t, read_theme(&th.root));
+        }
         let layouts: Vec<String> = m
             .rels
             .list
@@ -604,9 +611,10 @@ impl PptDoc {
         self.parts.insert(part.to_string(), m);
         for l in layouts {
             if !self.parts.contains_key(&l)
-                && let Ok(pd) = PartDoc::load(&self.pkg, &l) {
-                    self.parts.insert(l, pd);
-                }
+                && let Ok(pd) = PartDoc::load(&self.pkg, &l)
+            {
+                self.parts.insert(l, pd);
+            }
         }
         Ok(())
     }
@@ -693,10 +701,9 @@ impl PptDoc {
         let mut under = Vec::new();
         let show_master = l.doc.root.attr("showMasterSp") != Some("0");
         let master = self.master_of(key);
-        if show_master
-            && let Some(m) = master {
-                self.collect_under(m, &ctx, &mut under);
-            }
+        if show_master && let Some(m) = master {
+            self.collect_under(m, &ctx, &mut under);
+        }
         self.collect_under(l, &ctx, &mut under);
         let bg = self
             .background(&l.doc.root, &l.dir, &l.rels, &ctx)
@@ -727,9 +734,10 @@ impl PptDoc {
         let bg = root.child("p:cSld")?.child("p:bg")?;
         if let Some(pr) = bg.child("p:bgPr") {
             if let Some(b) = pr.child("a:blipFill")
-                && let Some(key) = blip_key(b, dir, rels) {
-                    return Some(json!({"img": key}));
-                }
+                && let Some(key) = blip_key(b, dir, rels)
+            {
+                return Some(json!({"img": key}));
+            }
             if let Some(v) = ctx.fill(Some(pr)) {
                 return Some(json!({"color": v}));
             }
@@ -1135,9 +1143,10 @@ impl PptDoc {
         // an empty line takes its size from its end mark
         let end = p.child("a:endParaRPr");
         if content.is_empty()
-            && let Some(e) = end {
-                ctx.apply_rpr(&mut l, e);
-            }
+            && let Some(e) = end
+        {
+            ctx.apply_rpr(&mut l, e);
+        }
         // bullets: none on empty lines; numbers count paragraphs at the same level
         let bullet = match &l.bu {
             Some(Some(c)) if !content.is_empty() => {
@@ -1440,7 +1449,7 @@ fn level_css(l: &Lvl, scale: f64, ln_reduce: f64, empty: bool) -> String {
     let fam: Vec<String> = [l.latin.as_deref(), l.ea.as_deref()]
         .into_iter()
         .flatten()
-        .map(|f| format!("\"{}\"", f.replace('"', "")))
+        .map(css_font)
         .collect();
     if !fam.is_empty() {
         css.push(format!("font-family:{},var(--doc-fallback)", fam.join(",")));
@@ -1474,6 +1483,16 @@ fn level_css(l: &Lvl, scale: f64, ln_reduce: f64, empty: bool) -> String {
     css.join(";")
 }
 
+/// A font name as a CSS string. Nothing in it may end the string: a crafted
+/// file could otherwise make the page load something from the internet.
+fn css_font(f: &str) -> String {
+    let clean: String = f
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\\') && !c.is_control())
+        .collect();
+    format!("\"{clean}\"")
+}
+
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
@@ -1495,7 +1514,7 @@ fn read_theme(root: &El) -> Theme {
                 .and_then(|x| x.attr("val"))
                 .or_else(|| c.child("a:sysClr").and_then(|x| x.attr("lastClr")))
                 .unwrap_or("000000");
-            t.colors.insert(name, v.to_uppercase());
+            t.colors.insert(name, hex6(v));
         }
     }
     if let Some(fs) = el.and_then(|e| e.child("a:fontScheme")) {
@@ -1781,10 +1800,11 @@ impl PptDoc {
             }
             ct_changed = true;
             if let Some(old) = old_ids.get(part)
-                && let Some(rid) = old.attr("r:id") {
-                    pres_rels.list.retain(|r| r.id != rid);
-                    pres_rels.changed = true;
-                }
+                && let Some(rid) = old.attr("r:id")
+            {
+                pres_rels.list.retain(|r| r.id != rid);
+                pres_rels.changed = true;
+            }
         }
 
         // the new order
@@ -1944,9 +1964,10 @@ impl PptDoc {
 
 fn collect_max_id(e: &El, max: &mut i64) {
     if e.name == "p:cNvPr"
-        && let Some(v) = e.attr("id").and_then(|v| v.parse::<i64>().ok()) {
-            *max = (*max).max(v);
-        }
+        && let Some(v) = e.attr("id").and_then(|v| v.parse::<i64>().ok())
+    {
+        *max = (*max).max(v);
+    }
     for c in e.elements() {
         collect_max_id(c, max);
     }
@@ -2093,10 +2114,11 @@ fn write_para(p: &Value, ctx: &Ctx, out: &mut String) -> Result<()> {
     }
     if let Some(e) = a["end"].as_str().filter(|s| !s.is_empty())
         && let Ok(f) = xml::parse_fragment(&format!("<x xmlns:a=\"{A_NS}\">{e}</x>"))
-            && let Some(mut el) = f.elements().next().cloned() {
-                strip_ns(&mut el);
-                out.push_str(&el.to_xml());
-            }
+        && let Some(mut el) = f.elements().next().cloned()
+    {
+        strip_ns(&mut el);
+        out.push_str(&el.to_xml());
+    }
     out.push_str("</a:p>");
     Ok(())
 }
@@ -2241,6 +2263,16 @@ fn add_default(ct: &mut xml::Doc, ext: &str, typ: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_from_the_file_ends_a_css_value() {
+        assert_eq!(hex6("4472c4"), "4472C4");
+        assert_eq!(hex6("red;background:url(http://x)"), "000000");
+        assert_eq!(hex6("4472c"), "000000");
+        assert_eq!(css_font("Arial Black"), "\"Arial Black\"");
+        assert_eq!(css_font("x\\"), "\"x\"");
+        assert_eq!(css_font("a\";b\n:c"), "\"a;b:c\"");
+    }
 
     fn texts(m: &Value) -> Vec<String> {
         let mut out = Vec::new();

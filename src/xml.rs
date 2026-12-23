@@ -2,7 +2,9 @@
 //! Element and attribute names keep their prefixes (`w:p`), exactly as in the file.
 
 use anyhow::{Result, bail};
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::XmlVersion;
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::reader::Reader;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,16 +29,38 @@ pub struct Doc {
 
 fn start_el(e: &BytesStart) -> Result<El> {
     let mut el = El {
-        name: String::from_utf8_lossy(e.name().as_ref()).into_owned(),
+        name: e.name().as_ref().to_string(),
         ..Default::default()
     };
     for a in e.attributes() {
         let a = a?;
-        let key = String::from_utf8_lossy(a.key.as_ref()).into_owned();
-        let value = a.unescape_value()?.into_owned();
+        let key = a.key.as_ref().to_string();
+        let value = a.normalized_value(XmlVersion::Implicit1_0)?.into_owned();
         el.attrs.push((key, value));
     }
     Ok(el)
+}
+
+const MAX_DEPTH: usize = 1000;
+
+fn add_text(p: &mut El, s: &str) {
+    if let Some(Node::Text(prev)) = p.children.last_mut() {
+        prev.push_str(s);
+    } else {
+        p.children.push(Node::Text(s.to_string()));
+    }
+}
+
+/// The text an entity such as `&lt;` or `&#x4F60;` stands for.
+pub fn entity(r: &BytesRef) -> Result<String> {
+    if let Some(c) = r.resolve_char_ref()? {
+        return Ok(c.to_string());
+    }
+    let name: &str = r;
+    match resolve_predefined_entity(name) {
+        Some(s) => Ok(s.to_string()),
+        None => bail!("unknown entity &{name};"),
+    }
 }
 
 pub fn parse(xml: &[u8]) -> Result<Doc> {
@@ -48,9 +72,15 @@ pub fn parse(xml: &[u8]) -> Result<Doc> {
     loop {
         match reader.read_event()? {
             Event::Decl(d) => {
-                decl = Some(format!("<?{}?>", String::from_utf8_lossy(&d)));
+                decl = Some(format!("<?{}?>", &*d));
             }
-            Event::Start(e) => stack.push(start_el(&e)?),
+            Event::Start(e) => {
+                // far deeper than any Office file; a crafted one could exhaust the stack
+                if stack.len() > MAX_DEPTH {
+                    bail!("the XML is nested too deeply");
+                }
+                stack.push(start_el(&e)?)
+            }
             Event::Empty(e) => {
                 let el = start_el(&e)?;
                 match stack.last_mut() {
@@ -69,18 +99,18 @@ pub fn parse(xml: &[u8]) -> Result<Doc> {
             }
             Event::Text(t) => {
                 if let Some(p) = stack.last_mut() {
-                    let s = t.unescape()?.into_owned();
-                    if let Some(Node::Text(prev)) = p.children.last_mut() {
-                        prev.push_str(&s);
-                    } else {
-                        p.children.push(Node::Text(s));
-                    }
+                    add_text(p, &t);
+                }
+            }
+            // `&amp;`, `&#10;` and the like come as events of their own
+            Event::GeneralRef(r) => {
+                if let Some(p) = stack.last_mut() {
+                    add_text(p, &entity(&r)?);
                 }
             }
             Event::CData(c) => {
                 if let Some(p) = stack.last_mut() {
-                    p.children
-                        .push(Node::Text(String::from_utf8_lossy(&c).into_owned()));
+                    add_text(p, &c);
                 }
             }
             Event::Eof => break,
@@ -291,5 +321,19 @@ mod tests {
         assert!(out.contains(r#"<w:t xml:space="preserve"> a &amp; b </w:t>"#));
         assert!(out.contains("<w:sectPr/>"));
         assert_eq!(d.root.find("w:t").unwrap().text(), " a & b ");
+    }
+
+    #[test]
+    fn entities_and_depth() {
+        let d =
+            parse("<a t=\"x &amp; &#10;y\">1 &lt; 2 &amp;&#x4F60;&#22909; <b/>&gt;</a>".as_bytes())
+                .unwrap();
+        assert_eq!(d.root.attr("t"), Some("x & \ny"));
+        assert_eq!(d.root.text(), "1 < 2 &你好 >");
+        assert_eq!(parse(d.root.to_xml().as_bytes()).unwrap().root, d.root);
+        // a file nested absurdly deep is refused instead of crashing the program
+        let deep = format!("{}{}", "<a>".repeat(200_000), "</a>".repeat(200_000));
+        assert!(parse(deep.as_bytes()).is_err());
+        assert!(parse(b"<a>&nope;</a>").is_err());
     }
 }

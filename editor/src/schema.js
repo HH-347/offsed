@@ -22,14 +22,19 @@ const THEME_KEYS = {
   majorHAnsi: 'majorLatin', majorAscii: 'majorLatin', minorHAnsi: 'minorLatin', minorAscii: 'minorLatin',
   majorEastAsia: 'majorEa', minorEastAsia: 'minorEa',
 };
-function q(f) { return /^[\w-]+$/.test(f) ? f : `"${f.replace(/"/g, '')}"`; }
+// Names and colours come from the file. Nothing in them may end the CSS value
+// they are put in, or a crafted file could load something from the internet.
+export const cssFont = (f) => (/^[A-Za-z][\w-]*$/.test(f) ? f : `"${String(f).replace(/["\\\x00-\x1f\x7f]/g, '')}"`);
+export const isHex = (c) => /^[0-9a-f]{6}$/i.test(c);
+const ALIGN = { both: 'justify', distribute: 'justify', thaiDistribute: 'justify', start: 'left', end: 'right', left: 'left', center: 'center', right: 'right' };
+export const cssAlign = (a) => ALIGN[a] || 'left';
 
 // CSS font-family for a w:rFonts attribute map.
 export function fontFamily(map) {
   const pick = (direct, th) => map[direct] || theme[THEME_KEYS[map[th]]] || '';
   const list = [pick('w:ascii', 'w:asciiTheme'), pick('w:eastAsia', 'w:eastAsiaTheme'), map['w:hAnsi']]
     .filter(Boolean);
-  return [...new Set(list)].map(q).join(', ');
+  return [...new Set(list)].map(cssFont).join(', ');
 }
 // The font name the toolbar shows for a w:rFonts map.
 export function fontName(map) {
@@ -42,10 +47,7 @@ const twipPt = (v) => `${(Number(v) || 0) / 20}pt`;
 // Inline CSS for a paragraph's own (direct) formatting.
 export function paraStyle(a) {
   const css = [];
-  if (a.align) {
-    const al = { both: 'justify', distribute: 'justify', start: 'left', end: 'right' }[a.align] || a.align;
-    css.push(`text-align:${al}`);
-  }
+  if (a.align) css.push(`text-align:${cssAlign(a.align)}`);
   const ind = a.ind || {};
   const left = ind['w:left'] ?? ind['w:start'];
   if (left != null) css.push(`margin-left:${twipPt(left)}`);
@@ -172,7 +174,7 @@ export const schema = new Schema({
       ],
       toDOM(node) {
         const a = node.attrs;
-        return ['img', { src: a.src || '', alt: a.alt || '', style: `width:${a.cx / 9525}px;height:${a.cy / 9525}px` }];
+        return ['img', { src: a.src || '', alt: a.alt || '', style: `width:${Number(a.cx) / 9525}px;height:${Number(a.cy) / 9525}px` }];
       },
     },
     raw: {
@@ -201,7 +203,7 @@ export const schema = new Schema({
     underline: {
       attrs: { val: { default: 'single' } },
       parseDOM: [{ tag: 'u' }, { style: 'text-decoration', getAttrs: (v) => (v.includes('underline') ? {} : false) }],
-      toDOM: (m) => ['span', { class: m.attrs.val === 'none' ? 'u-none' : `u u-${m.attrs.val}` }],
+      toDOM: (m) => ['span', { class: m.attrs.val === 'none' ? 'u-none' : `u u-${String(m.attrs.val).replace(/\W/g, '')}` }],
     },
     strike: {
       attrs: { on: { default: true } },
@@ -214,7 +216,7 @@ export const schema = new Schema({
         { tag: 'span[data-c]', getAttrs: (dom) => ({ map: json(dom.getAttribute('data-c'), {}) }) },
         { style: 'color', getAttrs: (v) => { const h = cssHex(v); return h ? { map: { 'w:val': h } } : false; } },
       ],
-      toDOM: (m) => { const v = m.attrs.map['w:val']; return ['span', { style: v && v !== 'auto' ? `color:#${v}` : null }]; },
+      toDOM: (m) => { const v = m.attrs.map['w:val']; return ['span', { style: isHex(v) ? `color:#${v}` : null }]; },
     },
     highlight: {
       attrs: { val: { default: 'yellow' } },
