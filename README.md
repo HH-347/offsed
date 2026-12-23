@@ -4,7 +4,7 @@ A small, free editor for Word, Excel and PowerPoint files that you don't have to
 
 Most people don't actually need Office. They need to open the file someone emailed them, fix a typo, change a date, update a few numbers or swap a name on a slide, and send it back. The usual options for that are paying for Microsoft 365, installing a few gigabytes of LibreOffice, putting up with WPS and its ads, or uploading the file to some website and hoping it comes back looking the same.
 
-offsed is what I wanted instead. It's a single `offsed.exe` of about 7 MB. Double-click it and you're editing. It doesn't install anything, doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back. What offsed can't show or edit, like a chart, stays in the file.
+offsed is what I wanted instead. It's a single `offsed.exe` of about 6.5 MB. Double-click it and you're editing. It doesn't install anything, doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back. What offsed can't show or edit, like a chart, stays in the file.
 
 It's free and open source. I made it because I had this problem myself, not to sell anything.
 
