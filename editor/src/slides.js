@@ -6,7 +6,7 @@ import { EditorView } from 'prosemirror-view';
 import { DOMSerializer } from 'prosemirror-model';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, splitBlockAs } from 'prosemirror-commands';
-import { history, undo, redo } from 'prosemirror-history';
+import { history, undo, redo, undoDepth, redoDepth } from 'prosemirror-history';
 import { schema, clipboardSerializer } from './schema.js';
 import { textsOf, textAt, dress, slideText } from './slide-text.js';
 import * as C from './commands.js';
@@ -122,7 +122,13 @@ export class Deck {
   touched() {
     this.version += 1;
     this.dirty = true;
+    this.showHistory();
     this.hooks.changed();
+  }
+  showHistory() {
+    const text = this.editing?.view.state;
+    this.bUndo.disabled = !this.past.length && !(text && undoDepth(text));
+    this.bRedo.disabled = !this.future.length && !(text && redoDepth(text));
   }
   restore(snap) {
     const s = JSON.parse(snap);
@@ -133,13 +139,16 @@ export class Deck {
     this.go(Math.max(0, this.cur));
     this.touched();
   }
+  // While a text is being edited these are for what was typed there.
   undo() {
+    if (this.editing && undo(this.editing.view.state, this.editing.view.dispatch)) return;
     this.stopEdit();
     if (!this.past.length) return;
     this.future.push(this.snapshot());
     this.restore(this.past.pop());
   }
   redo() {
+    if (this.editing && redo(this.editing.view.state, this.editing.view.dispatch)) return;
     this.stopEdit();
     if (!this.future.length) return;
     this.past.push(this.snapshot());
@@ -165,7 +174,7 @@ export class Deck {
     const color = b('color', t('color'), (e) => this.palette(e.currentTarget));
     color.append(this.colorBar);
     this.tools = h('div', { class: 'tools', role: 'toolbar' },
-      h('div', { class: 'tb-group' }, b('undo', t('undo'), () => this.undo()), b('redo', t('redo'), () => this.redo())),
+      h('div', { class: 'tb-group' }, this.bUndo = b('undo', t('undo'), () => this.undo()), this.bRedo = b('redo', t('redo'), () => this.redo())),
       h('div', { class: 'tb-group' },
         h('button', { class: 'tb wide', type: 'button', onmousedown: (e) => e.preventDefault(), onclick: (e) => this.layoutMenu(e.currentTarget) },
           h('span', { html: icon('new') }), h('span', { class: 'tb-label' }, t('newSlide'))),
@@ -200,6 +209,7 @@ export class Deck {
     this.stage.addEventListener('dblclick', (e) => this.dbl(e));
     this.status = h('footer', { class: 'status' }, h('span', { class: 'deck-count' }), h('span', {}, t('deckHint')));
     this.root.replaceChildren(this.tools, h('div', { class: 'deck-main' }, this.side, this.stage), this.status);
+    this.showHistory();
   }
 
   fit() {
@@ -584,7 +594,7 @@ export class Deck {
       dispatchTransaction: (tr) => {
         view.updateState(view.state.applyTransaction(tr).state);
         this.syncTools();
-        if (tr.docChanged) { this.version += 1; this.hooks.changed(); }
+        if (tr.docChanged) { this.version += 1; this.showHistory(); this.hooks.changed(); }
       },
     });
     this.editing = { i, path, view, start: doc, snap: this.snapshot() };
@@ -618,6 +628,7 @@ export class Deck {
     const { view } = this.editing;
     this.editing = null;
     view.destroy();
+    this.showHistory();
     this.draw();
     this.refreshThumb();
   }

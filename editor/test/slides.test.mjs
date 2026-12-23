@@ -72,6 +72,37 @@ test('a new line goes on in the look and the numbering of the one before', async
   await app.close();
 });
 
+test('undo goes back step by step and is grey when there is nothing left', async () => {
+  const app = await newPage();
+  await app.open('deck.pptx', file('slides.pptx'));
+  const button = (name) => `.tools [aria-label="${name}"]`;
+  const can = async () => [await app.page.isEnabled(button('Undo')), await app.page.isEnabled(button('Redo'))];
+  const said = () => app.page.locator(at('c1,0')).innerText();
+  const before = await said();
+  assert.deepEqual(await can(), [false, false]);
+  await edit(app, at('c1,0'));
+  await app.page.keyboard.press('End');
+  await app.page.keyboard.type('XYZ');
+  assert.deepEqual(await can(), [true, false]);
+  // what was typed, without leaving the cell
+  await app.page.click(button('Undo'));
+  assert.equal(await said(), before);
+  assert.deepEqual(await can(), [false, true]);
+  await app.page.click(button('Redo'));
+  assert.equal(await app.page.locator(`${at('c1,0')} .ProseMirror`).innerText(), `${before}XYZ`);
+  await app.page.keyboard.press('Escape');
+  await app.page.click('[aria-label="Duplicate this slide"]');
+  assert.equal(await app.page.locator('.thumb').count(), 3);
+  await app.page.click(button('Undo'));
+  assert.equal(await app.page.locator('.thumb').count(), 2);
+  assert.equal(await said(), `${before}XYZ`);
+  await app.page.click(button('Undo'));
+  assert.equal(await said(), before);
+  assert.deepEqual(await can(), [false, true]);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
 test('formatting goes to every cell of a selected table, and its size to its columns and rows', async () => {
   const app = await newPage();
   await app.open('deck.pptx', file('slides.pptx'));
