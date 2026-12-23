@@ -82,6 +82,10 @@ jobs:
           cargo build --release
       - run: npm ci
         working-directory: editor
+      # how the next step gets into its window (the runner is an administrator, for whom
+      # WebView2 takes this from the registry only)
+      - run: reg add HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v offsed.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
+        shell: cmd
       - name: run the finished offsed.exe
         working-directory: editor
         run: node test/desktop.mjs ../app/target/release/offsed.exe ../shots

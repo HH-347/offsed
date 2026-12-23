@@ -3,7 +3,8 @@
 //
 //   node test/desktop.mjs path/to/offsed.exe [folder for screenshots]
 //
-// It goes through the DevTools port of WebView2, so this works on Windows only.
+// It goes through the DevTools port of WebView2, so this works on Windows only. For an
+// administrator the port has to be opened in the registry first, see app.yml.
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
