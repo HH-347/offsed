@@ -7928,10 +7928,93 @@ index 8eb0eb4..db08d73 100644
 +    rows.saturating_mul(columns) > 16 * LAST_ROW as usize
 +}
 diff --git a/base/src/functions/math_and_trigonometry/mathematical.rs b/base/src/functions/math_and_trigonometry/mathematical.rs
-index 93b5997..f1ed95d 100644
+index 93b5997..bb88ac9 100644
 --- a/base/src/functions/math_and_trigonometry/mathematical.rs
 +++ b/base/src/functions/math_and_trigonometry/mathematical.rs
-@@ -589,6 +589,25 @@ impl<'a> Model<'a> {
+@@ -423,79 +423,11 @@ impl<'a> Model<'a> {
+         if args.is_empty() {
+             return CalcResult::new_args_number_error(cell);
+         }
+-
+         let mut result = 0.0;
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => result += value * value,
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-                    // TODO: We should do this for all functions that run through ranges
+-                    // Running cargo test for the ironcalc takes around .8 seconds with this speedup
+-                    // and ~ 3.5 seconds without it. Note that once properly in place sheet.dimension should be almost a noop
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    result += value * value;
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // We ignore booleans and strings
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    result += value * value;
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // We ignore booleans and strings
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // We ignore booleans and strings
+-                }
+-            };
++        match self.for_each_value(args, cell, |value| result += value * value) {
++            Ok(()) => CalcResult::Number(result),
++            Err(error) => error,
+         }
+-        CalcResult::Number(result)
+     }
+ 
+     /// PRODUCT(number1, [number2], ...)
+@@ -589,6 +521,25 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -7957,7 +8040,7 @@ index 93b5997..f1ed95d 100644
                  error @ CalcResult::Error { .. } => return error,
                  calc_result => {
                      seen_value = true;
-@@ -606,31 +625,6 @@ impl<'a> Model<'a> {
+@@ -606,31 +557,6 @@ impl<'a> Model<'a> {
          CalcResult::Number(result)
      }
  
@@ -7989,7 +8072,7 @@ index 93b5997..f1ed95d 100644
      pub(crate) fn fn_round(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
          if args.len() != 2 {
              // Incorrect number of arguments
-@@ -1383,6 +1377,11 @@ fn round_to_digits(value: f64, digits: f64, mode: Rounding) -> Option<f64> {
+@@ -1383,6 +1309,11 @@ fn round_to_digits(value: f64, digits: f64, mode: Rounding) -> Option<f64> {
      result.is_finite().then_some(result)
  }
  
@@ -8051,7 +8134,7 @@ index 03543da..14429bc 100644
  mod mmult;
  mod multinomial;
 diff --git a/base/src/functions/math_and_trigonometry/sum.rs b/base/src/functions/math_and_trigonometry/sum.rs
-index fda9699..abd1b53 100644
+index fda9699..2de403c 100644
 --- a/base/src/functions/math_and_trigonometry/sum.rs
 +++ b/base/src/functions/math_and_trigonometry/sum.rs
 @@ -1,7 +1,13 @@
@@ -8069,7 +8152,7 @@ index fda9699..abd1b53 100644
  };
  
  type TwoMatricesResult = (i32, i32, Vec<Option<f64>>, Vec<Option<f64>>);
-@@ -16,60 +22,47 @@ fn is_same_shape_or_1d(rows1: i32, cols1: i32, rows2: i32, cols2: i32) -> bool {
+@@ -16,60 +22,51 @@ fn is_same_shape_or_1d(rows1: i32, cols1: i32, rows2: i32, cols2: i32) -> bool {
  impl<'a> Model<'a> {
      // SUMX2MY2(array_x, array_y) - Returns the sum of the difference of squares
      pub(crate) fn fn_sumx2my2(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -8149,18 +8232,36 @@ index fda9699..abd1b53 100644
 +                    Err(error) => error,
 +                };
 +            }
-         }
--
--        CalcResult::Number(sum)
++        }
 +        let (_, _, left, right) = match self.fn_get_two_matrices(args, cell) {
 +            Ok(values) => values,
 +            Err(error) => return error,
 +        };
 +        let pairs = left.into_iter().zip(right);
-+        CalcResult::Number(pairs.filter_map(|(x, y)| Some(term(x?, y?))).sum())
++        let terms = pairs.filter_map(|(x, y)| Some(term(x?, y?)));
++        match terms.reduce(|sum, term| sum + term) {
++            Some(sum) => CalcResult::Number(sum),
++            None => CalcResult::new_error(Error::DIV, cell, "There are no pairs".to_string()),
+         }
+-
+-        CalcResult::Number(sum)
      }
  
      // Helper function to extract and validate two matrices (ranges or arrays) with compatible shapes.
+@@ -121,13 +118,6 @@ impl<'a> Model<'a> {
+                     right: r2,
+                 },
+             ) => {
+-                if l1.sheet != l2.sheet {
+-                    return Err(CalcResult::new_error(
+-                        Error::VALUE,
+-                        cell,
+-                        "Ranges are in different sheets".to_string(),
+-                    ));
+-                }
+                 let rows1 = r1.row - l1.row + 1;
+                 let cols1 = r1.column - l1.column + 1;
+                 let rows2 = r2.row - l2.row + 1;
 diff --git a/base/src/functions/mod.rs b/base/src/functions/mod.rs
 index ef286bf..25edf85 100644
 --- a/base/src/functions/mod.rs
@@ -8361,7 +8462,7 @@ index ef286bf..25edf85 100644
              Function::Year => self.fn_year(args, cell),
              Function::Day => self.fn_day(args, cell),
 diff --git a/base/src/functions/statistical/count_and_average.rs b/base/src/functions/statistical/count_and_average.rs
-index fd5a5c9..4aa9fef 100644
+index fd5a5c9..70b8b45 100644
 --- a/base/src/functions/statistical/count_and_average.rs
 +++ b/base/src/functions/statistical/count_and_average.rs
 @@ -43,9 +43,6 @@ impl<'a> Model<'a> {
@@ -8387,7 +8488,31 @@ index fd5a5c9..4aa9fef 100644
                              }
                          }
                      }
-@@ -341,7 +338,32 @@ impl<'a> Model<'a> {
+@@ -111,7 +108,7 @@ impl<'a> Model<'a> {
+         Ok(())
+     }
+ 
+-    fn for_each_value_a<F>(
++    pub(crate) fn for_each_value_a<F>(
+         &mut self,
+         args: &[Node],
+         cell: CellReferenceIndex,
+@@ -125,10 +122,12 @@ impl<'a> Model<'a> {
+                 CalcResult::Number(value) => {
+                     f(value);
+                 }
+-                CalcResult::Boolean(value) if !matches!(arg, Node::ReferenceKind { .. }) => {
++                CalcResult::Boolean(value) => {
+                     f(if value { 1.0 } else { 0.0 });
+                 }
+-                CalcResult::String(value) if !matches!(arg, Node::ReferenceKind { .. }) => {
++                // Text in a cell is 0, text in the formula has to be a number
++                CalcResult::String(_) if matches!(arg, Node::ReferenceKind { .. }) => f(0.0),
++                CalcResult::String(value) => {
+                     if let Some(parsed) = self.cast_number(&value) {
+                         f(parsed);
+                     } else {
+@@ -341,7 +340,32 @@ impl<'a> Model<'a> {
                  }
                  error @ CalcResult::Error { .. } => return error,
                  CalcResult::EmptyCell | CalcResult::EmptyArg => {}
@@ -8421,7 +8546,7 @@ index fd5a5c9..4aa9fef 100644
                      return CalcResult::Error {
                          error: Error::NIMPL,
                          origin: cell,
-@@ -413,6 +435,12 @@ impl<'a> Model<'a> {
+@@ -413,6 +437,12 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -8434,7 +8559,124 @@ index fd5a5c9..4aa9fef 100644
                  _ => {
                      // Ignore everything else
                  }
-@@ -741,15 +769,8 @@ impl<'a> Model<'a> {
+@@ -545,108 +575,17 @@ impl<'a> Model<'a> {
+         if args.is_empty() {
+             return CalcResult::new_args_number_error(cell);
+         }
+-
+         let mut values: Vec<f64> = Vec::new();
+-        let mut sum = 0.0;
+-        let mut count: u64 = 0;
+-
+-        #[inline]
+-        fn accumulate(values: &mut Vec<f64>, sum: &mut f64, count: &mut u64, value: f64) {
+-            values.push(value);
+-            *sum += value;
+-            *count += 1;
+-        }
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    accumulate(&mut values, &mut sum, &mut count, value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..=row2 {
+-                        for column in column1..=column2 {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    accumulate(&mut values, &mut sum, &mut count, value);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    accumulate(&mut values, &mut sum, &mut count, value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric
+-                }
+-            }
++        if let Err(error) = self.for_each_value(args, cell, |value| values.push(value)) {
++            return error;
+         }
+-
+-        if count == 0 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "AVEDEV with no numeric data".to_string(),
+-            );
+-        }
+-
+-        let n = count as f64;
+-        let mean = sum / n;
+-
+-        let mut sum_abs_dev = 0.0;
+-        for v in &values {
+-            sum_abs_dev += (v - mean).abs();
++        if values.is_empty() {
++            return CalcResult::new_error(Error::NUM, cell, "There are no numbers".to_string());
+         }
+-
+-        CalcResult::Number(sum_abs_dev / n)
++        let count = values.len() as f64;
++        let mean = values.iter().sum::<f64>() / count;
++        let deviations: f64 = values.iter().map(|value| (value - mean).abs()).sum();
++        CalcResult::Number(deviations / count)
+     }
+ 
+     pub(crate) fn fn_median(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+@@ -741,15 +680,8 @@ impl<'a> Model<'a> {
          }) {
              return e;
          }
@@ -8452,7 +8694,7 @@ index fd5a5c9..4aa9fef 100644
      }
  
      pub(crate) fn fn_maxa(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-@@ -766,15 +787,8 @@ impl<'a> Model<'a> {
+@@ -766,15 +698,8 @@ impl<'a> Model<'a> {
          }) {
              return e;
          }
@@ -8470,6 +8712,115 @@ index fd5a5c9..4aa9fef 100644
      }
  
      pub(crate) fn fn_skew(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+diff --git a/base/src/functions/statistical/devsq.rs b/base/src/functions/statistical/devsq.rs
+index d2f9a0d..8fe59c5 100644
+--- a/base/src/functions/statistical/devsq.rs
++++ b/base/src/functions/statistical/devsq.rs
+@@ -1,6 +1,4 @@
+-use crate::expressions::parser::ArrayNode;
+ use crate::expressions::types::CellReferenceIndex;
+-use crate::functions::statistical::running_stats::RunningStats;
+ use crate::{
+     calc_result::CalcResult, expressions::parser::Node, expressions::token::Error, model::Model,
+ };
+@@ -8,93 +6,10 @@ use crate::{
+ impl<'a> Model<'a> {
+     // DEVSQ(number1, [number2], ...)
+     pub(crate) fn fn_devsq(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
++        match self.stats_of(args, cell, false) {
++            Ok(stats) if stats.count() > 0 => CalcResult::Number(stats.sum_sq_dev()),
++            Ok(_) => CalcResult::new_error(Error::NUM, cell, "There are no numbers".to_string()),
++            Err(error) => error,
+         }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // We ignore booleans and strings
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // We ignore booleans and strings
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // We ignore booleans and strings
+-                }
+-            };
+-        }
+-
+-        if stats.count() == 0 {
+-            // No numeric data at all
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "DEVSQ with no numeric data".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.sum_sq_dev())
+     }
+ }
 diff --git a/base/src/functions/statistical/if_ifs.rs b/base/src/functions/statistical/if_ifs.rs
 index 8f2b4df..1d8cbf7 100644
 --- a/base/src/functions/statistical/if_ifs.rs
@@ -9025,69 +9376,861 @@ index 045162e..d7bbbb6 100644
  mod incomplete_gamma;
  mod linest;
 diff --git a/base/src/functions/statistical/standard_dev.rs b/base/src/functions/statistical/standard_dev.rs
-index 174478a..a29fbb3 100644
+index 174478a..65c30f8 100644
 --- a/base/src/functions/statistical/standard_dev.rs
 +++ b/base/src/functions/statistical/standard_dev.rs
-@@ -267,9 +267,11 @@ impl<'a> Model<'a> {
-                                         message: "Error in array".to_string(),
-                                     }
-                                 }
+@@ -1,392 +1,32 @@
+-use crate::expressions::parser::ArrayNode;
+ use crate::expressions::types::CellReferenceIndex;
+-use crate::functions::statistical::running_stats::RunningStats;
+-use crate::{
+-    calc_result::CalcResult, expressions::parser::Node, expressions::token::Error, model::Model,
+-};
++use crate::{calc_result::CalcResult, expressions::parser::Node, model::Model};
+ 
+ impl<'a> Model<'a> {
+     pub(crate) fn fn_stdev_p(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        // A union of references, `(A1:A3,C1:C3)`, is taken area by area
+-        let args = self.union_areas_as_arguments(args, cell);
+-        let args: &[Node] = &args;
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
+-        }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric
+-                }
+-            }
+-        }
+-
+-        if stats.count() == 0 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "STDEV.P with no numeric data".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.var_p().sqrt())
++        self.variance(args, cell, false, false).map_or_else(
++            |error| error,
++            |variance| CalcResult::Number(variance.sqrt()),
++        )
+     }
+ 
+     pub(crate) fn fn_stdev_s(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        // A union of references, `(A1:A3,C1:C3)`, is taken area by area
+-        let args = self.union_areas_as_arguments(args, cell);
+-        let args: &[Node] = &args;
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
+-        }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric
+-                }
+-            }
+-        }
+-
+-        if stats.count() <= 1 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "STDEV.S requires at least two numeric values".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.var_s().sqrt())
++        self.variance(args, cell, false, true).map_or_else(
++            |error| error,
++            |variance| CalcResult::Number(variance.sqrt()),
++        )
+     }
+ 
+     pub(crate) fn fn_stdeva(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
+-        }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                CalcResult::String(_) => {
+-                                    stats.add(0.0);
+-                                }
+-                                CalcResult::Boolean(value) => {
+-                                    let val = if value { 1.0 } else { 0.0 };
+-                                    stats.add(val);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
 -                                _ => {
 -                                    // ignore non-numeric for now
-+                                ArrayNode::Boolean(value) => {
-+                                    stats.add(if value { 1.0 } else { 0.0 });
-                                 }
-+                                ArrayNode::String(_) => stats.add(0.0),
-+                                ArrayNode::Empty => {}
-                             }
-                         }
-                     }
-@@ -365,9 +367,11 @@ impl<'a> Model<'a> {
-                                         message: "Error in array".to_string(),
-                                     }
-                                 }
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
 -                                _ => {
 -                                    // ignore non-numeric for now
-+                                ArrayNode::Boolean(value) => {
-+                                    stats.add(if value { 1.0 } else { 0.0 });
-                                 }
-+                                ArrayNode::String(_) => stats.add(0.0),
-+                                ArrayNode::Empty => {}
-                             }
-                         }
-                     }
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric for now
+-                }
+-            }
+-        }
+-
+-        if stats.count() <= 1 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "STDEVA requires at least two numeric values".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.var_s().sqrt())
++        self.variance(args, cell, true, true).map_or_else(
++            |error| error,
++            |variance| CalcResult::Number(variance.sqrt()),
++        )
+     }
+ 
+     pub(crate) fn fn_stdevpa(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
+-        }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                CalcResult::String(_) => {
+-                                    stats.add(0.0);
+-                                }
+-                                CalcResult::Boolean(value) => {
+-                                    let val = if value { 1.0 } else { 0.0 };
+-                                    stats.add(val);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // ignore non-numeric for now
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric for now
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric for now
+-                }
+-            }
+-        }
+-
+-        if stats.count() == 0 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "STDEVPA with no numeric data".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.var_p().sqrt())
++        self.variance(args, cell, true, false).map_or_else(
++            |error| error,
++            |variance| CalcResult::Number(variance.sqrt()),
++        )
+     }
+ }
 diff --git a/base/src/functions/statistical/variance.rs b/base/src/functions/statistical/variance.rs
-index fdfcf66..658e148 100644
+index fdfcf66..1b7874b 100644
 --- a/base/src/functions/statistical/variance.rs
 +++ b/base/src/functions/statistical/variance.rs
-@@ -267,9 +267,11 @@ impl<'a> Model<'a> {
-                                         message: "Error in array".to_string(),
-                                     }
-                                 }
+@@ -1,4 +1,3 @@
+-use crate::expressions::parser::ArrayNode;
+ use crate::expressions::types::CellReferenceIndex;
+ use crate::functions::statistical::running_stats::RunningStats;
+ use crate::{
+@@ -6,387 +5,66 @@ use crate::{
+ };
+ 
+ impl<'a> Model<'a> {
+-    pub(crate) fn fn_var_p(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        // A union of references, `(A1:A3,C1:C3)`, is taken area by area
+-        let args = self.union_areas_as_arguments(args, cell);
+-        let args: &[Node] = &args;
++    /// What VAR, STDEV, DEVSQ and the like are worked out from: the numbers of the
++    /// arguments, and for VARA and STDEVA (`with_text`) also what text and logical
++    /// values in cells count for.
++    pub(crate) fn stats_of(
++        &mut self,
++        args: &[Node],
++        cell: CellReferenceIndex,
++        with_text: bool,
++    ) -> Result<RunningStats, CalcResult> {
+         if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
++            return Err(CalcResult::new_args_number_error(cell));
+         }
+-
++        // A union of references, `(A1:A3,C1:C3)`, is taken area by area
++        let args = self.union_areas_as_arguments(args, cell);
+         let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric
+-                }
+-            }
++        if with_text {
++            self.for_each_value_a(&args, cell, |value| stats.add(value))?;
++        } else {
++            self.for_each_value(&args, cell, |value| stats.add(value))?;
+         }
++        Ok(stats)
++    }
+ 
+-        if stats.count() == 0 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "VAR.P with no numeric data".to_string(),
+-            );
++    /// The variance of all there is, or of a sample of it
++    pub(crate) fn variance(
++        &mut self,
++        args: &[Node],
++        cell: CellReferenceIndex,
++        with_text: bool,
++        is_sample: bool,
++    ) -> Result<f64, CalcResult> {
++        let stats = self.stats_of(args, cell, with_text)?;
++        if stats.count() < if is_sample { 2 } else { 1 } {
++            let message = "There are not enough numbers".to_string();
++            return Err(CalcResult::new_error(Error::DIV, cell, message));
+         }
++        Ok(if is_sample {
++            stats.var_s()
++        } else {
++            stats.var_p()
++        })
++    }
+ 
+-        CalcResult::Number(stats.var_p())
++    pub(crate) fn fn_var_p(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
++        self.variance(args, cell, false, false)
++            .map_or_else(|error| error, CalcResult::Number)
+     }
+ 
+     pub(crate) fn fn_var_s(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        // A union of references, `(A1:A3,C1:C3)`, is taken area by area
+-        let args = self.union_areas_as_arguments(args, cell);
+-        let args: &[Node] = &args;
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
+-        }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric
+-                }
+-            }
+-        }
+-
+-        if stats.count() <= 1 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "VAR.S requires at least two numeric values".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.var_s())
++        self.variance(args, cell, false, true)
++            .map_or_else(|error| error, CalcResult::Number)
+     }
+ 
+     pub(crate) fn fn_vara(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
+-        }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..=row2 {
+-                        for column in column1..=column2 {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                CalcResult::String(_) => {
+-                                    stats.add(0.0);
+-                                }
+-                                CalcResult::Boolean(value) => {
+-                                    let val = if value { 1.0 } else { 0.0 };
+-                                    stats.add(val);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
 -                                _ => {
 -                                    // ignore non-numeric for now (A semantics to be added)
-+                                ArrayNode::Boolean(value) => {
-+                                    stats.add(if value { 1.0 } else { 0.0 });
-                                 }
-+                                ArrayNode::String(_) => stats.add(0.0),
-+                                ArrayNode::Empty => {}
-                             }
-                         }
-                     }
-@@ -365,9 +367,11 @@ impl<'a> Model<'a> {
-                                         message: "Error in array".to_string(),
-                                     }
-                                 }
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric for now (A semantics to be added)
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric for now (A semantics to be added)
+-                }
+-            }
+-        }
+-
+-        if stats.count() <= 1 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "VARA requires at least two numeric values".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.var_s())
++        self.variance(args, cell, true, true)
++            .map_or_else(|error| error, CalcResult::Number)
+     }
+ 
+     pub(crate) fn fn_varpa(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+-        if args.is_empty() {
+-            return CalcResult::new_args_number_error(cell);
+-        }
+-
+-        let mut stats = RunningStats::default();
+-
+-        for arg in args {
+-            match self.evaluate_node_in_context(arg, cell) {
+-                CalcResult::Number(value) => {
+-                    stats.add(value);
+-                }
+-                CalcResult::Range { left, right } => {
+-                    if left.sheet != right.sheet {
+-                        return CalcResult::new_error(
+-                            Error::VALUE,
+-                            cell,
+-                            "Ranges are in different sheets".to_string(),
+-                        );
+-                    }
+-
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
+-                            match self.evaluate_cell(CellReferenceIndex {
+-                                sheet: left.sheet,
+-                                row,
+-                                column,
+-                            }) {
+-                                CalcResult::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                CalcResult::String(_) => {
+-                                    stats.add(0.0);
+-                                }
+-                                CalcResult::Boolean(value) => {
+-                                    let val = if value { 1.0 } else { 0.0 };
+-                                    stats.add(val);
+-                                }
+-                                error @ CalcResult::Error { .. } => return error,
 -                                _ => {
 -                                    // ignore non-numeric for now
-+                                ArrayNode::Boolean(value) => {
-+                                    stats.add(if value { 1.0 } else { 0.0 });
-                                 }
-+                                ArrayNode::String(_) => stats.add(0.0),
-+                                ArrayNode::Empty => {}
-                             }
-                         }
-                     }
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                CalcResult::Array(array) => {
+-                    for row in array {
+-                        for value in row {
+-                            match value {
+-                                ArrayNode::Number(value) => {
+-                                    stats.add(value);
+-                                }
+-                                ArrayNode::Error(error) => {
+-                                    return CalcResult::Error {
+-                                        error,
+-                                        origin: cell,
+-                                        message: "Error in array".to_string(),
+-                                    }
+-                                }
+-                                _ => {
+-                                    // ignore non-numeric for now
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-                error @ CalcResult::Error { .. } => return error,
+-                _ => {
+-                    // ignore non-numeric for now
+-                }
+-            }
+-        }
+-
+-        if stats.count() == 0 {
+-            return CalcResult::new_error(
+-                Error::DIV,
+-                cell,
+-                "VARPA with no numeric data".to_string(),
+-            );
+-        }
+-
+-        CalcResult::Number(stats.var_p())
++        self.variance(args, cell, true, false)
++            .map_or_else(|error| error, CalcResult::Number)
+     }
+ }
 diff --git a/base/src/functions/subtotal.rs b/base/src/functions/subtotal.rs
 index f107773..01eab7e 100644
 --- a/base/src/functions/subtotal.rs
@@ -9409,7 +10552,7 @@ index 20aa56c..98a0d1e 100644
  
      /// UNICHAR(number) — Returns the Unicode character for the given code point.
 diff --git a/base/src/functions/text/common.rs b/base/src/functions/text/common.rs
-index 181f3d4..31b30dd 100644
+index 181f3d4..664ec5d 100644
 --- a/base/src/functions/text/common.rs
 +++ b/base/src/functions/text/common.rs
 @@ -7,8 +7,9 @@ use crate::{
@@ -9423,6 +10566,26 @@ index 181f3d4..31b30dd 100644
          text::util::{lowercase, substitute, text_after, text_before, uppercase_char, Case},
          util::from_wildcard_to_regex,
      },
+@@ -59,8 +60,8 @@ impl TextArg {
+ }
+ 
+ /// Coerces a single array element to a number for the start/length arguments of
+-/// LEFT/RIGHT/MID. Numeric strings (`"2"`) are coerced as Excel does and other
+-/// strings and booleans are rejected with `#VALUE!`; empties are treated as 0 and
++/// LEFT/RIGHT/MID. Numeric strings (`"2"`) and booleans are coerced as Excel does
++/// and other strings are rejected with `#VALUE!`; empties are treated as 0 and
+ /// errors propagate.
+ fn text_num_arg(node: &ArrayNode) -> Result<f64, Error> {
+     match node {
+@@ -71,7 +72,7 @@ fn text_num_arg(node: &ArrayNode) -> Result<f64, Error> {
+             Ok(v) if v.is_finite() => Ok(v),
+             _ => Err(Error::VALUE),
+         },
+-        ArrayNode::Boolean(_) => Err(Error::VALUE),
++        ArrayNode::Boolean(value) => Ok(if *value { 1.0 } else { 0.0 }),
+     }
+ }
+ 
 @@ -190,7 +191,7 @@ fn rept_element(text: &ArrayNode, number_times: Result<f64, Error>) -> Result<Ar
      let number_times = number_times?.floor();
      // We normally don't follow Excel's sometimes archaic size's restrictions
@@ -11578,10 +12741,10 @@ index 51de985..b98e2b3 100644
  // A  B  C  D  E  F  G   H  I  J   K   L   M   N   O   P   Q   R
 diff --git a/base/src/test/test_by_element.rs b/base/src/test/test_by_element.rs
 new file mode 100644
-index 0000000..3187ac7
+index 0000000..82dc6c1
 --- /dev/null
 +++ b/base/src/test/test_by_element.rs
-@@ -0,0 +1,350 @@
+@@ -0,0 +1,413 @@
 +#![allow(clippy::unwrap_used)]
 +
 +use crate::expressions::parser::static_analysis::{accepts_arguments, is_single_value};
@@ -11931,6 +13094,69 @@ index 0000000..3187ac7
 +        assert!(text.starts_with('#'), "{row}: {text}");
 +    }
 +    assert_eq!(model._get_text("D3"), "1");
++}
++
++/// TRUE and "3" count when they stand in the formula, not when a cell has them; for
++/// the functions that end in A cells with text are 0 and TRUE is 1
++#[test]
++fn text_and_booleans_in_the_formula_and_in_cells() {
++    let mut model = new_empty_model();
++    model.add_sheet("Other").unwrap();
++    model._set("A1", "2");
++    model._set("A2", "TRUE");
++    model._set("A3", "'5");
++    model._set("A4", "4");
++    model._set("A5", "text");
++    for (row, value) in [2, 4, 7].iter().enumerate() {
++        model._set(&format!("Other!B{}", row + 1), &value.to_string());
++        model._set(&format!("B{}", row + 1), &(value * 3).to_string());
++    }
++    for (row, (formula, expected)) in [
++        ("SUMSQ(TRUE,TRUE,FALSE)", "2"),
++        ("SUMSQ(\"2\",\"3\",4)", "29"),
++        ("SUMSQ(A1,A2,A3,A4)", "20"),
++        ("SUMSQ(A1:A4)", "20"),
++        ("SUMSQ(\"x\",4)", "#VALUE!"),
++        ("STDEV(TRUE,FALSE,TRUE)", "0.577350269"),
++        ("STDEV(\"1\",\"2\")", "0.707106781"),
++        ("VAR(\"1\",\"2\")", "0.5"),
++        ("VARP(\"1\",\"2\")", "0.25"),
++        ("VAR(A1,A2,A3,A4)", "2"),
++        ("DEVSQ(\"1\",\"2\",2)", "0.666666667"),
++        ("DEVSQ(A2,A3)", "#NUM!"),
++        ("AVEDEV(TRUE,FALSE)", "0.5"),
++        ("AVEDEV(A2,A3)", "#NUM!"),
++        ("STDEV(A2,A3)", "#DIV/0!"),
++        ("STDEV((A1:A2,A4))", "1.414213562"),
++        ("MINA(A2,A4,A1)", "1"),
++        ("MINA(A5,A4,A1)", "0"),
++        ("AVERAGEA(A1,A5)", "1"),
++        ("AVERAGEA(A1:A5)", "1.4"),
++        ("AVERAGEA(A1,A2,A3,A4,A5)", "1.4"),
++        ("VARPA(A1,A5)", "1"),
++        ("STDEVA(A1,A5)", "1.414213562"),
++        ("LEFT(\"a string\",TRUE)", "a"),
++        ("RIGHT(\"a string\",TRUE)", "g"),
++        ("SUMX2MY2(A2:A3,A5:A6)", "#DIV/0!"),
++        ("SUMXMY2(A1:A5,A1:A5)", "0"),
++        // on two sheets
++        ("CORREL(Other!B1:B3,B1:B3)", "1"),
++        ("SLOPE(B1:B3,Other!B1:B3)", "3"),
++        ("SUMXMY2(Other!B1:B3,B1:B3)", "276"),
++        ("PRODUCT(-2,0)", "0"),
++        ("0*-1", "0"),
++        ("-A9", "0"),
++        ("ROUND(-0.4,0)", "0"),
++        ("0/-5&\"\"", "0"),
++    ]
++    .iter()
++    .enumerate()
++    {
++        let row = row + 1;
++        model._set(&format!("D{row}"), &format!("={formula}"));
++        model.evaluate();
++        assert_eq!(model._get_text(&format!("D{row}")), *expected, "{formula}");
++    }
 +}
 diff --git a/base/src/test/test_database.rs b/base/src/test/test_database.rs
 index eb61fb3..7fb717d 100644
@@ -12293,7 +13519,7 @@ index 0000000..b30f6c8
 +}
 diff --git a/base/src/test/test_everyday_formulas.rs b/base/src/test/test_everyday_formulas.rs
 new file mode 100644
-index 0000000..d1660f1
+index 0000000..d8eed94
 --- /dev/null
 +++ b/base/src/test/test_everyday_formulas.rs
 @@ -0,0 +1,236 @@
@@ -12471,8 +13697,8 @@ index 0000000..d1660f1
 +        ("=PERCENTILE(D2:D6,0.9)", "280"),
 +        ("=SUM(--(D2:D6>100))", "3"),
 +        (
-+            "=SUMX2MY2(D2:D3,A2:A3)&\"|\"&SUMXMY2({1,2},{3,\"x\"})",
-+            "0|4",
++            "=IFERROR(SUMX2MY2(D2:D3,A2:A3),\"-\")&\"|\"&SUMXMY2({1,2},{3,\"x\"})",
++            "-|4",
 +        ),
 +        ("=SUM(UNIQUE(LEN(B2:B6)))", "1"),
 +        ("=SUM(FILTER(D2:D6,B2:B6=\"A\"))", "575.5"),
