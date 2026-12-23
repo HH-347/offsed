@@ -10,6 +10,7 @@ use crate::docx::{REL, Rel, Rels, rels_path, resolve};
 use crate::ooxml::{Bundle, Package};
 use crate::xml::{Doc, El, Node, parse};
 use anyhow::{Context, Result, anyhow, bail};
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -2384,6 +2385,74 @@ pub struct Info {
     pub from_1904: bool,
     /// the filters on the sheets, and where the tables are
     pub filters: Vec<Filter>,
+    /// how the sheets are to be printed
+    pub pages: Vec<PageSetup>,
+}
+
+/// How a sheet is printed. What the file leaves open is not there.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct PageSetup {
+    /// the number the file gives the sheet
+    pub sheet_id: u32,
+    pub landscape: Option<bool>,
+    /// the number Windows gives the size of the paper: 9 is A4
+    pub paper: Option<u32>,
+    /// in percent
+    pub scale: Option<u32>,
+    /// shrunk to be one page wide (or this many)
+    pub fit_width: Option<u32>,
+    /// left, right, top, bottom, in inches
+    pub margins: Option<[f64; 4]>,
+    pub centered: bool,
+    pub grid_lines: bool,
+    /// in Excel's codes: `&L`, `&C`, `&R` and so on
+    pub header: String,
+    pub footer: String,
+    /// there are charts or pictures on it
+    pub drawings: bool,
+}
+
+fn page_setup(root: &El, sheet_id: u32) -> PageSetup {
+    let on = |e: Option<&El>, k: &str| {
+        e.and_then(|e| e.attr(k))
+            .is_some_and(|v| matches!(v, "1" | "true"))
+    };
+    let setup = child(root, "pageSetup");
+    let number = |k: &str| setup.and_then(|e| e.attr(k)?.parse::<u32>().ok());
+    let fit = on(
+        child(root, "sheetPr").and_then(|p| child(p, "pageSetUpPr")),
+        "fitToPage",
+    );
+    let options = child(root, "printOptions");
+    let line = |k: &str| {
+        child(root, "headerFooter")
+            .and_then(|h| child(h, k))
+            .map(El::text)
+            .unwrap_or_default()
+    };
+    PageSetup {
+        sheet_id,
+        landscape: match setup.and_then(|e| e.attr("orientation")) {
+            Some("landscape") => Some(true),
+            Some("portrait") => Some(false),
+            _ => None,
+        },
+        paper: number("paperSize"),
+        scale: number("scale").filter(|_| !fit),
+        // (nothing said means one page)
+        fit_width: fit
+            .then(|| number("fitToWidth").unwrap_or(1))
+            .filter(|n| *n > 0),
+        margins: child(root, "pageMargins").and_then(|m| {
+            let get = |k: &str| m.attr(k)?.parse::<f64>().ok();
+            Some([get("left")?, get("right")?, get("top")?, get("bottom")?])
+        }),
+        centered: on(options, "horizontalCentered"),
+        grid_lines: on(options, "gridLines"),
+        header: line("oddHeader"),
+        footer: line("oddFooter"),
+        drawings: child(root, "drawing").is_some(),
+    }
 }
 
 pub fn info(bytes: &[u8]) -> Result<Info> {
@@ -2397,14 +2466,14 @@ pub fn info(bytes: &[u8]) -> Result<Info> {
         .unwrap_or(0);
     let active = book.sheets.iter().take(at).filter(|s| s.cells).count();
     let cells = book.sheets.iter().filter(|s| s.cells).count();
-    let mut filters = Vec::new();
+    let (mut filters, mut pages) = (Vec::new(), Vec::new());
     for s in book.sheets.iter().filter(|s| s.cells) {
         let Ok(id) = s.id.parse() else { continue };
         let xml = parts.text(&s.path)?;
-        if xml.contains("autoFilter")
-            && let Some(f) = scan::split(&xml)
-        {
-            filters.extend(filters::of_sheet(&frame(&f)?.root, id));
+        if let Some(f) = scan::split(&xml) {
+            let root = frame(&f)?.root;
+            filters.extend(filters::of_sheet(&root, id));
+            pages.push(page_setup(&root, id));
         }
         let dir = dir_of(&s.path);
         for r in parts.rels(&s.path)?.list {
@@ -2417,6 +2486,7 @@ pub fn info(bytes: &[u8]) -> Result<Info> {
     }
     Ok(Info {
         filters,
+        pages,
         active: active.min(cells.saturating_sub(1)),
         from_1904: child(&book.doc.root, "workbookPr")
             .and_then(|p| p.attr("date1904"))

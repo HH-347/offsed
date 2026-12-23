@@ -18,8 +18,8 @@ use recovery::{Meta, Recovery};
 
 /// File types the editor opens.
 const EDITABLE: &[&str] = &[
-    "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "pptx", "pptm", "ppsx", "ppsm",
-    "potx", "potm",
+    "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "csv", "tsv", "pptx", "pptm",
+    "ppsx", "ppsm", "potx", "potm",
 ];
 /// Old ones, for which it says what to do.
 const OLD: &[&str] = &["doc", "dot", "xls", "xlt", "ppt", "pps", "pot"];

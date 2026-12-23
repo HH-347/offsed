@@ -25,6 +25,8 @@ import { Deck } from './slides.js';
 import { host, isDesktop, TYPES, extOf } from './host.js';
 import { Workbook } from './sheet.js';
 import { setRegion } from './region.js';
+import { PAPER } from './print.js';
+import { printSetup, printSheet } from './sheet-print.js';
 import { startRecovery, now as copyNow, forgetCopy, leftCopies, readCopy, dropCopy } from './recovery.js';
 
 // ---------------------------------------------------------------- tiny DOM helper
@@ -1077,7 +1079,9 @@ async function openSheet(f, isNew) {
   let book;
   const title = f.name.replace(/\.[^.]+$/, '');
   try {
-    book = isNew ? await Workbook.blank(title) : await Workbook.open(f.bytes, title);
+    // (a recovered CSV is a workbook inside)
+    const text = /\.[ct]sv$/i.test(f.name) && !(f.bytes?.[0] === 0x50 && f.bytes[1] === 0x4b);
+    book = isNew ? await Workbook.blank(title) : text ? await Workbook.csv(f.bytes, title) : await Workbook.open(f.bytes, title);
   } catch (e) {
     toast(t('openFailed') + (e?.message || e), 'error');
     return;
@@ -1207,7 +1211,7 @@ function build(ext) {
 function saveTypes() {
   const own = extOf(file.name);
   const usual = EXT_OF[mode];
-  return [...new Set([TYPES[own]?.mode === mode ? own : usual, usual])];
+  return [...new Set([TYPES[own]?.mode === mode ? own : usual, usual, ...(mode === 'sheet' ? ['csv'] : [])])];
 }
 
 let saving = false;
@@ -1244,7 +1248,7 @@ async function save(as) {
     await forgetCopy();
     updateTitle();
     if (ref.downloaded) toast(t('downloaded', file.name));
-    else toast(was.endsWith('m') && !ext.endsWith('m') ? t('savedNoMacros') : t('saved'));
+    else toast(ext === 'csv' || ext === 'tsv' ? t('savedCsv') : was.endsWith('m') && !ext.endsWith('m') ? t('savedNoMacros') : t('saved'));
     if (ref.path) remember({ name: file.name, path: ref.path });
     return true;
   } catch (e) {
@@ -1281,8 +1285,8 @@ const unsaved = {
   // tells whether something changed since the last copy
   stamp: () => (mode === 'sheet' ? sheet.version : mode === 'deck' ? deck.version : view.state.doc),
   copy: () => {
-    const ext = saveTypes()[0];
-    return { name: file.name, path: file.path, bytes: mode === 'sheet' ? sheet.save(ext).bytes : build(ext).bytes };
+    const ext = saveTypes()[0].replace(/^[ct]sv$/, 'xlsx');
+    return { name: file.name, path: file.path, bytes: build(ext).bytes };
   },
 };
 
@@ -1312,10 +1316,55 @@ function copyList(copies, done) {
   });
 }
 
-function print() {
-  if (!view || mode !== 'word') return;
+async function print() {
   if (!host.canPrint) { toast(t('printFailed'), 'error'); return; }
-  try { host.print(); } catch { toast(t('printFailed'), 'error'); }
+  try {
+    if (mode === 'sheet') await printTheSheet();
+    else if (mode === 'deck') await printTheSlides();
+    else if (view) host.print();
+  } catch (e) {
+    console.error(e);
+    toast(t('printFailed'), 'error');
+  }
+}
+
+async function printTheSlides() {
+  if (!deck.m.slides.some((s) => !s.hidden)) return;
+  const each = h('select', { class: 'field' }, [1, 2, 4, 6].map((n) => h('option', { value: n }, t('slidesPerPage', n))));
+  const ok = await dialog(t('printSlides'), h('div', { class: 'form' }, h('label', {}, h('span', {}, t('onEachPage')), each)), [
+    { label: t('printNow'), value: true, primary: true },
+    { label: t('cancel'), value: false },
+  ]);
+  if (ok) await deck.print(file.name, Number(each.value));
+}
+
+async function printTheSheet() {
+  if (!sheet || sheet.commit()) return;
+  const setup = printSetup(sheet);
+  if (!setup.areas.length) { toast(t('nothingToPrint')); return; }
+  const select = (options, value) => {
+    const s = h('select', { class: 'field' }, options.map(([v, label]) => h('option', { value: v }, label)));
+    s.value = String(value);
+    return s;
+  };
+  const way = select([['0', t('portrait')], ['1', t('landscape')]], setup.landscape ? 1 : 0);
+  const paper = select(Object.entries(PAPER).map(([k, v]) => [k, v[0]]), setup.paper);
+  const fit = h('input', { type: 'checkbox', checked: setup.fit });
+  const first = setup.top || [setup.areas[0].r1, setup.areas[0].r1];
+  const top = h('input', { type: 'checkbox', checked: !!setup.top || sheet.model.getFrozenRowsCount(setup.sheet) > 0 });
+  const check = (box, label) => h('label', { class: 'check' }, box, label);
+  const ok = await dialog(t('printSheet', setup.name), h('div', { class: 'form' },
+    h('label', {}, h('span', {}, t('paper')), paper),
+    h('label', {}, h('span', {}, t('orientation')), way),
+    check(fit, t('fitWidth')),
+    check(top, t('repeatTop', first[0] === first[1] ? first[0] : `${first[0]}–${first[1]}`)),
+    setup.file.drawings ? h('p', { class: 'dialog-text' }, t('noCharts')) : null), [
+    { label: t('printNow'), value: true, primary: true },
+    { label: t('cancel'), value: false },
+  ]);
+  focusDocument();
+  if (!ok) return;
+  await printSheet(sheet, { ...setup, landscape: way.value === '1', paper: Number(paper.value), fit: fit.checked, top: top.checked ? first : null }, file.name);
 }
 
 // Recently opened files (desktop app only: the browser cannot reopen a file by its path).

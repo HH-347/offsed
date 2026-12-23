@@ -8,6 +8,7 @@ import { createElement, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { sheetForEngine, sheetInfo, sheetMerge, setFileType } from '../../web/pkg/offsed_web.js';
 import { dateOrder } from './region.js';
+import { decode, encode, parse, separator, typed, write } from './csv.js';
 
 let ready = null;
 // starts the engine and the view's interface texts
@@ -52,6 +53,29 @@ export class Workbook {
     const bytes = model.toXlsx();
     const book = new Workbook(model, name, { bytes, info: { active: 0, filters: [] } });
     book.before = { bytes, sheets: model.getWorksheetsProperties() };
+    return book;
+  }
+
+  // A CSV file becomes a workbook; what is needed to write it again is kept.
+  static async csv(bytes, name) {
+    await start();
+    const { text, encoding, bom } = decode(bytes);
+    const sep = separator(text);
+    const rows = parse(text, sep);
+    const filled = withZone((tz) => new Model(name, locale(), tz, 'en'));
+    filled.pasteCsvText({ sheet: 0, row: 1, column: 1, width: 1, height: 1 }, write(rows.map((r) => r.map(typed)), '\t', '\n'));
+    // columns as wide as what is in them, within reason
+    const wide = (s) => [...s].reduce((n, c) => n + (c > '\u2e80' ? 2 : 1), 0);
+    const count = Math.min(16384, rows.reduce((n, r) => Math.max(n, r.length), 0));
+    for (let c = 0; c < count; c++) {
+      const longest = rows.slice(0, 200).reduce((n, r) => Math.max(n, wide(r[c] || '')), 0);
+      filled.setColumnsWidth(0, c + 1, c + 1, Math.min(360, Math.max(70, longest * 8 + 14)));
+    }
+    const whole = filled.toXlsx();
+    filled.free();
+    // (opened again, so that Undo does not empty the sheet)
+    const book = await Workbook.open(whole, name);
+    book.text = { encoding, bom, sep, newline: text.includes('\r\n') ? '\r\n' : '\n', rows, shown: book.values(0) };
     return book;
   }
 
@@ -101,6 +125,7 @@ export class Workbook {
   // The file as it is now, for a name that ends in `ext`. `complete` is false if
   // parts of the original could not be kept.
   save(ext) {
+    if (ext === 'csv' || ext === 'tsv') return this.saveText(ext);
     const now = this.model.toXlsx();
     try {
       this.before ??= this.baseline();
@@ -116,6 +141,26 @@ export class Workbook {
     } catch (e) {
       return { bytes: setFileType(now, ext), complete: false, reason: String(e?.message || e) };
     }
+  }
+
+  // What the cells of a sheet show, row by row.
+  values(sheet) {
+    const [last, width] = this.model.getUsedArea(sheet);
+    const rows = Array.from({ length: last }, () => new Array(width).fill(''));
+    for (let c = 0; c < width; c++) this.model.getColumnContents(sheet, c + 1, 1, last).forEach((x, r) => { rows[r][c] = x.text; });
+    return rows;
+  }
+
+  // The sheet that is shown as CSV. Rows of the file that nobody touched are
+  // written as they were, with the zeros at the end of "3.10".
+  saveText(ext) {
+    const t = this.text || { encoding: 'utf-8', bom: true, newline: '\r\n', rows: [], shown: [] };
+    const rows = this.values(this.model.getSelectedSheet()).map((now, r) => {
+      const was = t.shown[r];
+      if (was && t.rows[r].length <= now.length && now.every((v, c) => v === (was[c] ?? ''))) return t.rows[r];
+      return now.map((v, c) => (was && v === was[c] ? t.rows[r][c] ?? v : v));
+    });
+    return { bytes: encode(write(rows, ext === 'tsv' ? '\t' : t.sep || ',', t.newline), t), complete: true };
   }
 
   baseline() {

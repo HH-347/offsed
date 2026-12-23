@@ -15,7 +15,7 @@ mod scan;
 mod sheet;
 mod styles;
 
-pub use book::{Info, for_engine, info, merge};
+pub use book::{Info, PageSetup, for_engine, info, merge};
 pub use filters::Filter;
 
 pub const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";

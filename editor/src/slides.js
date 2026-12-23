@@ -11,6 +11,7 @@ import { schema } from './schema.js';
 import * as C from './commands.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+import { MM, printNodes } from './print.js';
 
 const PX = 9525; // EMU in a pixel at 96 dpi
 const ser = DOMSerializer.fromSchema(schema);
@@ -60,6 +61,8 @@ const FONTS = ['微软雅黑', '宋体', '黑体', '楷体', '等线', 'Calibri'
 const IMG_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/webp': 'webp' };
 const SHOWS = /^image\/(png|jpeg|gif|bmp|webp|svg\+xml)$/;
 
+// colours are printed as they are, not left out to save ink
+const SHOWN = '#print { -webkit-print-color-adjust: exact; print-color-adjust: exact; } #print .ph-empty::before { content: none; } ';
 const isEmptyText = (doc) => !doc.content?.some((p) => p.content?.length);
 
 export class Deck {
@@ -756,6 +759,39 @@ export class Deck {
     show.requestFullscreen?.().catch(() => {});
     draw();
     show.focus();
+  }
+
+  // ------------------------------------------------------------ printing
+
+  // Slides on paper, or in a PDF: one on a page of its own size, or several on A4.
+  async print(name, perPage = 1) {
+    this.keepTyped();
+    const slides = this.m.slides.filter((s) => !s.hidden).map((s) => {
+      const el = h('div', { class: 'slide' });
+      this.drawSlide(el, s, false);
+      return el;
+    });
+    if (perPage === 1) {
+      const css = `@page { size: ${this.W}px ${this.H}px; margin: 0; }
+        #print .slide { break-after: page; break-inside: avoid; }
+        #print .slide:last-child { break-after: auto; }`;
+      return printNodes(slides, SHOWN + css, name);
+    }
+    const cols = perPage > 2 ? 2 : 1;
+    const rows = perPage / cols;
+    const [w, hh] = [180 * MM, 267 * MM]; // A4 without its margins
+    const zoom = Math.min((w / cols - 12) / this.W, (hh / rows - 20) / this.H);
+    const pages = [];
+    slides.forEach((s, i) => {
+      if (i % perPage === 0) pages.push(h('div', { class: 'handout' }));
+      s.style.zoom = zoom;
+      pages.at(-1).append(s);
+    });
+    const css = `@page { size: A4; margin: 15mm; }
+      #print .handout { display: grid; grid-template-columns: repeat(${cols}, 1fr); grid-template-rows: repeat(${rows}, ${hh / rows - 1}px); place-items: center; break-after: page; }
+      #print .handout:last-child { break-after: auto; }
+      #print .slide { outline: 1px solid #999; }`;
+    return printNodes(pages, SHOWN + css, name);
   }
 
   // ------------------------------------------------------------ saving

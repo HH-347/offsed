@@ -267,3 +267,81 @@ test('text is found and replaced on the sheet', async () => {
   assert.deepEqual(app.errors, []);
   await app.close();
 });
+
+// ---- CSV and paper
+
+test('a CSV file opens with its text intact and is saved the way it was', async () => {
+  const app = await newPage({ context: { timezoneId: 'Asia/Singapore' } });
+  const csv = '编号,姓名,价格,日期,备注\r\n00123,李明,3.10,23/12/2026,"a, ""b"""\r\n110101199003078888,陈一,"1,234.50",,=1+1\r\n\r\n7,x,1e3,2026-12-23,+65 6123 4567\r\n';
+  const { encode, decode } = await import('../src/csv.js');
+  const gbk = encode(csv, { encoding: 'gb18030' });
+  await app.open('list.csv', gbk);
+  assert.equal(await show(app, 2, 1), '00123');
+  assert.equal(await show(app, 3, 1), '110101199003078888');
+  assert.equal(await show(app, 2, 5), 'a, "b"');
+  assert.equal(await show(app, 3, 5), '=1+1');
+  assert.equal(await show(app, 5, 5), '+65 6123 4567');
+  assert.equal(await app.page.evaluate(() => window.offsed.sheet().dirty), false);
+  assert.equal(await app.page.evaluate(() => window.offsed.sheet().model.canUndo()), false);
+  // without a change it is the same, byte for byte
+  assert.deepEqual(await app.save('list.csv'), gbk);
+  await select(app, 5, 2);
+  await app.page.keyboard.type('王芳');
+  const now = decode(await app.save('list.csv'));
+  assert.equal(now.encoding, 'gb18030');
+  assert.equal(now.text, csv.replace('7,x,', '7,王芳,'));
+  // with formats and formulas it goes into a workbook
+  await app.page.evaluate(() => window.offsed.sheet().model.setUserInput(0, 6, 3, '=C2+C3'));
+  const book = unzip(await app.saveAs('list.xlsx'));
+  assert.match(cell(book['xl/worksheets/sheet1.xml'], 'C6'), /<f>C2\+C3<\/f><v>1237.6<\/v>/);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('a sheet can be saved as CSV', async () => {
+  const app = await newPage();
+  await list(app);
+  const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await app.saveAs('list.csv'));
+  assert.equal(text, '\ufeffName,Amount,Day,Double\r\nPear,30,2026-12-23,60\r\napple,5,2026-01-01,10\r\n李明,12,2026-12-23,24\r\n,7,2026-03-19,14\r\nFig,100,2026-03-20,200\r\n陈一,1,2026-12-23,2\r\n');
+  await app.close();
+});
+
+test('a sheet is laid out for paper: areas, titles, wide tables, numbers that do not fit', async () => {
+  const app = await newPage();
+  await app.page.evaluate(() => { window.print = () => { window.__print = document.getElementById('print').cloneNode(true); window.__css = [...document.querySelectorAll('style')].at(-1).textContent; window.dispatchEvent(new Event('afterprint')); }; });
+  await app.open('book.xlsx', file('workbook.xlsx'));
+  await app.page.keyboard.press('Control+p');
+  await app.page.click('.dialog .btn.primary');
+  await app.page.waitForFunction(() => window.__print);
+  const got = await app.page.evaluate(() => ({ tables: window.__print.querySelectorAll('table').length, head: window.__print.querySelector('thead').textContent, rows: window.__print.querySelectorAll('tbody tr').length, css: window.__css, left: !!document.getElementById('print') }));
+  assert.equal(got.tables, 1);
+  assert.equal(got.head, 'IDItemQtyPriceTotalWhenWho');
+  assert.equal(got.rows, 22); // up to row 24, without the title and a hidden row
+  assert.match(got.css, /@page \{ size: 297mm 210mm/);
+  assert.match(got.css, /@top-center \{ content: "header"/);
+  assert.equal(got.left, false);
+
+  // not shrunk: the columns that do not fit go on other pages
+  await app.page.click('[aria-label="Home"]');
+  await app.page.click('.home-actions button >> nth=1');
+  await app.page.waitForSelector('.sheet canvas');
+  await app.page.evaluate(() => {
+    const s = window.offsed.sheet();
+    for (let c = 1; c <= 20; c++) s.model.setUserInput(0, 1, c, `Column ${c}`);
+    s.model.setUserInput(0, 2, 1, '1234567890123');
+    s.model.setColumnsWidth(0, 1, 1, 40);
+    s.refresh();
+    window.__print = null;
+  });
+  await app.page.keyboard.press('Control+p');
+  await app.page.getByLabel('Shrink to one page wide').uncheck();
+  await app.page.selectOption('.dialog select >> nth=1', '0');
+  await app.page.click('.dialog .btn.primary');
+  await app.page.waitForFunction(() => window.__print);
+  const wide = await app.page.evaluate(() => ({ tables: window.__print.querySelectorAll('table').length, cells: [...window.__print.querySelectorAll('tr:first-child td')].map((x) => x.textContent), first: window.__print.querySelector('tr:nth-child(2) td').textContent }));
+  assert.ok(wide.tables >= 2);
+  assert.deepEqual(wide.cells, Array.from({ length: 20 }, (_, i) => `Column ${i + 1}`));
+  assert.match(wide.first, /^#+$/);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});

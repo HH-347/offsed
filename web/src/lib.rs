@@ -344,11 +344,11 @@ pub fn sheet_for_engine(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
 }
 
 /// What the page needs to know about a workbook, as JSON: the sheet to show,
-/// whether its dates count from 1904, and its filters.
+/// whether its dates count from 1904, its filters, and how its sheets are printed.
 #[wasm_bindgen(js_name = sheetInfo)]
 pub fn sheet_info(bytes: &[u8]) -> Result<String, JsError> {
     let i = offsed::xlsx::info(bytes).map_err(err)?;
-    Ok(json!({"active": i.active, "from1904": i.from_1904, "filters": i.filters}).to_string())
+    Ok(json!({"active": i.active, "from1904": i.from_1904, "filters": i.filters, "pages": i.pages}).to_string())
 }
 
 /// The workbook as it was opened, with what changed between `before` and `after`

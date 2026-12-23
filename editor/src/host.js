@@ -13,6 +13,8 @@ export const TYPES = {
   xlsm: { mode: 'sheet', mime: `${MS}excel.sheet.macroEnabled.12`, zh: '启用宏的 Excel 工作簿', en: 'Excel workbook with macros' },
   xltx: { mode: 'sheet', mime: `${OX}spreadsheetml.template`, zh: 'Excel 模板', en: 'Excel template' },
   xltm: { mode: 'sheet', mime: `${MS}excel.template.macroEnabled.12`, zh: '启用宏的 Excel 模板', en: 'Excel template with macros' },
+  csv: { mode: 'sheet', mime: 'text/csv', zh: 'CSV（只存内容）', en: 'CSV (values only)' },
+  tsv: { mode: 'sheet', mime: 'text/tab-separated-values', zh: '制表符分隔的文本', en: 'Text between tabs' },
   pptx: { mode: 'deck', mime: `${OX}presentationml.presentation`, zh: 'PowerPoint 演示文稿', en: 'PowerPoint presentation' },
   pptm: { mode: 'deck', mime: `${MS}powerpoint.presentation.macroEnabled.12`, zh: '启用宏的 PowerPoint 演示文稿', en: 'PowerPoint presentation with macros' },
   ppsx: { mode: 'deck', mime: `${OX}presentationml.slideshow`, zh: 'PowerPoint 放映', en: 'PowerPoint show' },

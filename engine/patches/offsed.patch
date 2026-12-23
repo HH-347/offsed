@@ -2992,10 +2992,10 @@ index a0847df..57ec400 100644
  mod test_view;
 diff --git a/base/src/test/user_model/test_keep_data.rs b/base/src/test/user_model/test_keep_data.rs
 new file mode 100644
-index 0000000..b8e1f9a
+index 0000000..1ff6e03
 --- /dev/null
 +++ b/base/src/test/user_model/test_keep_data.rs
-@@ -0,0 +1,233 @@
+@@ -0,0 +1,263 @@
 +//! Nothing a person has in a workbook may change by itself: not text that looks
 +//! like a number, and not a formula when rows and columns come and go.
 +#![allow(clippy::unwrap_used)]
@@ -3228,6 +3228,36 @@ index 0000000..b8e1f9a
 +        .set_user_input(0, 3, 2, "=HOUR(A3)*60+MINUTE(A3)")
 +        .unwrap();
 +    assert_eq!(model.get_formatted_cell_value(0, 3, 2).unwrap(), "1055");
++}
++
++#[test]
++fn pasting_keeps_rows_of_any_length() {
++    let mut model = new_empty_user_model();
++    let area = Area {
++        sheet: 0,
++        row: 1,
++        column: 1,
++        width: 1,
++        height: 1,
++    };
++    model
++        .paste_csv_string(&area, "title\na\tb\tc\n\nd\t\"e\t\"\"x\"\"\ny\"\r\n")
++        .unwrap();
++    let text = |row, column| model.get_formatted_cell_value(0, row, column).unwrap();
++    assert_eq!(text(1, 1), "title");
++    assert_eq!(text(2, 3), "c");
++    // an empty line is a row, too
++    assert_eq!((text(3, 1), text(4, 1)), ("".into(), "d".into()));
++    assert_eq!(text(4, 2), "e\t\"x\"\ny");
++    assert_eq!(text(5, 1), "");
++    // these quotes belong to the text
++    let mut model = new_empty_user_model();
++    model
++        .paste_csv_string(&area, "\"Yes\" he said\n\"open\tx")
++        .unwrap();
++    let text = |row, column| model.get_formatted_cell_value(0, row, column).unwrap();
++    assert_eq!(text(1, 1), "\"Yes\" he said");
++    assert_eq!((text(2, 1), text(2, 2)), ("\"open".into(), "x".into()));
 +}
 diff --git a/base/src/test/user_model/test_tools.rs b/base/src/test/user_model/test_tools.rs
 new file mode 100644
@@ -3489,10 +3519,84 @@ index 0000000..e5dbdae
 +    assert_eq!(hidden(&model), [false; 5]);
 +}
 diff --git a/base/src/user_model/clipboard.rs b/base/src/user_model/clipboard.rs
-index 8795edd..368be20 100644
+index 8795edd..ff2e8fd 100644
 --- a/base/src/user_model/clipboard.rs
 +++ b/base/src/user_model/clipboard.rs
-@@ -147,7 +147,7 @@ impl<'a> UserModel<'a> {
+@@ -1,12 +1,9 @@
+ #![deny(missing_docs)]
+ 
+ use std::borrow::Cow;
+-use std::{
+-    collections::{HashMap, HashSet},
+-    io::Cursor,
+-};
++use std::collections::{HashMap, HashSet};
+ 
+-use csv::{ReaderBuilder, WriterBuilder};
++use csv::WriterBuilder;
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::{
+@@ -46,6 +43,58 @@ pub struct Clipboard {
+     pub(crate) range: (i32, i32, i32, i32),
+ }
+ 
++/// The value at the start of `text` if it is between quotes, and what comes after
++/// it. Quotes only count as such if the value ends with the second one.
++fn quoted(text: &str) -> Option<(String, &str)> {
++    let mut rest = text.strip_prefix('"')?;
++    let mut value = String::new();
++    loop {
++        let (before, after) = rest.split_once('"')?;
++        value.push_str(before);
++        match after.strip_prefix('"') {
++            Some(after) => {
++                value.push('"');
++                rest = after;
++            }
++            None if after.is_empty() || after.starts_with(['\t', '\n', '\r']) => {
++                return Some((value, after));
++            }
++            None => return None,
++        }
++    }
++}
++
++/// The rows and values of text from the clipboard: values are separated by tabs,
++/// and one with a tab, a line break or a quote in it is between quotes. Rows need
++/// not be of the same length, and an empty line is a row without values.
++fn records_of(mut text: &str) -> Vec<Vec<String>> {
++    let mut records = Vec::new();
++    let mut record = Vec::new();
++    while !text.is_empty() {
++        let (value, rest) = quoted(text).unwrap_or_else(|| {
++            let end = text.find(['\t', '\n', '\r']).unwrap_or(text.len());
++            (text[..end].to_string(), &text[end..])
++        });
++        record.push(value);
++        if let Some(rest) = rest.strip_prefix('\t') {
++            if rest.is_empty() {
++                record.push(String::new());
++            }
++            text = rest;
++            continue;
++        }
++        records.push(std::mem::take(&mut record));
++        text = rest
++            .strip_prefix("\r\n")
++            .or_else(|| rest.strip_prefix(['\n', '\r']))
++            .unwrap_or(rest);
++    }
++    if !record.is_empty() {
++        records.push(record);
++    }
++    records
++}
++
+ impl<'a> UserModel<'a> {
+     // Applies the merge containment rule to a paste into `target_area`
+     // (whose top-left cell is the paste anchor). The paste footprint is the
+@@ -147,7 +196,7 @@ impl<'a> UserModel<'a> {
              let mut text_row = Vec::new();
              for column in column_start..=column_end {
                  let text = self.get_formatted_cell_value(sheet, row, column)?;
@@ -3501,7 +3605,28 @@ index 8795edd..368be20 100644
                  let style = self.model.get_style_for_cell(sheet, row, column)?;
                  let is_spill = matches!(
                      self.model.get_cell_structure(sheet, row, column)?,
-@@ -740,6 +740,7 @@ impl<'a> UserModel<'a> {
+@@ -689,18 +738,8 @@ impl<'a> UserModel<'a> {
+         let sheet = area.sheet;
+ 
+         // First pass: parse all records so we know the full extent before touching any cells.
+-        let mut records: Vec<Vec<String>> = Vec::new();
+-        let mut max_width: i32 = 0;
+-        let csv_reader = Cursor::new(csv);
+-        let mut reader = ReaderBuilder::new()
+-            .delimiter(b'\t')
+-            .has_headers(false)
+-            .from_reader(csv_reader);
+-        for r in reader.records().flatten() {
+-            let row_data: Vec<String> = r.iter().map(|v| v.to_string()).collect();
+-            max_width = max_width.max(row_data.len() as i32);
+-            records.push(row_data);
+-        }
++        let records = records_of(csv);
++        let max_width = records.iter().map(Vec::len).max().unwrap_or(0) as i32;
+         if records.is_empty() {
+             return Ok(());
+         }
+@@ -740,6 +779,7 @@ impl<'a> UserModel<'a> {
          for row_data in &records {
              let mut column = area.column;
              for value in row_data {
@@ -5416,7 +5541,7 @@ index 0000000..5d61c01
 +}
 diff --git a/webapp/IronCalc/src/components/Filter/filter.css b/webapp/IronCalc/src/components/Filter/filter.css
 new file mode 100644
-index 0000000..8b3bd77
+index 0000000..c20eef9
 --- /dev/null
 +++ b/webapp/IronCalc/src/components/Filter/filter.css
 @@ -0,0 +1,183 @@
@@ -5544,7 +5669,7 @@ index 0000000..8b3bd77
 +}
 +
 +.ic-filter-list {
-+  flex: 1;
++  flex: 0 1 auto;
 +  min-height: 60px;
 +  margin: 6px 0;
 +  overflow-y: auto;
