@@ -612,6 +612,11 @@ pub fn merge(
                 .unwrap_or(Value::Null)
         };
         let (cb, ca) = (color("before", t.from), color("after", Some(i)));
+        let filters: Option<Vec<Filter>> =
+            serde_json::from_value(info["filters"][i].clone()).unwrap_or(None);
+        let has = |f: &Filter| f.table.is_none() && f.shown;
+        let own_filter = filters.iter().flatten().any(has)
+            || scan::split(&xml).is_some_and(|s| s.tail.contains("autoFilter"));
         todo.push(Todo {
             part: own_part,
             file: xml,
@@ -624,7 +629,8 @@ pub fn merge(
             },
             color: (cb != ca).then_some(ca),
             source: path.filter(|_| t.copy),
-            filters: serde_json::from_value(info["filters"][i].clone()).unwrap_or(None),
+            filters,
+            own_filter,
         });
     }
 
@@ -709,6 +715,7 @@ pub fn merge(
         &tabs,
         &origin,
         &paths,
+        &todo,
         &shifts,
         &stale,
         &info,
@@ -781,6 +788,8 @@ struct Todo {
     source: Option<String>,
     /// its filters, if the page says
     filters: Option<Vec<Filter>>,
+    /// whether the sheet itself (not a table on it) has a filter, or had one
+    own_filter: bool,
 }
 
 fn marker(px: &Px) -> String {
@@ -899,7 +908,7 @@ fn one_sheet(
         mv,
         &px,
     );
-    if let Some(list) = &d.filters {
+    if let Some(list) = d.filters.as_ref().filter(|_| d.own_filter) {
         match list.iter().find(|f| f.table.is_none()) {
             Some(f) if f.from_file => {}
             f => auto_filter(
@@ -1826,6 +1835,7 @@ fn workbook(
     tabs: &[Tab],
     origin: &[Option<usize>],
     paths: &[String],
+    todo: &[Todo],
     shifts: &[Shift],
     stale: &[String],
     info: &Value,
@@ -1952,7 +1962,7 @@ fn workbook(
     }
 
     let filtered = |t: usize| -> Option<Vec<Filter>> {
-        serde_json::from_value(info["filters"][t].clone()).unwrap_or(None)
+        todo[t].filters.clone().filter(|_| todo[t].own_filter)
     };
     names(
         book, bb, ab, tabs, origin, &list, shifts, stale, &filtered, &px,

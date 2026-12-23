@@ -7,7 +7,8 @@ import { DOMSerializer } from 'prosemirror-model';
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap, splitBlockAs } from 'prosemirror-commands';
 import { history, undo, redo } from 'prosemirror-history';
-import { schema } from './schema.js';
+import { schema, clipboardSerializer } from './schema.js';
+import { textsOf, textAt, dress, slideText } from './slide-text.js';
 import * as C from './commands.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
@@ -31,23 +32,23 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
-// Shapes drawn by cutting a box (good enough for the common ones).
-const CLIP = {
-  triangle: 'polygon(50% 0,100% 100%,0 100%)',
-  rtTriangle: 'polygon(0 0,100% 100%,0 100%)',
-  diamond: 'polygon(50% 0,100% 50%,50% 100%,0 50%)',
-  parallelogram: 'polygon(25% 0,100% 0,75% 100%,0 100%)',
-  trapezoid: 'polygon(25% 0,75% 0,100% 100%,0 100%)',
-  pentagon: 'polygon(50% 0,100% 38%,82% 100%,18% 100%,0 38%)',
-  hexagon: 'polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)',
-  octagon: 'polygon(29% 0,71% 0,100% 29%,100% 71%,71% 100%,29% 100%,0 71%,0 29%)',
-  homePlate: 'polygon(0 0,80% 0,100% 50%,80% 100%,0 100%)',
-  chevron: 'polygon(0 0,80% 0,100% 50%,80% 100%,0 100%,20% 50%)',
-  rightArrow: 'polygon(0 25%,65% 25%,65% 0,100% 50%,65% 100%,65% 75%,0 75%)',
-  leftArrow: 'polygon(100% 25%,35% 25%,35% 0,0 50%,35% 100%,35% 75%,100% 75%)',
-  upArrow: 'polygon(25% 100%,25% 35%,0 35%,50% 0,100% 35%,75% 35%,75% 100%)',
-  downArrow: 'polygon(25% 0,25% 65%,0 65%,50% 100%,100% 65%,75% 65%,75% 0)',
-  star5: 'polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)',
+// The corners of shapes with straight sides, in percent of their box (the common ones).
+const SHAPES = {
+  triangle: '50 0,100 100,0 100',
+  rtTriangle: '0 0,100 100,0 100',
+  diamond: '50 0,100 50,50 100,0 50',
+  parallelogram: '25 0,100 0,75 100,0 100',
+  trapezoid: '25 0,75 0,100 100,0 100',
+  pentagon: '50 0,100 38,82 100,18 100,0 38',
+  hexagon: '25 0,75 0,100 50,75 100,25 100,0 50',
+  octagon: '29 0,71 0,100 29,100 71,71 100,29 100,0 71,0 29',
+  homePlate: '0 0,80 0,100 50,80 100,0 100',
+  chevron: '0 0,80 0,100 50,80 100,0 100,20 50',
+  rightArrow: '0 25,65 25,65 0,100 50,65 100,65 75,0 75',
+  leftArrow: '100 25,35 25,35 0,0 50,35 100,35 75,100 75',
+  upArrow: '25 100,25 35,0 35,50 0,100 35,75 35,75 100',
+  downArrow: '25 0,25 65,0 65,50 100,100 65,75 65,75 0',
+  star5: '50 0,61 35,98 35,68 57,79 91,50 70,21 91,32 57,2 35,39 35',
 };
 const LAYOUT_ZH = {
   'Title Slide': '标题幻灯片', 'Title and Content': '标题和内容', 'Section Header': '节标题', 'Two Content': '两栏内容',
@@ -63,6 +64,12 @@ const SHOWS = /^image\/(png|jpeg|gif|bmp|webp|svg\+xml)$/;
 
 // colours are printed as they are, not left out to save ink
 const SHOWN = '#print { -webkit-print-color-adjust: exact; print-color-adjust: exact; } #print .ph-empty::before { content: none; } ';
+// A fill as CSS: a colour of 6 or 8 digits, or a gradient written by the Rust side.
+const paint = (v) => (!v || v === 'none' ? null : /^[0-9a-f]{6,8}$/i.test(v) ? `#${v}` : v);
+const DASH = { dash: '4 3', sysDash: '3 1', lgDash: '8 3', dot: '1 3', sysDot: '1 1', dashDot: '4 3 1 3', lgDashDot: '8 3 1 3', lgDashDotDot: '8 3 1 3 1 3' };
+const ENDS = { diamond: 'M0,5L5,0L10,5L5,10z', oval: 'M0,5a5,5 0 1,0 10,0a5,5 0 1,0 -10,0', arrow: 'M1,1L9,5L1,9' };
+const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined); // names come from the file
+let arrows = 0;
 const isEmptyText = (doc) => !doc.content?.some((p) => p.content?.length);
 
 export class Deck {
@@ -222,17 +229,21 @@ export class Deck {
   drawSlide(el, slide, own) {
     el.style.width = `${this.W}px`;
     el.style.height = `${this.H}px`;
+    if (this.m.theme.link) el.style.setProperty('--link', `#${this.m.theme.link}`);
     const layout = this.layouts[slide.layout] || {};
     const bg = slide.bg || layout.bg || { color: 'FFFFFF' };
-    el.style.background = bg.img && this.url(bg.img) ? `center/cover no-repeat url(${this.url(bg.img)})` : `#${bg.color && bg.color !== 'none' ? bg.color : 'FFFFFF'}`;
+    el.style.background = bg.img && this.url(bg.img) ? `center/cover no-repeat url(${this.url(bg.img)})` : paint(bg.color) || '#FFFFFF';
     el.replaceChildren(
-      ...(layout.under || []).map((s) => this.shapeEl(s, false)),
-      ...slide.shapes.map((s, i) => { const e = this.shapeEl(s, own); if (own) e.dataset.i = i; return e; }));
+      ...(layout.under || []).map((s) => this.shapeEl(s)),
+      ...slide.shapes.map((s, i) => { const e = this.shapeEl(s, own ? '' : null); if (own) { e.classList.add('own'); e.dataset.i = i; } return e; }));
   }
 
-  shapeEl(sh, own) {
-    const el = h('div', { class: `shp k-${sh.kind}${own ? ' own' : ''}` });
-    Object.assign(el.style, { left: `${sh.x / PX}px`, top: `${sh.y / PX}px`, width: `${Math.max(1, sh.w / PX)}px`, height: `${Math.max(1, sh.h / PX)}px` });
+  // `path` names the shape's texts for editing; null when it is only shown.
+  shapeEl(sh, path = null) {
+    if (sh.locked) path = null;
+    const to = (step) => (path == null ? null : path ? `${path}/${step}` : step);
+    const el = h('div', { class: `shp k-${sh.kind}` });
+    Object.assign(el.style, { left: `${sh.x / PX}px`, top: `${sh.y / PX}px`, width: `${Math.max(1, sh.w / PX)}px`, height: sh.kind === 'table' ? 'auto' : `${Math.max(1, sh.h / PX)}px` });
     const tf = [];
     if (sh.rot) tf.push(`rotate(${sh.rot}deg)`);
     if (sh.flipH && sh.kind !== 'line') tf.push('scaleX(-1)');
@@ -243,7 +254,18 @@ export class Deck {
     switch (sh.kind) {
       case 'line': {
         const [x1, y1, x2, y2] = [sh.flipH ? 100 : 0, sh.flipV ? 100 : 0, sh.flipH ? 0 : 100, sh.flipV ? 0 : 100];
-        el.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" style="overflow:visible"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#${line ? line.color : '000000'}" stroke-width="${lw || 1}" vector-effect="non-scaling-stroke"/></svg>`;
+        const color = `#${line ? line.color : '000000'}`;
+        const end = (type, k) => {
+          if (!type) return ['', ''];
+          const id = `arrow${(arrows += 1)}`;
+          const shape = own(ENDS, type) || 'M0,0L10,5L0,10z';
+          const open = type === 'arrow';
+          return [`<marker id="${id}" viewBox="0 0 10 10" refX="${/diamond|oval/.test(type) ? 5 : 9}" refY="5" markerWidth="${lw < 2 ? 6 : 3.5}" markerHeight="${lw < 2 ? 6 : 3.5}" orient="auto-start-reverse"><path d="${shape}" fill="${open ? 'none' : color}" stroke="${open ? color : 'none'}" stroke-width="2"/></marker>`, ` marker-${k}="url(#${id})"`];
+        };
+        const [from, a1] = end(line?.head, 'start');
+        const [to, a2] = end(line?.tail, 'end');
+        const dash = own(DASH, line?.dash)?.split(' ').map((n) => n * Math.max(1, lw)).join(' ');
+        el.innerHTML = `<svg width="100%" height="100%" style="overflow:visible"><defs>${from}${to}</defs><line x1="${x1}%" y1="${y1}%" x2="${x2}%" y2="${y2}%" stroke="${color}" stroke-width="${lw || 1}"${dash ? ` stroke-dasharray="${dash}"` : ''}${a1}${a2}/></svg>`;
         break;
       }
       case 'pic': {
@@ -264,37 +286,73 @@ export class Deck {
         if (line) el.style.outline = `${lw}px solid #${line.color}`;
         break;
       }
-      case 'table': el.append(this.tableEl(sh)); break;
+      case 'table': el.append(this.tableEl(sh, to)); break;
       case 'group':
-        for (const c of sh.children || []) el.append(this.shapeEl(c, false));
+        for (const c of sh.children || []) el.append(this.shapeEl(c, to(`g${c.n}`)));
         break;
       case 'other': el.append(h('div', { class: 'shp-other', title: t('readOnlyObj') }, t(`obj_${sh.what}`))); break;
       default: {
-        const fill = sh.fill && sh.fill !== 'none' ? `#${sh.fill}` : 'transparent';
+        const stroke = line ? `stroke="#${line.color}" stroke-width="${lw}" stroke-linejoin="round" vector-effect="non-scaling-stroke"` : '';
+        const svg = (w, hh, inner) => `<svg width="100%" height="100%" viewBox="0 0 ${Math.max(1, w)} ${Math.max(1, hh)}" preserveAspectRatio="none" style="overflow:visible">${inner}</svg>`;
+        if (sh.paths?.length) { // drawn by hand
+          const fill = /#[0-9a-f]{6,8}/i.exec(paint(sh.fill) || '')?.[0] || 'none';
+          el.innerHTML = sh.paths.map((p) => svg(p.w, p.h, `<path d="${p.d}" fill="${p.fill ? fill : 'none'}" ${p.line ? stroke : ''}/>`)).join('');
+          break;
+        }
         const box = h('div', { class: 'shp-fill' });
-        box.style.background = fill;
-        if (line) box.style.border = `${lw}px solid #${line.color}`;
+        box.style.background = this.url(sh.fillImg) ? `center/100% 100% no-repeat url(${this.url(sh.fillImg)})` : paint(sh.fill) || 'transparent';
+        const corners = own(SHAPES, sh.geom);
+        if (corners) box.style.clipPath = `polygon(${corners.replace(/[\d.]+/g, '$&%')})`;
+        else if (line) box.style.border = `${lw}px ${/dot/i.test(line.dash) ? 'dotted' : line.dash ? 'dashed' : 'solid'} #${line.color}`;
         if (sh.geom === 'ellipse') box.style.borderRadius = '50%';
         else if (sh.geom === 'roundRect') box.style.borderRadius = `${Math.min(sh.w, sh.h) / PX / 6}px`;
-        else if (CLIP[sh.geom]) box.style.clipPath = CLIP[sh.geom];
         el.append(box);
+        if (corners && line) el.insertAdjacentHTML('beforeend', svg(100, 100, `<polygon points="${corners}" fill="none" ${stroke}/>`));
       }
     }
-    if (sh.text) el.append(this.textEl(sh, own));
+    if (sh.text) el.append(this.textEl(sh, path));
     return el;
   }
 
-  textEl(sh, own) {
+  bodyEl(tx) {
+    const body = h('div', { class: 'tx-body' });
+    if (tx.scale && tx.scale !== 1) body.style.setProperty('--fs', tx.scale);
+    try {
+      const doc = schema.nodeFromJSON(tx.doc);
+      body.append(ser.serializeFragment(doc.content));
+      dress(body, doc);
+    } catch { body.textContent = ''; }
+    return body;
+  }
+
+  cellBody(tx) {
+    const body = this.bodyEl(tx);
+    this.turn(body, tx.vert);
+    return body;
+  }
+
+  // Text that runs down or up the page.
+  turn(el, vert) {
+    if (!vert || vert === 'horz') return;
+    el.style.writingMode = 'vertical-rl';
+    if (vert === 'vert' || vert === 'vert270') el.style.textOrientation = 'sideways';
+    if (vert === 'vert270') el.style.rotate = '180deg';
+  }
+
+  textEl(sh, path) {
     const tx = sh.text;
     const [l, tp, r, b] = (tx.inset || [91440, 45720, 91440, 45720]).map((v) => `${v / PX}px`);
-    const box = h('div', { class: `tx a-${tx.anchor || 't'}${tx.wrap === false ? ' nowrap' : ''}` });
+    const box = h('div', { class: `tx a-${tx.anchor || 't'}${tx.wrap === false ? ' nowrap' : ''}`, 'data-path': path });
+    if (tx.wrap === false) {
+      // text wider than its shape runs over on the side it is not aligned to
+      const p = tx.doc.content?.[0]?.attrs || {};
+      const to = p.align || /text-align:(\w+)/.exec(p.css || '')?.[1];
+      box.style.alignItems = { center: 'center', right: 'flex-end' }[to] || 'flex-start';
+    }
     box.style.padding = `${tp} ${r} ${b} ${l}`;
-    if (tx.vert && tx.vert !== 'horz') box.style.writingMode = 'vertical-rl';
-    const body = h('div', { class: 'tx-body' });
-    try {
-      body.append(ser.serializeFragment(schema.nodeFromJSON(tx.doc).content));
-    } catch { body.textContent = ''; }
-    if (own && sh.ph && isEmptyText(tx.doc)) {
+    this.turn(box, tx.vert);
+    const body = this.bodyEl(tx);
+    if (path != null && sh.ph && isEmptyText(tx.doc)) {
       body.classList.add('ph-empty');
       body.dataset.hint = /title/i.test(sh.ph) ? t('addTitle') : t('addText');
     }
@@ -302,17 +360,26 @@ export class Deck {
     return box;
   }
 
-  tableEl(sh) {
+  tableEl(sh, to) {
     const tb = sh.table;
     const total = tb.cols.reduce((a, b) => a + b, 0) || 1;
-    const el = h('table', { class: 'shp-table' },
+    const line = (l) => (l ? `${Math.max(1, l.w / PX)}px solid #${l.color}` : null);
+    return h('table', { class: 'shp-table' },
       h('colgroup', {}, tb.cols.map((w) => h('col', { style: `width:${(w / total) * 100}%` }))),
-      h('tbody', {}, tb.rows.map((r) => h('tr', { style: `height:${r.h / PX}px` },
-        r.cells.filter((c) => !c.skip).map((c) => h('td', {
-          colspan: c.span > 1 ? c.span : null, rowspan: c.rows > 1 ? c.rows : null,
-          style: c.fill && c.fill !== 'none' ? `background:#${c.fill}` : null,
-        }, c.text))))));
-    return el;
+      h('tbody', {}, tb.rows.map((r, i) => h('tr', { style: `height:${r.h / PX}px` }, r.cells.map((c, j) => {
+        if (c.skip) return null;
+        const [l, tp, rt, b] = c.text.inset.map((v) => `${v / PX}px`);
+        const [bl, bt, br, bb] = c.lines.map(line);
+        return h('td', {
+          colspan: c.span > 1 ? c.span : null, rowspan: c.rows > 1 ? c.rows : null, 'data-path': to(`c${i},${j}`),
+          class: c.lines.some(Boolean) ? null : 'bare',
+          style: {
+            background: paint(c.fill), padding: `${tp} ${rt} ${b} ${l}`,
+            verticalAlign: { ctr: 'middle', b: 'bottom' }[c.text.anchor] || 'top',
+            borderLeft: bl, borderTop: bt, borderRight: br, borderBottom: bb,
+          },
+        }, this.cellBody(c.text));
+      })))));
   }
 
   renderThumbs() {
@@ -364,9 +431,25 @@ export class Deck {
 
   // ------------------------------------------------------------ pointer
 
+  // The path of the text under the pointer, or null: in a table or a group it
+  // depends on where, a shape with one text gives that.
+  pathAt(shapeEl, target) {
+    const sh = this.slide?.shapes[Number(shapeEl.dataset.i)];
+    if (!sh || sh.locked) return null;
+    if (sh.text) return '';
+    const own = target.closest('[data-path]') || target.closest('.shp')?.querySelector(':scope > [data-path]');
+    return own && shapeEl.contains(own) ? own.dataset.path : null;
+  }
+
   down(e) {
     const shapeEl = e.target.closest('.shp.own');
-    if (this.editing && shapeEl && Number(shapeEl.dataset.i) === this.editing.i) return; // typing
+    const at = shapeEl ? this.pathAt(shapeEl, e.target) : null;
+    if (this.editing && shapeEl && Number(shapeEl.dataset.i) === this.editing.i && at != null) {
+      if (at === this.editing.path) return; // typing
+      e.preventDefault();
+      this.startEdit(this.editing.i, at, e); // another cell, or another text of the group
+      return;
+    }
     if (this.editing) this.stopEdit();
     if (!shapeEl) {
       this.sel = -1;
@@ -381,7 +464,8 @@ export class Deck {
     if (sh.locked) return;
     const handle = e.target.dataset?.h;
     const el = this.slideEl.querySelector(`.shp.own[data-i="${i}"]`);
-    const start = { x: e.clientX, y: e.clientY, sx: sh.x, sy: sh.y, sw: sh.w, sh: sh.h };
+    // a table can be higher than its rows say, when their text needs it
+    const start = { x: e.clientX, y: e.clientY, sx: sh.x, sy: sh.y, sw: sh.w, sh: sh.kind === 'table' ? Math.max(sh.h, el.offsetHeight * PX) : sh.h };
     const snap = this.snapshot();
     let moved = false;
     e.preventDefault();
@@ -419,11 +503,19 @@ export class Deck {
       window.removeEventListener('pointerup', up);
       if (moved) {
         sh.moved = true;
+        if (handle && sh.table) {
+          const [cols, rows] = [sh.table.cols, sh.table.rows];
+          const kw = sh.w / (cols.reduce((a, b) => a + b, 0) || 1);
+          const kh = sh.h / (rows.reduce((a, r) => a + r.h, 0) || 1);
+          sh.table.cols = cols.map((c) => Math.round(c * kw));
+          for (const r of rows) r.h = Math.round(r.h * kh);
+        }
         this.remember(snap);
         this.touched();
+        this.draw();
         this.refreshThumb();
-      } else if (wasSel && sh.text) {
-        this.startEdit(i);
+      } else if (wasSel && at != null) {
+        this.startEdit(i, at, e);
       }
     };
     window.addEventListener('pointermove', move);
@@ -433,30 +525,50 @@ export class Deck {
   dbl(e) {
     const shapeEl = e.target.closest('.shp.own');
     if (!shapeEl || this.editing) return;
-    const i = Number(shapeEl.dataset.i);
-    if (this.slide.shapes[i]?.text && !this.slide.shapes[i].locked) this.startEdit(i);
+    const at = this.pathAt(shapeEl, e.target);
+    if (at != null) this.startEdit(Number(shapeEl.dataset.i), at, e);
   }
 
   // ------------------------------------------------------------ text editing
 
-  startEdit(i) {
+  // Edits one text of a shape; `at` is the pointer event that asked for it.
+  startEdit(i, path = '', at = null) {
     this.stopEdit();
     const sh = this.slide.shapes[i];
-    if (!sh?.text || sh.locked) return;
+    const tx = sh && textAt(sh, path)?.text;
     const el = this.slideEl.querySelector(`.shp.own[data-i="${i}"]`);
-    const body = el?.querySelector('.tx-body');
-    if (!body) return;
+    const body = [...(el?.querySelectorAll('[data-path]') || [])].find((x) => x.dataset.path === path)?.querySelector('.tx-body');
+    if (!tx || !body) return;
+    this.sel = i;
+    this.markSel();
     body.classList.remove('ph-empty');
     body.replaceChildren();
-    const doc = schema.nodeFromJSON(sh.text.doc);
-    const keep = splitBlockAs((node) => ({ type: node.type, attrs: { ...node.attrs, bullet: node.attrs.bullet && /^\d+\.$/.test(node.attrs.bullet) ? node.attrs.bullet : node.attrs.bullet } }));
+    const doc = schema.nodeFromJSON(tx.doc);
+    // a new line goes on in the look of the one before
+    const marksHere = (s) => s.storedMarks || (s.selection.$to.parentOffset ? s.selection.$from.marks() : null);
+    const enter = (s, d, v) => {
+      const marks = marksHere(s);
+      const split = splitBlockAs((node) => ({ type: node.type, attrs: marks ? { ...node.attrs, typed: marks.map((m) => m.toJSON()) } : node.attrs }));
+      return split(s, d && ((tr) => { if (marks) tr.ensureMarks(marks); d(tr); }), v);
+    };
+    const put = (type) => (s, d) => {
+      if (d) d(s.tr.replaceSelectionWith(type.create(null, null, marksHere(s)), false).scrollIntoView());
+      return true;
+    };
+    const cell = (step) => () => {
+      const cells = textsOf(sh).filter((x) => x.path.includes('c'));
+      const to = cells[cells.findIndex((x) => x.path === path) + step];
+      if (to) this.startEdit(i, to.path);
+      return true;
+    };
+    const inTable = /(^|\/)c/.test(path);
     const view = new EditorView({ mount: body }, {
       state: EditorState.create({
         doc,
         plugins: [
           keymap({
-            Enter: keep, 'Shift-Enter': (s, d) => { if (d) d(s.tr.replaceSelectionWith(schema.nodes.hard_break.create()).scrollIntoView()); return true; },
-            Tab: (s, d) => { if (d) d(s.tr.replaceSelectionWith(schema.nodes.tab.create())); return true; },
+            Enter: enter, 'Shift-Enter': put(schema.nodes.hard_break),
+            Tab: inTable ? cell(1) : (s, d) => { if (d) d(s.tr.insertText('\t').scrollIntoView()); return true; }, ...(inTable ? { 'Shift-Tab': cell(-1) } : {}),
             'Mod-z': undo, 'Mod-y': redo, 'Mod-Shift-z': redo,
             'Mod-b': C.toggleOnOff('bold'), 'Mod-i': C.toggleOnOff('italic'), 'Mod-u': C.toggleUnderline(),
             'Mod-e': C.setAlign('center'), 'Mod-l': C.setAlign('left'), 'Mod-r': C.setAlign('right'),
@@ -465,30 +577,35 @@ export class Deck {
           }),
           keymap(baseKeymap),
           history(),
+          slideText(),
         ],
       }),
+      clipboardSerializer,
       dispatchTransaction: (tr) => {
-        view.updateState(view.state.apply(tr));
+        view.updateState(view.state.applyTransaction(tr).state);
         this.syncTools();
         if (tr.docChanged) { this.version += 1; this.hooks.changed(); }
       },
     });
-    view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
-    this.editing = { i, view, start: doc, snap: this.snapshot() };
+    this.editing = { i, path, view, start: doc, snap: this.snapshot() };
     el.classList.add('editing');
     view.focus();
+    const under = at && view.posAtCoords({ left: at.clientX, top: at.clientY });
+    const { tr, doc: d } = view.state;
+    view.dispatch(tr.setSelection(under ? TextSelection.near(d.resolve(under.pos)) : TextSelection.atEnd(d)));
     this.syncTools();
   }
 
   // Takes over what was typed so far; the person can go on typing.
   keepTyped() {
     if (!this.editing) return;
-    const { i, view, start, snap } = this.editing;
+    const { i, path, view, start, snap } = this.editing;
     const doc = view.state.doc;
     const sh = this.slide?.shapes[i];
-    if (!sh || doc.eq(start)) return;
-    sh.text.doc = doc.toJSON();
-    sh.textChanged = true;
+    const holder = sh && textAt(sh, path);
+    if (!holder || doc.eq(start)) return;
+    holder.text.doc = doc.toJSON();
+    holder.textChanged = true;
     this.remember(snap);
     this.editing.start = doc;
     this.editing.snap = this.snapshot();
@@ -514,16 +631,23 @@ export class Deck {
       return;
     }
     const sh = this.slide?.shapes[this.sel];
-    if (!sh?.text || sh.locked) { this.hooks.toast(t('pickText')); return; }
-    const doc = schema.nodeFromJSON(sh.text.doc);
-    let state = EditorState.create({ doc });
-    state = state.apply(state.tr.setSelection(new AllSelection(doc)));
-    let out = null;
-    cmd(state, (tr) => { out = state.apply(tr); });
-    if (!out || out.doc.eq(doc)) return;
+    const texts = sh ? textsOf(sh) : [];
+    if (!texts.length) { this.hooks.toast(t('pickText')); return; }
+    const done = [];
+    for (const { holder } of texts) {
+      const doc = schema.nodeFromJSON(holder.text.doc);
+      let state = EditorState.create({ doc });
+      state = state.apply(state.tr.setSelection(new AllSelection(doc)));
+      let out = null;
+      cmd(state, (tr) => { out = state.apply(tr); });
+      if (out && !out.doc.eq(doc)) done.push([holder, out.doc]);
+    }
+    if (!done.length) return;
     this.remember();
-    sh.text.doc = out.doc.toJSON();
-    sh.textChanged = true;
+    for (const [holder, doc] of done) {
+      holder.text.doc = doc.toJSON();
+      holder.textChanged = true;
+    }
     this.touched();
     this.draw();
     this.refreshThumb();
@@ -534,8 +658,9 @@ export class Deck {
     if (this.editing) state = this.editing.view.state;
     else {
       const sh = this.slide?.shapes[this.sel];
-      if (sh?.text) {
-        const doc = schema.nodeFromJSON(sh.text.doc);
+      const first = sh && textsOf(sh)[0];
+      if (first) {
+        const doc = schema.nodeFromJSON(first.holder.text.doc);
         state = EditorState.create({ doc, selection: TextSelection.atStart(doc) });
       }
     }
@@ -701,7 +826,7 @@ export class Deck {
       const sh = this.slide.shapes[this.sel];
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteShape(); return; }
       if (e.key === 'Escape') { this.sel = -1; this.markSel(); return; }
-      if (e.key === 'Enter' && sh?.text) { e.preventDefault(); this.startEdit(this.sel); return; }
+      if (e.key === 'Enter' && sh && textsOf(sh).length) { e.preventDefault(); this.startEdit(this.sel, textsOf(sh)[0].path); return; }
       const step = (e.shiftKey ? 10 : 1) * 12700 * 4;
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
       if (d && sh && !sh.locked) {
@@ -804,7 +929,7 @@ export class Deck {
         hidden: !!s.hidden,
         shapes: s.shapes.map((sh) => (sh.new
           ? { new: true, kind: sh.kind === 'pic' ? 'pic' : 'text', x: sh.x, y: sh.y, w: sh.w, h: sh.h, img: sh.img, doc: sh.text?.doc }
-          : { id: sh.id, moved: !!sh.moved, x: sh.x, y: sh.y, w: sh.w, h: sh.h, text: !!sh.textChanged, doc: sh.textChanged ? sh.text.doc : undefined })),
+          : { n: sh.n, moved: !!sh.moved, x: sh.x, y: sh.y, w: sh.w, h: sh.h, texts: textsOf(sh).filter((x) => x.holder.textChanged).map((x) => ({ path: x.path, doc: x.holder.text.doc })) })),
       })),
     };
   }

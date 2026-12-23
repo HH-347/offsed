@@ -69,8 +69,9 @@ export function paraStyle(a) {
 
 const paraAttrs = {
   ppr: { default: '' }, style: { default: null }, align: { default: null }, num: { default: null }, ind: { default: null }, spacing: { default: null },
-  // slides: outline level, the look worked out from the slide master, bullet text, end-of-paragraph mark
-  lvl: { default: null }, css: { default: null }, bullet: { default: null }, end: { default: null },
+  // slides: outline level, the look worked out from the slide master, bullet or numbering,
+  // the end-of-paragraph mark, and the marks for text typed on an empty line
+  lvl: { default: null }, css: { default: null }, bullet: { default: null }, auto: { default: null }, end: { default: null }, typed: { default: null },
 };
 
 function alignFromDom(dom) {
@@ -105,7 +106,7 @@ export const schema = new Schema({
         const a = node.attrs;
         if (a.css != null) {
           const al = { center: 'center', right: 'right', both: 'justify', left: 'left' }[a.align];
-          return ['p', { class: 'sp', style: a.css + (al ? `;text-align:${al}` : ''), 'data-bu': a.bullet || null }, 0];
+          return ['p', { class: 'sp', style: a.css + (al ? `;text-align:${al}` : '') }, 0];
         }
         return ['p', { class: `ps-${(a.style || '').replace(/[^\w-]/g, '_') || 'default'}`, style: paraStyle(a) || null }, 0];
       },
@@ -190,6 +191,27 @@ export const schema = new Schema({
     },
   },
   marks: {
+    // The first ones are the outer elements: an underline takes the colour of what
+    // is around it, and raised text is smaller than that.
+    color: {
+      attrs: { map: { default: {} } },
+      parseDOM: [
+        { tag: 'span[data-c]', getAttrs: (dom) => ({ map: json(dom.getAttribute('data-c'), {}) }) },
+        { style: 'color', getAttrs: (v) => { const h = cssHex(v); return h ? { map: { 'w:val': h } } : false; } },
+      ],
+      toDOM: (m) => { const v = m.attrs.map['w:val']; return ['span', { style: isHex(v) ? `color:#${v}` : null }]; },
+    },
+    font: {
+      attrs: { map: { default: {} } },
+      parseDOM: [{ tag: 'span[data-f]', getAttrs: (dom) => ({ map: json(dom.getAttribute('data-f'), {}) }) }, { style: 'font-family', getAttrs: (v) => { const f = v.split(',')[0].replace(/["']/g, '').trim(); return f && !/^(inherit|initial|serif|sans-serif|monospace)$/.test(f) ? { map: { 'w:ascii': f, 'w:hAnsi': f, 'w:eastAsia': f, 'w:cs': f } } : false; } }],
+      toDOM: (m) => ['span', { style: `font-family:${fontFamily(m.attrs.map)}` }],
+    },
+    size: {
+      attrs: { pt: { default: 11 } },
+      parseDOM: [{ style: 'font-size', getAttrs: (v) => { const pt = cssPt(v); return pt ? { pt } : false; } }],
+      // on a slide, text can be shrunk to fit its box (--fs)
+      toDOM: (m) => ['span', { style: `font-size:calc(${Number(m.attrs.pt) || 11}pt * var(--fs, 1))` }],
+    },
     bold: {
       attrs: { on: { default: true } },
       parseDOM: [{ tag: 'b' }, { tag: 'strong' }, { style: 'font-weight', getAttrs: (v) => (/^(bold(er)?|[5-9]\d\d)$/.test(v) ? {} : false) }],
@@ -200,6 +222,11 @@ export const schema = new Schema({
       parseDOM: [{ tag: 'i' }, { tag: 'em' }, { style: 'font-style=italic' }],
       toDOM: (m) => ['span', { style: `font-style:${m.attrs.on ? 'italic' : 'normal'}` }],
     },
+    highlight: {
+      attrs: { val: { default: 'yellow' } },
+      parseDOM: [{ tag: 'span[data-hl]', getAttrs: (dom) => ({ val: dom.getAttribute('data-hl') }) }],
+      toDOM: (m) => ['span', { style: HIGHLIGHT[m.attrs.val] ? `background-color:${HIGHLIGHT[m.attrs.val]}` : null }],
+    },
     underline: {
       attrs: { val: { default: 'single' } },
       parseDOM: [{ tag: 'u' }, { style: 'text-decoration', getAttrs: (v) => (v.includes('underline') ? {} : false) }],
@@ -209,29 +236,6 @@ export const schema = new Schema({
       attrs: { on: { default: true } },
       parseDOM: [{ tag: 's' }, { tag: 'strike' }, { tag: 'del' }, { style: 'text-decoration', getAttrs: (v) => (v.includes('line-through') ? {} : false) }],
       toDOM: (m) => ['span', { class: m.attrs.on ? 'strike' : null }],
-    },
-    color: {
-      attrs: { map: { default: {} } },
-      parseDOM: [
-        { tag: 'span[data-c]', getAttrs: (dom) => ({ map: json(dom.getAttribute('data-c'), {}) }) },
-        { style: 'color', getAttrs: (v) => { const h = cssHex(v); return h ? { map: { 'w:val': h } } : false; } },
-      ],
-      toDOM: (m) => { const v = m.attrs.map['w:val']; return ['span', { style: isHex(v) ? `color:#${v}` : null }]; },
-    },
-    highlight: {
-      attrs: { val: { default: 'yellow' } },
-      parseDOM: [{ tag: 'span[data-hl]', getAttrs: (dom) => ({ val: dom.getAttribute('data-hl') }) }],
-      toDOM: (m) => ['span', { style: HIGHLIGHT[m.attrs.val] ? `background-color:${HIGHLIGHT[m.attrs.val]}` : null }],
-    },
-    size: {
-      attrs: { pt: { default: 11 } },
-      parseDOM: [{ style: 'font-size', getAttrs: (v) => { const pt = cssPt(v); return pt ? { pt } : false; } }],
-      toDOM: (m) => ['span', { style: `font-size:${m.attrs.pt}pt` }],
-    },
-    font: {
-      attrs: { map: { default: {} } },
-      parseDOM: [{ tag: 'span[data-f]', getAttrs: (dom) => ({ map: json(dom.getAttribute('data-f'), {}) }) }, { style: 'font-family', getAttrs: (v) => { const f = v.split(',')[0].replace(/["']/g, '').trim(); return f && !/^(inherit|initial|serif|sans-serif|monospace)$/.test(f) ? { map: { 'w:ascii': f, 'w:hAnsi': f, 'w:eastAsia': f, 'w:cs': f } } : false; } }],
-      toDOM: (m) => ['span', { style: `font-family:${fontFamily(m.attrs.map)}` }],
     },
     sup: { excludes: 'sub', parseDOM: [{ tag: 'sup' }], toDOM: () => ['sup', 0] },
     sub: { excludes: 'sup', parseDOM: [{ tag: 'sub' }], toDOM: () => ['sub', 0] },
@@ -248,7 +252,7 @@ export const schema = new Schema({
     rprx: {
       attrs: { xml: { default: '' } },
       parseDOM: [{ tag: 'span[data-rprx]', getAttrs: (dom) => (same(dom) ? { xml: dom.getAttribute('data-rprx') } : false) }],
-      toDOM: (m) => ['span', { class: /w:rStyle w:val="Hyperlink"/.test(m.attrs.xml) ? 'link' : null }],
+      toDOM: (m) => ['span', { class: /w:rStyle w:val="Hyperlink"/.test(m.attrs.xml) ? 'link' : m.attrs.xml.includes('<a:hlinkClick') ? 'hlink' : null }],
     },
   },
 });
@@ -287,6 +291,7 @@ export const clipboardSerializer = new DOMSerializer(
     ...base.marks,
     color: (m) => withData(schema.marks.color.spec.toDOM(m), { 'data-c': JSON.stringify(m.attrs.map) }),
     highlight: (m) => withData(schema.marks.highlight.spec.toDOM(m), { 'data-hl': m.attrs.val }),
+    size: (m) => ['span', { style: `font-size:${Number(m.attrs.pt) || 11}pt` }],
     font: (m) => withData(schema.marks.font.spec.toDOM(m), { 'data-f': JSON.stringify(m.attrs.map) }),
     link: (m) => withData(schema.marks.link.spec.toDOM(m), { 'data-t': JSON.stringify(m.attrs), ...doc() }),
     rprx: (m) => withData(schema.marks.rprx.spec.toDOM(m), { 'data-rprx': m.attrs.xml, ...doc() }),

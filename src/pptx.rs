@@ -95,6 +95,7 @@ pub struct PptDoc {
     themes: HashMap<String, Theme>,
     media: Vec<NewMedia>,
     next_new: usize,
+    table_styles: Option<xml::Doc>,
 }
 
 // ---------------------------------------------------------------- text levels
@@ -115,10 +116,23 @@ struct Lvl {
     indent: Option<i64>,
     /// Some(None): no bullet; Some(Some(c)): this bullet ("#" numbers the paragraphs)
     bu: Option<Option<String>>,
+    /// how they are numbered (arabicPeriod, alphaLcParenR, ...), and from where
+    num: String,
+    start: i64,
     bu_font: Option<String>,
-    spc_bef: Option<f64>,
-    spc_aft: Option<f64>,
+    /// its own colour, and its size against the text
+    bu_color: Option<String>,
+    bu_size: Option<f64>,
+    spc_bef: Option<Gap>,
+    spc_aft: Option<Gap>,
     ln: Option<f64>,
+}
+
+/// Space between paragraphs: points, or a share of the line.
+#[derive(Clone, Copy, Debug)]
+enum Gap {
+    Points(f64),
+    Lines(f64),
 }
 
 type Levels = Vec<Lvl>;
@@ -180,16 +194,54 @@ impl Ctx<'_> {
         None
     }
 
+    /// A colour with how much of what is under it shows through: 6 or 8 digits.
+    fn paint(&self, holder: &El) -> Option<String> {
+        let c = self.color(holder)?;
+        let alpha = holder
+            .elements()
+            .find_map(|e| e.child("a:alpha"))
+            .and_then(|a| a.attr("val"))
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|v| (v / 100000.0).clamp(0.0, 1.0));
+        Some(match alpha {
+            Some(a) if a < 1.0 => format!("{c}{:02X}", (a * 255.0).round() as u8),
+            _ => c,
+        })
+    }
+
+    /// A gradient, as CSS.
+    fn gradient(&self, g: &El) -> Option<String> {
+        let n = |e: &El, k| e.attr(k).and_then(|v| v.parse::<f64>().ok());
+        let mut stops: Vec<(f64, String)> = g
+            .child("a:gsLst")?
+            .elements()
+            .filter_map(|s| Some((n(s, "pos")? / 1000.0, self.paint(s)?)))
+            .collect();
+        stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if stops.len() < 2 {
+            return stops.pop().map(|s| s.1);
+        }
+        let list: Vec<String> = stops
+            .iter()
+            .map(|(at, c)| format!("#{c} {}%", round2(*at)))
+            .collect();
+        let list = list.join(",");
+        Some(if g.child("a:path").is_some() {
+            format!("radial-gradient({list})")
+        } else {
+            // 0 is from left to right here, from bottom to top in CSS
+            let ang = g.child("a:lin").and_then(|l| n(l, "ang")).unwrap_or(0.0) / 60000.0;
+            format!("linear-gradient({}deg,{list})", round2(ang + 90.0))
+        })
+    }
+
     fn fill(&self, sp_pr: Option<&El>) -> Option<Value> {
         let sp_pr = sp_pr?;
         for c in sp_pr.elements() {
             match c.name.as_str() {
                 "a:noFill" => return Some(json!("none")),
-                "a:solidFill" => return self.color(c).map(Value::from),
-                "a:gradFill" => {
-                    let gs = c.child("a:gsLst")?.elements().next()?;
-                    return self.color(gs).map(Value::from);
-                }
+                "a:solidFill" => return self.paint(c).map(Value::from),
+                "a:gradFill" => return self.gradient(c).map(Value::from),
                 "a:pattFill" => {
                     return c
                         .child("a:fgClr")
@@ -200,6 +252,16 @@ impl Ctx<'_> {
             }
         }
         None
+    }
+
+    /// The colour of text: of a gradient, its first one.
+    fn text_color(&self, rpr: &El) -> Option<String> {
+        rpr.elements().find_map(|c| match c.name.as_str() {
+            "a:solidFill" => self.color(c),
+            "a:gradFill" => self.color(c.child("a:gsLst")?.elements().next()?),
+            "a:pattFill" => self.color(c.child("a:fgClr")?),
+            _ => None,
+        })
     }
 
     fn apply_rpr(&self, l: &mut Lvl, rpr: &El) {
@@ -215,7 +277,7 @@ impl Ctx<'_> {
         if let Some(u) = rpr.attr("u") {
             l.u = Some(u != "none");
         }
-        if let Some(f) = rpr.child("a:solidFill").and_then(|f| self.color(f)) {
+        if let Some(f) = self.text_color(rpr) {
             l.color = Some(f);
         }
         if let Some(f) = rpr
@@ -259,8 +321,21 @@ impl Ctx<'_> {
                 "a:spcAft" => l.spc_aft = spacing(c).or(l.spc_aft),
                 "a:buNone" => l.bu = Some(None),
                 "a:buChar" => l.bu = Some(c.attr("char").map(str::to_string)),
-                "a:buAutoNum" => l.bu = Some(Some("#".into())),
+                "a:buAutoNum" => {
+                    l.bu = Some(Some("#".into()));
+                    l.num = c.attr("type").unwrap_or("arabicPeriod").to_string();
+                    l.start = c.attr("startAt").and_then(|v| v.parse().ok()).unwrap_or(1);
+                }
                 "a:buFont" => l.bu_font = c.attr("typeface").map(str::to_string),
+                "a:buClr" => l.bu_color = self.color(c),
+                "a:buClrTx" => l.bu_color = None,
+                "a:buSzPct" => {
+                    l.bu_size = c
+                        .attr("val")
+                        .and_then(|v| v.trim_end_matches('%').parse::<f64>().ok())
+                        .map(|v| if v > 400.0 { v / 100000.0 } else { v / 100.0 });
+                }
+                "a:buSzTx" | "a:buSzPts" => l.bu_size = None,
                 "a:defRPr" => self.apply_rpr(l, c),
                 _ => {}
             }
@@ -283,19 +358,15 @@ impl Ctx<'_> {
     }
 }
 
-fn spacing(e: &El) -> Option<f64> {
-    if let Some(v) = e
-        .child("a:spcPts")
-        .and_then(|e| e.attr("val"))
-        .and_then(|v| v.parse::<f64>().ok())
-    {
-        return Some(v / 100.0);
-    }
-    // a percentage of the line: about 1.2 × 18pt for body text
-    e.child("a:spcPct")
-        .and_then(|e| e.attr("val"))
-        .and_then(|v| v.parse::<f64>().ok())
-        .map(|v| v / 100000.0 * 18.0)
+fn spacing(e: &El) -> Option<Gap> {
+    let n = |k| {
+        e.child(k)
+            .and_then(|e| e.attr("val"))
+            .and_then(|v| v.parse::<f64>().ok())
+    };
+    n("a:spcPts")
+        .map(|v| Gap::Points(v / 100.0))
+        .or_else(|| n("a:spcPct").map(|v| Gap::Lines(v / 100000.0)))
 }
 
 fn preset_color(name: &str) -> &'static str {
@@ -393,6 +464,25 @@ fn from_hsl(h: f64, s: f64, l: f64) -> (f64, f64, f64) {
     )
 }
 
+fn to_linear(c: f64) -> f64 {
+    let c = c / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(c: f64) -> f64 {
+    let c = c.clamp(0.0, 1.0);
+    255.0
+        * if c <= 0.0031308 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        }
+}
+
 /// Apply a colour's modifiers (lumMod, lumOff, tint, shade, satMod).
 fn modify(base: &str, c: &El) -> String {
     let (mut r, mut g, mut b) = hex_rgb(base);
@@ -412,15 +502,16 @@ fn modify(base: &str, c: &El) -> String {
                 }
                 (r, g, b) = from_hsl(h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
             }
+            // lighter and darker are mixed in linear light, as Office does
             "a:tint" => {
-                r += (255.0 - r) * (1.0 - v);
-                g += (255.0 - g) * (1.0 - v);
-                b += (255.0 - b) * (1.0 - v);
+                for c in [&mut r, &mut g, &mut b] {
+                    *c = to_srgb(to_linear(*c) * v + (1.0 - v));
+                }
             }
             "a:shade" => {
-                r *= v;
-                g *= v;
-                b *= v;
+                for c in [&mut r, &mut g, &mut b] {
+                    *c = to_srgb(to_linear(*c) * v);
+                }
             }
             _ => {}
         }
@@ -525,6 +616,10 @@ impl PptDoc {
         let pres_part = "ppt/presentation.xml";
         let pres = xml::parse(&pkg.read(pres_part)?)?;
         let pres_rels = Rels::parse(pkg.read(&rels_path(pres_part)).ok())?;
+        let table_styles = pres_rels
+            .of_type("/tableStyles")
+            .and_then(|r| pkg.read(&resolve("ppt", &r.target)).ok())
+            .and_then(|b| xml::parse(&b).ok());
         let mut doc = PptDoc {
             pkg,
             pres,
@@ -534,6 +629,7 @@ impl PptDoc {
             themes: HashMap::new(),
             media: Vec::new(),
             next_new: 1,
+            table_styles,
         };
         // masters and their layouts, so that new slides can use any layout
         let masters: Vec<String> = doc
@@ -681,7 +777,7 @@ impl PptDoc {
             .unwrap_or_default();
         Ok(json!({
             "size": {"cx": cx, "cy": cy},
-            "theme": {"major": th.major, "minor": th.minor, "majorEa": th.major_ea, "minorEa": th.minor_ea},
+            "theme": {"major": th.major, "minor": th.minor, "majorEa": th.major_ea, "minorEa": th.minor_ea, "link": th.colors.get("hlink")},
             "layouts": layouts,
             "slides": slides,
         }))
@@ -724,7 +820,7 @@ impl PptDoc {
                 layout: None,
                 master: None,
             };
-            if let Some(v) = self.shape(e, ctx, &src, false) {
+            if let Some(v) = self.shape(e, ctx, &src, false, (1.0, 1.0)) {
                 out.push(v);
             }
         }
@@ -750,8 +846,6 @@ impl PptDoc {
 
     fn slide_model(&self, s: &Slide) -> Value {
         let ctx = self.ctx_for(&s.layout);
-        let layout = self.parts.get(&s.layout);
-        let master = self.master_of(&s.layout);
         let dir = s
             .part
             .as_deref()
@@ -760,13 +854,14 @@ impl PptDoc {
         let src = Src {
             dir: &dir,
             rels: &s.rels,
-            layout,
-            master,
+            layout: self.parts.get(&s.layout),
+            master: self.master_of(&s.layout),
         };
         let mut shapes = Vec::new();
         if let Some(tree) = s.doc.root.child("p:cSld").and_then(|c| c.child("p:spTree")) {
-            for e in tree.elements().filter(|e| is_shape(&e.name)) {
-                if let Some(v) = self.shape(e, &ctx, &src, true) {
+            for (nth, e) in tree.elements().filter(|e| is_shape(&e.name)).enumerate() {
+                if let Some(mut v) = self.shape(e, &ctx, &src, true, (1.0, 1.0)) {
+                    v["n"] = json!(nth);
                     shapes.push(v);
                 }
             }
@@ -782,15 +877,13 @@ impl PptDoc {
     }
 
     /// One shape as JSON. `own` is true for the slide's own shapes, which can be edited.
-    fn shape(&self, e: &El, ctx: &Ctx, src: &Src, own: bool) -> Option<Value> {
+    /// `scale` is how large a unit of its place is on the slide, across and down.
+    fn shape(&self, e: &El, ctx: &Ctx, src: &Src, own: bool, scale: (f64, f64)) -> Option<Value> {
         let e = if e.name == "mc:AlternateContent" {
             let pick = e.child("mc:Fallback").or_else(|| e.child("mc:Choice"))?;
             let inner = pick.elements().find(|c| is_shape(&c.name))?;
-            let mut v = self.shape(inner, ctx, src, false)?;
-            if own {
-                v["id"] = json!(cnv_id(inner).unwrap_or_default());
-                v["locked"] = json!(true);
-            }
+            let mut v = self.shape(inner, ctx, src, false, scale)?;
+            v["locked"] = json!(true);
             return Some(v);
         } else {
             e
@@ -818,7 +911,6 @@ impl PptDoc {
             .unwrap_or(0.0)
             / 60000.0;
         let mut v = json!({
-            "id": cnv_id(e).unwrap_or_default(),
             "name": e.elements().next().and_then(|nv| nv.child("p:cNvPr")).and_then(|c| c.attr("name")).unwrap_or(""),
             "x": g.x, "y": g.y, "w": g.w, "h": g.h,
             "rot": rot,
@@ -849,6 +941,15 @@ impl PptDoc {
                         .flatten()
                 });
                 v["fill"] = fill.unwrap_or(Value::Null);
+                if let Some(g) = spr.and_then(|s| s.child("a:custGeom")) {
+                    v["paths"] = json!(free_paths(g, x.and_then(geom_of).unwrap_or_default()));
+                }
+                if let Some(key) = spr
+                    .and_then(|s| s.child("a:blipFill"))
+                    .and_then(|b| blip_key(b, src.dir, src.rels))
+                {
+                    v["fillImg"] = json!(key);
+                }
                 v["line"] = line_of(spr, style, ctx);
                 if e.name == "p:sp" {
                     if let Some(tb) = e.child("p:txBody") {
@@ -888,6 +989,12 @@ impl PptDoc {
                 if let Some(tbl) = data.and_then(|d| d.child("a:tbl")) {
                     v["kind"] = json!("table");
                     v["table"] = self.table(tbl, ctx);
+                    // its real size: PowerPoint goes by the columns and rows, not the frame
+                    let (w, h) = table_size(tbl);
+                    if w > 0 && h > 0 {
+                        v["w"] = json!(w);
+                        v["h"] = json!(h);
+                    }
                 } else {
                     v["kind"] = json!("other");
                     v["what"] = json!(if uri.contains("chart") {
@@ -927,17 +1034,10 @@ impl PptDoc {
                     ),
                     None => (g, g),
                 };
-                let sx = if ch.w > 0 {
-                    off.w as f64 / ch.w as f64
-                } else {
-                    1.0
-                };
-                let sy = if ch.h > 0 {
-                    off.h as f64 / ch.h as f64
-                } else {
-                    1.0
-                };
-                for c in e.elements().filter(|c| is_shape(&c.name)) {
+                let part = |of: i64, all: i64| if all > 0 { of as f64 / all as f64 } else { 1.0 };
+                let sx = scale.0 * part(off.w, ch.w);
+                let sy = scale.1 * part(off.h, ch.h);
+                for (nth, c) in e.elements().filter(|c| is_shape(&c.name)).enumerate() {
                     if let Some(mut k) = self.shape(
                         c,
                         ctx,
@@ -947,6 +1047,7 @@ impl PptDoc {
                             ..*src
                         },
                         false,
+                        (sx, sy),
                     ) {
                         // into the group's own frame, relative to its corner
                         let f = |k: &Value, n: &str| k[n].as_i64().unwrap_or(0) as f64;
@@ -954,6 +1055,7 @@ impl PptDoc {
                         k["y"] = json!(((f(&k, "y") - ch.y as f64) * sy).round() as i64);
                         k["w"] = json!((f(&k, "w") * sx).round() as i64);
                         k["h"] = json!((f(&k, "h") * sy).round() as i64);
+                        k["n"] = json!(nth);
                         kids.push(k);
                     }
                 }
@@ -1074,21 +1176,36 @@ impl PptDoc {
         let scale = body.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.0);
         let ln_reduce = body.get("lnReduce").and_then(|v| v.as_f64()).unwrap_or(0.0);
 
-        let mut paras = Vec::new();
-        let mut counters = [0usize; 9];
-        for p in tb.elements().filter(|e| e.name == "a:p") {
-            paras.push(self.paragraph(p, &levels, ctx, scale, ln_reduce, &mut counters));
-        }
-        if paras.is_empty() {
-            paras.push(json!({"type": "paragraph", "attrs": {"css": level_css(&levels[0], scale, ln_reduce, true)}}));
-        }
         json!({
             "anchor": anchor,
             "inset": inset,
             "wrap": wrap,
             "vert": vert,
-            "doc": {"type": "doc", "content": paras},
+            "scale": scale,
+            "doc": self.paragraphs(Some(tb), &levels, ctx, scale, ln_reduce),
         })
+    }
+
+    /// The paragraphs of a text body, as a document for the editor.
+    fn paragraphs(
+        &self,
+        body: Option<&El>,
+        levels: &Levels,
+        ctx: &Ctx,
+        scale: f64,
+        ln_reduce: f64,
+    ) -> Value {
+        let mut paras: Vec<Value> = body
+            .into_iter()
+            .flat_map(|b| b.elements())
+            .filter(|e| e.name == "a:p")
+            .map(|p| self.paragraph(p, levels, ctx, scale, ln_reduce))
+            .collect();
+        if paras.is_empty() {
+            paras
+                .push(json!({"type": "paragraph", "attrs": look_of(&levels[0], scale, ln_reduce)}));
+        }
+        json!({"type": "doc", "content": paras})
     }
 
     /// The text styles of the slide's master (or, out of context, of any master).
@@ -1098,15 +1215,7 @@ impl PptDoc {
             .and_then(|m| m.doc.root.child("p:txStyles"))
     }
 
-    fn paragraph(
-        &self,
-        p: &El,
-        levels: &Levels,
-        ctx: &Ctx,
-        scale: f64,
-        ln_reduce: f64,
-        counters: &mut [usize; 9],
-    ) -> Value {
+    fn paragraph(&self, p: &El, levels: &Levels, ctx: &Ctx, scale: f64, ln_reduce: f64) -> Value {
         let ppr = p.child("a:pPr");
         let lvl = ppr
             .and_then(|e| e.attr("lvl"))
@@ -1132,7 +1241,14 @@ impl PptDoc {
                     }
                     content.push(t);
                 }
-                "a:br" => content.push(json!({"type": "hard_break"})),
+                "a:br" => {
+                    let marks = run_marks(c.child("a:rPr"), ctx);
+                    let mut b = json!({"type": "hard_break"});
+                    if !marks.is_empty() {
+                        b["marks"] = json!(marks);
+                    }
+                    content.push(b);
+                }
                 "a:fld" => {
                     let label = c.child("a:t").map(|t| t.text()).unwrap_or_default();
                     content.push(json!({"type": "raw", "attrs": {"xml": c.to_xml(), "label": label, "kind": "field"}}));
@@ -1147,24 +1263,6 @@ impl PptDoc {
         {
             ctx.apply_rpr(&mut l, e);
         }
-        // bullets: none on empty lines; numbers count paragraphs at the same level
-        let bullet = match &l.bu {
-            Some(Some(c)) if !content.is_empty() => {
-                if c == "#" {
-                    counters[lvl] += 1;
-                    for n in counters.iter_mut().skip(lvl + 1) {
-                        *n = 0;
-                    }
-                    Some(format!("{}.", counters[lvl]))
-                } else {
-                    Some(bullet_char(c, l.bu_font.as_deref()))
-                }
-            }
-            _ => None,
-        };
-        if bullet.is_none() {
-            counters[lvl] = 0;
-        }
         // the paragraph's own alignment; the inherited one is part of its look (css)
         let align = ppr.and_then(|p| p.attr("algn")).map(|a| match a {
             "ctr" => "center",
@@ -1172,19 +1270,18 @@ impl PptDoc {
             "just" | "dist" | "justLow" | "thaiDist" => "both",
             _ => "left",
         });
-        let mut attrs = json!({
-            "css": level_css(&l, scale, ln_reduce, content.is_empty()),
-            "lvl": lvl,
-            "align": align,
-        });
-        if let Some(b) = bullet {
-            attrs["bullet"] = json!(b);
-        }
+        let mut attrs = look_of(&l, scale, ln_reduce);
+        attrs["lvl"] = json!(lvl);
+        attrs["align"] = json!(align);
         if let Some(ppr) = ppr {
             attrs["ppr"] = json!(ppr.to_xml());
         }
         if let Some(e) = end {
             attrs["end"] = json!(e.to_xml());
+            if content.is_empty() {
+                // what is typed here looks like this
+                attrs["typed"] = json!(run_marks(end, ctx));
+            }
         }
         let mut v = json!({"type": "paragraph", "attrs": attrs});
         if !content.is_empty() {
@@ -1194,6 +1291,8 @@ impl PptDoc {
     }
 
     fn table(&self, tbl: &El, ctx: &Ctx) -> Value {
+        let pr = tbl.child("a:tblPr");
+        let on = |k| matches!(pr.and_then(|p| p.attr(k)), Some("1") | Some("true"));
         let cols: Vec<i64> = tbl
             .child("a:tblGrid")
             .map(|g| {
@@ -1202,34 +1301,87 @@ impl PptDoc {
                     .collect()
             })
             .unwrap_or_default();
+        let trs: Vec<&El> = tbl.elements().filter(|e| e.name == "a:tr").collect();
+        // the table's style: written in the table, in the file, or known to PowerPoint
+        let id = pr.and_then(|p| p.child("a:tableStyleId")).map(|e| e.text());
+        let known = id.as_deref().and_then(known_table_style);
+        let style = pr
+            .and_then(|p| p.child("a:tableStyle"))
+            .or_else(|| {
+                let id = id.as_deref()?;
+                self.table_styles
+                    .as_ref()?
+                    .root
+                    .elements()
+                    .find(|e| e.attr("styleId") == Some(id))
+            })
+            .or(known.as_ref());
+        let parts = TableParts {
+            style,
+            rows: trs.len(),
+            cols: cols.len(),
+            first_row: on("firstRow"),
+            last_row: on("lastRow"),
+            first_col: on("firstCol"),
+            last_col: on("lastCol"),
+            band_row: on("bandRow"),
+            band_col: on("bandCol"),
+        };
         let mut rows = Vec::new();
-        for tr in tbl.elements().filter(|e| e.name == "a:tr") {
+        for (r, tr) in trs.iter().enumerate() {
             let mut cells = Vec::new();
-            for tc in tr.elements().filter(|e| e.name == "a:tc") {
-                if tc.attr("hMerge") == Some("1") || tc.attr("vMerge") == Some("1") {
+            for (c, tc) in tr.elements().filter(|e| e.name == "a:tc").enumerate() {
+                let on = |k| matches!(tc.attr(k), Some("1") | Some("true"));
+                if on("hMerge") || on("vMerge") {
                     cells.push(json!({"skip": true}));
                     continue;
                 }
-                let text: Vec<String> = tc
-                    .child("a:txBody")
-                    .map(|t| {
-                        t.elements()
-                            .filter(|e| e.name == "a:p")
-                            .map(|p| p.visible_text())
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let fill = tc.child("a:tcPr").and_then(|p| ctx.fill(Some(p)));
+                let n = |k| {
+                    tc.attr(k)
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .unwrap_or(1)
+                        .max(1)
+                };
+                let (span, down) = (n("gridSpan"), n("rowSpan"));
+                let look = parts.look(r, c, down, span, tc.child("a:tcPr"), ctx);
                 cells.push(json!({
-                    "text": text.join("\n"),
-                    "fill": fill,
-                    "span": tc.attr("gridSpan").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1),
-                    "rows": tc.attr("rowSpan").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1),
+                    "text": self.cell_text(tc, &look, ctx),
+                    "fill": look.fill,
+                    "lines": look.lines.iter().map(|l| l.clone().flatten()).collect::<Vec<_>>(),
+                    "span": span,
+                    "rows": down,
                 }));
             }
             rows.push(json!({"h": tr.attr("h").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0), "cells": cells}));
         }
         json!({"cols": cols, "rows": rows})
+    }
+
+    /// A cell's text, like a shape's: `anchor`, `inset`, `doc`.
+    fn cell_text(&self, tc: &El, look: &Look, ctx: &Ctx) -> Value {
+        let pr = tc.child("a:tcPr");
+        let mut levels = new_levels();
+        ctx.apply_list(&mut levels, self.pres.root.child("p:defaultTextStyle"));
+        for l in levels.iter_mut() {
+            l.color = look.color.clone().or(l.color.take());
+            l.latin = look.latin.clone().or(l.latin.take());
+            l.b = look.bold.or(l.b);
+            l.i = look.italic.or(l.i);
+        }
+        let body = tc.child("a:txBody");
+        ctx.apply_list(&mut levels, body.and_then(|b| b.child("a:lstStyle")));
+        let n = |k: &str, d: i64| {
+            pr.and_then(|p| p.attr(k))
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(d)
+        };
+        json!({
+            "anchor": pr.and_then(|p| p.attr("anchor")).unwrap_or("t"),
+            "inset": [n("marL", 91440), n("marT", 45720), n("marR", 91440), n("marB", 45720)],
+            "wrap": true,
+            "vert": pr.and_then(|p| p.attr("vert")).unwrap_or("horz"),
+            "doc": self.paragraphs(body, &levels, ctx, 1.0, 0.0),
+        })
     }
 
     /// The bytes and type of a picture, by the key the model gives it.
@@ -1362,11 +1514,6 @@ fn is_shape(name: &str) -> bool {
     )
 }
 
-fn cnv_id(e: &El) -> Option<String> {
-    let nv = e.elements().find(|c| c.name.starts_with("p:nv"))?;
-    nv.child("p:cNvPr")?.attr("id").map(str::to_string)
-}
-
 fn part_number(p: &str) -> (usize, String) {
     let digits: String = p.chars().filter(|c| c.is_ascii_digit()).collect();
     (digits.parse().unwrap_or(0), p.to_string())
@@ -1378,38 +1525,342 @@ fn blip_key(b: &El, dir: &str, rels: &Rels) -> Option<String> {
     (!r.external).then(|| resolve(dir, &r.target))
 }
 
+/// The outlines of a shape drawn by hand, as SVG paths.
+fn free_paths(geom: &El, size: Geom) -> Vec<Value> {
+    let n = |e: &El, k: &str| e.attr(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    let mut out = Vec::new();
+    for p in geom
+        .child("a:pathLst")
+        .into_iter()
+        .flat_map(|l| l.elements())
+    {
+        let mut d = String::new();
+        let mut at = (0.0, 0.0);
+        for c in p.elements() {
+            let pts: Vec<(f64, f64)> = c.elements().map(|p| (n(p, "x"), n(p, "y"))).collect();
+            let letter = match c.name.as_str() {
+                "a:moveTo" => "M",
+                "a:lnTo" => "L",
+                "a:cubicBezTo" => "C",
+                "a:quadBezTo" => "Q",
+                "a:close" => "Z",
+                "a:arcTo" => {
+                    let (rx, ry) = (n(c, "wR"), n(c, "hR"));
+                    let from = n(c, "stAng") / 60000.0;
+                    let turn = (n(c, "swAng") / 60000.0).clamp(-359.99, 359.99);
+                    let on = |deg: f64| {
+                        let r = deg.to_radians();
+                        (rx * r.cos(), ry * r.sin())
+                    };
+                    let (a, b) = (on(from), on(from + turn));
+                    at = (at.0 + b.0 - a.0, at.1 + b.1 - a.1);
+                    d.push_str(&format!(
+                        "A{rx},{ry} 0 {} {} {},{}",
+                        u8::from(turn.abs() > 180.0),
+                        u8::from(turn > 0.0),
+                        round2(at.0),
+                        round2(at.1)
+                    ));
+                    continue;
+                }
+                _ => continue,
+            };
+            d.push_str(letter);
+            let list: Vec<String> = pts.iter().map(|(x, y)| format!("{x},{y}")).collect();
+            d.push_str(&list.join(" "));
+            at = pts.last().copied().unwrap_or(at);
+        }
+        let off = |k: &str, no: &str| p.attr(k) == Some(no);
+        let or = |v: f64, d: i64| if v > 0.0 { v } else { d as f64 };
+        out.push(json!({
+            "w": or(n(p, "w"), size.w), "h": or(n(p, "h"), size.h), "d": d,
+            "fill": !off("fill", "none"), "line": !off("stroke", "0") && !off("stroke", "false"),
+        }));
+    }
+    out
+}
+
 fn line_of(sp_pr: Option<&El>, style: Option<&El>, ctx: &Ctx) -> Value {
     let ln = sp_pr.and_then(|s| s.child("a:ln"));
-    if let Some(ln) = ln {
-        if ln.child("a:noFill").is_some() {
-            return Value::Null;
-        }
-        let w = ln
-            .attr("w")
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(12700);
-        if let Some(c) = ln.child("a:solidFill").and_then(|f| ctx.color(f)) {
-            return json!({"color": c, "w": w});
-        }
-        if let Some(c) = style
-            .and_then(|s| s.child("a:lnRef"))
-            .filter(|r| r.attr("idx") != Some("0"))
-            .and_then(|r| ctx.color(r))
-        {
-            return json!({"color": c, "w": w});
-        }
+    if ln.is_some_and(|l| l.child("a:noFill").is_some()) {
         return Value::Null;
     }
-    match style
-        .and_then(|s| s.child("a:lnRef"))
-        .filter(|r| r.attr("idx") != Some("0"))
-    {
-        Some(r) => ctx
-            .color(r)
-            .map(|c| json!({"color": c, "w": 12700}))
-            .unwrap_or(Value::Null),
-        None => Value::Null,
+    let of_style = || {
+        let r = style?.child("a:lnRef")?;
+        (r.attr("idx") != Some("0")).then(|| ctx.color(r)).flatten()
+    };
+    let own = ln
+        .and_then(|l| l.child("a:solidFill"))
+        .and_then(|f| ctx.color(f));
+    let Some(color) = own.or_else(of_style) else {
+        return Value::Null;
+    };
+    let w = ln
+        .and_then(|l| l.attr("w"))
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(12700);
+    let mut v = json!({"color": color, "w": w});
+    for (k, name) in [("head", "a:headEnd"), ("tail", "a:tailEnd")] {
+        let end = ln.and_then(|l| l.child(name)).and_then(|e| e.attr("type"));
+        if let Some(t) = end.filter(|t| *t != "none") {
+            v[k] = json!(t);
+        }
     }
+    if let Some(d) = ln
+        .and_then(|l| l.child("a:prstDash"))
+        .and_then(|d| d.attr("val"))
+        .filter(|d| *d != "solid")
+    {
+        v["dash"] = json!(d);
+    }
+    v
+}
+
+/// How one cell of a table is drawn.
+#[derive(Default)]
+struct Look {
+    fill: Option<Value>,
+    /// left, top, right, bottom; `Some(None)` is a line that is switched off
+    lines: [Option<Option<Value>>; 4],
+    color: Option<String>,
+    latin: Option<String>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+}
+
+/// A table's style and the parts of it that are switched on.
+struct TableParts<'a> {
+    style: Option<&'a El>,
+    rows: usize,
+    cols: usize,
+    first_row: bool,
+    last_row: bool,
+    first_col: bool,
+    last_col: bool,
+    band_row: bool,
+    band_col: bool,
+}
+
+impl TableParts<'_> {
+    /// The cell at row `r` and column `c`, `down` rows high and `span` columns wide:
+    /// the style's parts one on top of the other, then the cell's own settings.
+    fn look(
+        &self,
+        r: usize,
+        c: usize,
+        down: usize,
+        span: usize,
+        own: Option<&El>,
+        ctx: &Ctx,
+    ) -> Look {
+        let mut look = Look::default();
+        let (r9, c9) = (self.rows.saturating_sub(1), self.cols.saturating_sub(1));
+        let (to_r, to_c) = ((r + down - 1).min(r9), (c + span - 1).min(c9));
+        // each part with the area it covers: top, left, bottom, right
+        let mut parts = vec![("a:wholeTbl", [0, 0, r9, c9])];
+        let last_row = self.last_row && to_r == r9;
+        let last_col = self.last_col && to_c == c9;
+        if self.band_col && !(self.first_col && c == 0) && !last_col {
+            let n = c - usize::from(self.first_col);
+            let name = if n.is_multiple_of(2) {
+                "a:band1V"
+            } else {
+                "a:band2V"
+            };
+            parts.push((name, [0, c, r9, to_c]));
+        }
+        if self.band_row && !(self.first_row && r == 0) && !last_row {
+            let n = r - usize::from(self.first_row);
+            let name = if n.is_multiple_of(2) {
+                "a:band1H"
+            } else {
+                "a:band2H"
+            };
+            parts.push((name, [r, 0, to_r, c9]));
+        }
+        if last_col {
+            parts.push(("a:lastCol", [0, c, r9, c9]));
+        }
+        if self.first_col && c == 0 {
+            parts.push(("a:firstCol", [0, 0, r9, to_c]));
+        }
+        if last_row {
+            parts.push(("a:lastRow", [r, 0, r9, c9]));
+        }
+        if self.first_row && r == 0 {
+            parts.push(("a:firstRow", [0, 0, to_r, c9]));
+        }
+        for (name, [top, left, bottom, right]) in parts {
+            let Some(part) = self.style.and_then(|s| s.child(name)) else {
+                continue;
+            };
+            if let Some(t) = part.child("a:tcTxStyle") {
+                let on = |k| match t.attr(k) {
+                    Some("on") => Some(true),
+                    Some("off") => Some(false),
+                    _ => None,
+                };
+                look.bold = on("b").or(look.bold);
+                look.italic = on("i").or(look.italic);
+                look.color = ctx.color(t).or(look.color);
+                let font = t.child("a:fontRef").and_then(|f| match f.attr("idx") {
+                    Some("major") => ctx.font("+mj-lt"),
+                    Some("minor") => ctx.font("+mn-lt"),
+                    _ => None,
+                });
+                look.latin = font.or(look.latin);
+            }
+            let Some(st) = part.child("a:tcStyle") else {
+                continue;
+            };
+            let fill = ctx
+                .fill(st.child("a:fill"))
+                .or_else(|| ctx.color(st.child("a:fillRef")?).map(Value::from));
+            look.fill = fill.or(look.fill);
+            if let Some(b) = st.child("a:tcBdr") {
+                let sides = [
+                    if c == left { "a:left" } else { "a:insideV" },
+                    if r == top { "a:top" } else { "a:insideH" },
+                    if to_c == right {
+                        "a:right"
+                    } else {
+                        "a:insideV"
+                    },
+                    if to_r == bottom {
+                        "a:bottom"
+                    } else {
+                        "a:insideH"
+                    },
+                ];
+                for (slot, side) in look.lines.iter_mut().zip(sides) {
+                    let Some(side) = b.child(side) else { continue };
+                    let line = side.child("a:ln").and_then(|l| edge(l, ctx)).or_else(|| {
+                        let l = side.child("a:lnRef")?;
+                        Some(if l.attr("idx") == Some("0") {
+                            None
+                        } else {
+                            ctx.color(l).map(|c| json!({"color": c, "w": 9525}))
+                        })
+                    });
+                    if line.is_some() {
+                        *slot = line;
+                    }
+                }
+            }
+        }
+        if let Some(own) = own {
+            look.fill = ctx.fill(Some(own)).or(look.fill);
+            for (slot, side) in look
+                .lines
+                .iter_mut()
+                .zip(["a:lnL", "a:lnT", "a:lnR", "a:lnB"])
+            {
+                if let Some(line) = own.child(side).and_then(|l| edge(l, ctx)) {
+                    *slot = Some(line);
+                }
+            }
+        }
+        look
+    }
+}
+
+/// A line's colour and width; `Some(None)` when it is switched off.
+fn edge(ln: &El, ctx: &Ctx) -> Option<Option<Value>> {
+    if ln.child("a:noFill").is_some() || ln.attr("w") == Some("0") {
+        return Some(None);
+    }
+    let w = ln
+        .attr("w")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(12700);
+    let c = ln.child("a:solidFill").and_then(|f| ctx.color(f))?;
+    Some(Some(json!({"color": c, "w": w})))
+}
+
+/// The table styles most used, for files that name one without describing it
+/// (python-pptx writes such files; PowerPoint knows its own styles by number).
+fn known_table_style(id: &str) -> Option<El> {
+    let color = match id {
+        "{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}" => "dk1",
+        "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}" => "accent1",
+        "{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}" => "accent2",
+        "{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}" => "accent3",
+        "{00A15C55-8517-42AA-B614-E9B94910E393}" => "accent4",
+        "{7DF18680-E054-41AD-8BC1-D1AEF772440D}" => "accent5",
+        "{93296810-A885-4BE3-A3E7-6D5BEEA58F35}" => "accent6",
+        "{5940675A-B579-460E-94D1-54222C63F5DA}" => "",
+        _ => return None,
+    };
+    let line = |side: &str, w: u32, c: &str| {
+        format!(
+            "<a:{side}><a:ln w=\"{w}\"><a:solidFill><a:schemeClr val=\"{c}\"/></a:solidFill></a:ln></a:{side}>"
+        )
+    };
+    let grid = |c: &str| -> String {
+        ["left", "right", "top", "bottom", "insideH", "insideV"]
+            .iter()
+            .map(|s| line(s, 12700, c))
+            .collect()
+    };
+    let part = |name: &str, text: &str, lines: &str, fill: &str| {
+        format!(
+            "<a:{name}>{text}<a:tcStyle><a:tcBdr>{lines}</a:tcBdr>{fill}</a:tcStyle></a:{name}>"
+        )
+    };
+    let xml = if color.is_empty() {
+        part("wholeTbl", "", &grid("tx1"), "")
+    } else {
+        let fill = |tint: &str| {
+            format!(
+                "<a:fill><a:solidFill><a:schemeClr val=\"{color}\">{tint}</a:schemeClr></a:solidFill></a:fill>"
+            )
+        };
+        let text =
+            |b: &str, c: &str| format!("<a:tcTxStyle{b}><a:schemeClr val=\"{c}\"/></a:tcTxStyle>");
+        let strong = text(" b=\"on\"", "lt1");
+        let band = fill("<a:tint val=\"40000\"/>");
+        [
+            part(
+                "wholeTbl",
+                &text("", "dk1"),
+                &grid("lt1"),
+                &fill("<a:tint val=\"20000\"/>"),
+            ),
+            part("band1H", "", "", &band),
+            part("band1V", "", "", &band),
+            part("lastCol", &strong, "", &fill("")),
+            part("firstCol", &strong, "", &fill("")),
+            part("lastRow", &strong, &line("top", 38100, "lt1"), &fill("")),
+            part(
+                "firstRow",
+                &strong,
+                &line("bottom", 38100, "lt1"),
+                &fill(""),
+            ),
+        ]
+        .concat()
+    };
+    xml::parse_fragment(&format!(
+        "<a:tblStyle xmlns:a=\"{A_NS}\">{xml}</a:tblStyle>"
+    ))
+    .ok()
+}
+
+/// How wide and high a table is, by its columns and rows.
+fn table_size(tbl: &El) -> (i64, i64) {
+    let sum = |list: Vec<&El>, k: &str| {
+        list.iter()
+            .filter_map(|e| e.attr(k).and_then(|v| v.parse::<i64>().ok()))
+            .sum()
+    };
+    let cols = tbl
+        .child("a:tblGrid")
+        .map(|g| g.elements().filter(|e| e.name == "a:gridCol").collect())
+        .unwrap_or_default();
+    (
+        sum(cols, "w"),
+        sum(tbl.elements().filter(|e| e.name == "a:tr").collect(), "h"),
+    )
 }
 
 /// Bullet characters drawn from symbol fonts, as their Unicode look-alikes.
@@ -1432,7 +1883,19 @@ fn bullet_char(c: &str, font: Option<&str>) -> String {
     .to_string()
 }
 
-fn level_css(l: &Lvl, scale: f64, ln_reduce: f64, empty: bool) -> String {
+/// What a paragraph looks like: its CSS and its bullet or numbering.
+fn look_of(l: &Lvl, scale: f64, ln_reduce: f64) -> Value {
+    let mut v = json!({"css": level_css(l, scale, ln_reduce)});
+    match &l.bu {
+        // the page counts them
+        Some(Some(c)) if c == "#" => v["auto"] = json!({"type": l.num, "start": l.start}),
+        Some(Some(c)) => v["bullet"] = json!(bullet_char(c, l.bu_font.as_deref())),
+        _ => {}
+    }
+    v
+}
+
+fn level_css(l: &Lvl, scale: f64, ln_reduce: f64) -> String {
     let mut css = Vec::new();
     let sz = l.sz.unwrap_or(18.0) * scale;
     css.push(format!("font-size:{}pt", round2(sz)));
@@ -1468,17 +1931,30 @@ fn level_css(l: &Lvl, scale: f64, ln_reduce: f64, empty: bool) -> String {
     }
     if let Some(i) = l.indent {
         css.push(format!("text-indent:{}pt", round2(i as f64 / EMU_PT)));
+        if i < 0 {
+            // the bullet stands in the space before the text
+            css.push(format!("--ind:{}pt", round2(-i as f64 / EMU_PT)));
+        }
     }
-    if let Some(b) = l.spc_bef {
-        css.push(format!("padding-top:{}pt", round2(b * scale)));
-    }
-    if let Some(a) = l.spc_aft {
-        css.push(format!("padding-bottom:{}pt", round2(a * scale)));
+    for (side, gap) in [("top", l.spc_bef), ("bottom", l.spc_aft)] {
+        match gap {
+            Some(Gap::Points(v)) => css.push(format!("padding-{side}:{}pt", round2(v * scale))),
+            Some(Gap::Lines(v)) => css.push(format!("padding-{side}:{}em", round2(v * 1.2))),
+            None => {}
+        }
     }
     let ln = l.ln.unwrap_or(1.0) - ln_reduce;
-    css.push(format!("line-height:{}", round2(ln.max(0.5) * 1.2)));
-    if empty {
-        css.push("min-height:1em".into());
+    // single spacing is what the font itself says
+    css.push(if (ln - 1.0).abs() < 0.001 {
+        "line-height:normal".into()
+    } else {
+        format!("line-height:{}", round2(ln.max(0.5) * 1.2))
+    });
+    if let Some(c) = &l.bu_color {
+        css.push(format!("--bu:#{c}"));
+    }
+    if let Some(z) = l.bu_size {
+        css.push(format!("--bs:{}", round2(z)));
     }
     css.join(";")
 }
@@ -1578,7 +2054,7 @@ fn run_marks(rpr: Option<&El>, ctx: &Ctx) -> Vec<Value> {
     if let Some(sz) = rpr.attr("sz").and_then(|v| v.parse::<f64>().ok()) {
         marks.push(json!({"type": "size", "attrs": {"pt": sz / 100.0}}));
     }
-    if let Some(c) = rpr.child("a:solidFill").and_then(|f| ctx.color(f)) {
+    if let Some(c) = ctx.text_color(rpr) {
         marks.push(json!({"type": "color", "attrs": {"map": {"w:val": c}}}));
     }
     let latin = rpr
@@ -1668,7 +2144,9 @@ fn mark<'v>(marks: &'v [Value], ty: &str) -> Option<&'v Value> {
 impl PptDoc {
     /// Build the .pptx. `edit` lists the slides in their new order, each with all of
     /// its shapes in z-order: `{"slides": [{"key", "copyOf"?, "shapes": [...]}]}`.
-    /// A shape with an `id` from the file keeps its XML; `moved` and `text` change it.
+    /// A shape from the file (`n`, counted from the back) keeps its XML; `moved` changes
+    /// its place, and `texts` (`[{"path", "doc"}]`, see `inner`) its text and that of its
+    /// cells and parts.
     /// Shapes the list leaves out are deleted; ones with `new` are added.
     pub fn save(&mut self, edit: &Value) -> Result<Vec<u8>> {
         let list = edit["slides"]
@@ -1744,16 +2222,17 @@ impl PptDoc {
             self.apply_shapes(
                 &mut doc,
                 &mut rels,
+                slide,
                 s["shapes"].as_array().map(Vec::as_slice).unwrap_or(&[]),
                 &ctx,
                 &mut used_media,
             )?;
-            if s.get("hidden").and_then(|v| v.as_bool()) == Some(true) {
-                doc.root.set_attr("show", "0");
-            } else if s.get("hidden").is_some() {
-                doc.root.remove_attr("show");
+            let hidden = doc.root.attr("show") == Some("0");
+            match s["hidden"].as_bool() {
+                Some(true) if !hidden => doc.root.set_attr("show", "0"),
+                Some(false) if hidden => doc.root.remove_attr("show"),
+                _ => {}
             }
-            // pictures added to this slide
             let bytes = doc.to_bytes();
             let rel_bytes = rels.to_bytes_without(&BTreeSet::new());
             if is_copy {
@@ -1769,7 +2248,9 @@ impl PptDoc {
                 );
                 next_sld_id += 1;
             } else {
-                changed.insert(part.clone(), bytes);
+                if doc.root != slide.doc.root {
+                    changed.insert(part.clone(), bytes);
+                }
                 if rels.changed {
                     changed.insert(rels_path(&part), rel_bytes);
                 }
@@ -1809,7 +2290,9 @@ impl PptDoc {
 
         // the new order
         if let Some(lst) = pres.root.child_mut("p:sldIdLst") {
-            lst.children = sld_ids.into_iter().map(Node::El).collect();
+            if !lst.elements().eq(sld_ids.iter()) {
+                lst.children = sld_ids.into_iter().map(Node::El).collect();
+            }
         } else if !sld_ids.is_empty() {
             let lst = El {
                 name: "p:sldIdLst".into(),
@@ -1826,7 +2309,9 @@ impl PptDoc {
                 .unwrap_or(0);
             pres.root.children.insert(at, Node::El(lst));
         }
-        changed.insert("ppt/presentation.xml".into(), pres.to_bytes());
+        if pres.root != self.pres.root {
+            changed.insert("ppt/presentation.xml".into(), pres.to_bytes());
+        }
         if pres_rels.changed {
             changed.insert(
                 rels_path("ppt/presentation.xml"),
@@ -1851,6 +2336,7 @@ impl PptDoc {
         &self,
         doc: &mut xml::Doc,
         rels: &mut Rels,
+        slide: &Slide,
         shapes: &[Value],
         ctx: &Ctx,
         used_media: &mut BTreeSet<String>,
@@ -1862,23 +2348,21 @@ impl PptDoc {
             .child_mut("p:cSld")
             .and_then(|c| c.child_mut("p:spTree"))
             .ok_or_else(|| anyhow!("slide has no shape tree"))?;
-        let old: Vec<Node> = std::mem::take(&mut tree.children);
+        let count = tree.elements().filter(|e| is_shape(&e.name)).count();
+        let as_it_was = |(i, s): (usize, &Value)| {
+            s["n"].as_u64() == Some(i as u64)
+                && s["moved"].as_bool() != Some(true)
+                && s["texts"].as_array().is_none_or(Vec::is_empty)
+        };
+        if shapes.len() == count && shapes.iter().enumerate().all(as_it_was) {
+            return Ok(());
+        }
         let mut head = Vec::new();
         let mut tail = Vec::new();
-        let mut by_id: HashMap<String, El> = HashMap::new();
-        for n in old {
+        let mut old: Vec<Option<El>> = Vec::new();
+        for n in std::mem::take(&mut tree.children) {
             match n {
-                Node::El(e) if is_shape(&e.name) => {
-                    let id = if e.name == "mc:AlternateContent" {
-                        e.elements()
-                            .flat_map(|c| c.elements())
-                            .find(|c| is_shape(&c.name))
-                            .and_then(cnv_id)
-                    } else {
-                        cnv_id(&e)
-                    };
-                    by_id.insert(id.unwrap_or_default(), e);
-                }
+                Node::El(e) if is_shape(&e.name) => old.push(Some(e)),
                 Node::El(e) if e.name == "p:nvGrpSpPr" || e.name == "p:grpSpPr" => {
                     head.push(Node::El(e))
                 }
@@ -1886,28 +2370,50 @@ impl PptDoc {
                 Node::Text(_) => {}
             }
         }
-        let mut out = head;
+        let mut out: Vec<(Option<usize>, El)> = Vec::new(); // with its place in the file
         for s in shapes {
             if s["new"].as_bool() == Some(true) {
                 max_id += 1;
                 let x = self.new_shape(s, max_id, rels, used_media)?;
-                out.push(Node::El(xml::parse_fragment(&x)?));
+                out.push((None, xml::parse_fragment(&x)?));
                 continue;
             }
-            let id = s["id"].as_str().unwrap_or("");
-            let Some(mut e) = by_id.remove(id) else {
+            let n = s["n"].as_u64().map(|n| n as usize);
+            let Some(mut e) = n.and_then(|n| old.get_mut(n)?.take()) else {
                 continue;
             };
             if s["moved"].as_bool() == Some(true) {
                 set_geom(&mut e, s);
             }
-            if let Some(d) = s.get("doc").filter(|_| s["text"].as_bool() == Some(true)) {
-                set_text(&mut e, d, ctx)?;
+            for t in s["texts"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+                let path = t["path"].as_str().unwrap_or("");
+                let holder = inner(&mut e, path)
+                    .ok_or_else(|| anyhow!("no text at \"{path}\" in this shape"))?;
+                set_text(holder, &t["doc"], ctx)?;
             }
-            out.push(Node::El(e));
+            out.push((n, e));
         }
-        out.extend(tail);
-        tree.children = out;
+        // Shapes the page was never shown stay where they were: after the one before them.
+        let dir = slide.part.as_deref().map(dir_of).unwrap_or_default();
+        let src = Src {
+            dir: &dir,
+            rels: &slide.rels,
+            layout: self.parts.get(&slide.layout),
+            master: self.master_of(&slide.layout),
+        };
+        for (n, e) in old.into_iter().enumerate() {
+            let Some(e) = e else { continue };
+            if self.shape(&e, ctx, &src, true, (1.0, 1.0)).is_some() {
+                continue; // deleted
+            }
+            let before = |(at, _): &(Option<usize>, El)| at.is_some_and(|a| a < n);
+            let at = out.iter().rposition(before).map_or(0, |i| i + 1);
+            out.insert(at, (Some(n), e));
+        }
+        tree.children = head;
+        tree.children
+            .extend(out.into_iter().map(|(_, e)| Node::El(e)));
+        tree.children.extend(tail);
         Ok(())
     }
 
@@ -2009,6 +2515,80 @@ fn set_geom(e: &mut El, s: &Value) {
     };
     set(x, "a:off", ("x", n("x")), ("y", n("y")));
     set(x, "a:ext", ("cx", n("w")), ("cy", n("h")));
+    // a table is as large as its columns and rows
+    let (w, h) = (s["w"].as_i64().unwrap_or(0), s["h"].as_i64().unwrap_or(0));
+    if let Some(tbl) = e
+        .child_mut("a:graphic")
+        .and_then(|g| g.child_mut("a:graphicData"))
+        .and_then(|d| d.child_mut("a:tbl"))
+    {
+        let (tw, th) = table_size(tbl);
+        for c in tbl.children.iter_mut() {
+            let Node::El(c) = c else { continue };
+            if c.name == "a:tr" {
+                stretch(c, "h", h, th);
+            } else if c.name == "a:tblGrid" {
+                for g in c.children.iter_mut() {
+                    if let Node::El(g) = g {
+                        stretch(g, "w", w, tw);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Make one column or row larger or smaller along with its table.
+fn stretch(e: &mut El, k: &str, to: i64, from: i64) {
+    if to > 0
+        && from > 0
+        && to != from
+        && let Some(v) = e.attr(k).and_then(|v| v.parse::<f64>().ok())
+    {
+        let v = (v * to as f64 / from as f64).round() as i64;
+        e.set_attr(k, &v.to_string());
+    }
+}
+
+/// The part of a shape that holds a text. `g2` is the third shape of a group, `c1,3`
+/// the fourth cell in the second row of a table; `g2/c1,3` is a cell in a group.
+fn inner<'a>(e: &'a mut El, path: &str) -> Option<&'a mut El> {
+    let mut at = e;
+    for step in path.split('/').filter(|s| !s.is_empty()) {
+        if let Some(n) = step.strip_prefix('g') {
+            let n: usize = n.parse().ok()?;
+            at = at
+                .children
+                .iter_mut()
+                .filter_map(|n| match n {
+                    Node::El(e) if is_shape(&e.name) => Some(e),
+                    _ => None,
+                })
+                .nth(n)?;
+        } else {
+            let (r, c) = step.strip_prefix('c')?.split_once(',')?;
+            let tbl = at
+                .child_mut("a:graphic")?
+                .child_mut("a:graphicData")?
+                .child_mut("a:tbl")?;
+            at = nth_mut(
+                nth_mut(tbl, "a:tr", r.parse().ok()?)?,
+                "a:tc",
+                c.parse().ok()?,
+            )?;
+        }
+    }
+    Some(at)
+}
+
+fn nth_mut<'a>(e: &'a mut El, name: &str, n: usize) -> Option<&'a mut El> {
+    e.children
+        .iter_mut()
+        .filter_map(|c| match c {
+            Node::El(c) if c.name == name => Some(c),
+            _ => None,
+        })
+        .nth(n)
 }
 
 fn ensure_xfrm(p: &mut El) -> &mut El {
@@ -2018,7 +2598,7 @@ fn ensure_xfrm(p: &mut El) -> &mut El {
     p.child_mut("a:xfrm").unwrap()
 }
 
-/// Replace a shape's paragraphs, keeping its text frame settings.
+/// Replace the paragraphs of a shape or a table cell, keeping its text frame settings.
 fn set_text(e: &mut El, d: &Value, ctx: &Ctx) -> Result<()> {
     let mut paras = String::new();
     for p in d["content"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
@@ -2029,14 +2609,24 @@ fn set_text(e: &mut El, d: &Value, ctx: &Ctx) -> Result<()> {
     }
     let wrapped = format!("<x xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\">{paras}</x>");
     let parsed = xml::parse_fragment(&wrapped)?;
-    if e.child("p:txBody").is_none() {
-        e.children.push(Node::El(
-            El::new("p:txBody")
-                .with_child(El::new("a:bodyPr"))
-                .with_child(El::new("a:lstStyle")),
-        ));
+    let cell = e.name == "a:tc";
+    let name = if cell { "a:txBody" } else { "p:txBody" };
+    if e.child(name).is_none() {
+        let body = El::new(name)
+            .with_child(El::new("a:bodyPr"))
+            .with_child(El::new("a:lstStyle"));
+        // first in a cell, last in a shape (but for its extensions)
+        let at = if cell {
+            0
+        } else {
+            e.children
+                .iter()
+                .position(|n| matches!(n, Node::El(c) if c.name == "p:extLst"))
+                .unwrap_or(e.children.len())
+        };
+        e.children.insert(at, Node::El(body));
     }
-    let tb = e.child_mut("p:txBody").unwrap();
+    let tb = e.child_mut(name).unwrap();
     tb.children
         .retain(|n| !matches!(n, Node::El(c) if c.name == "a:p"));
     // drop the namespace declarations of the wrapper from the new paragraphs
@@ -2082,18 +2672,30 @@ fn write_para(p: &Value, ctx: &Ctx, out: &mut String) -> Result<()> {
     if !ppr.attrs.is_empty() || !ppr.children.is_empty() {
         out.push_str(&ppr.to_xml());
     }
-    for item in p["content"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+    let content = p["content"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    for item in content {
+        let marks = item["marks"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         match item["type"].as_str() {
-            Some("text") => {
-                let marks = item["marks"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            Some(t @ ("text" | "tab")) => {
                 out.push_str("<a:r>");
-                out.push_str(&run_rpr(marks, ctx)?);
+                if !marks.is_empty() {
+                    out.push_str(&run_rpr(marks, ctx)?.to_xml());
+                }
                 out.push_str("<a:t>");
-                esc_text(item["text"].as_str().unwrap_or(""), out);
+                let text = if t == "tab" {
+                    "\t"
+                } else {
+                    item["text"].as_str().unwrap_or("")
+                };
+                esc_text(text, out);
                 out.push_str("</a:t></a:r>");
             }
-            Some("hard_break") => out.push_str("<a:br/>"),
-            Some("tab") => out.push_str("<a:r><a:t>\t</a:t></a:r>"),
+            Some("hard_break") if marks.is_empty() => out.push_str("<a:br/>"),
+            Some("hard_break") => {
+                out.push_str("<a:br>");
+                out.push_str(&run_rpr(marks, ctx)?.to_xml());
+                out.push_str("</a:br>");
+            }
             Some("raw") => {
                 if let Some(x) = item["attrs"]["xml"].as_str() {
                     let mut e = xml::parse_fragment(&format!(
@@ -2112,7 +2714,14 @@ fn write_para(p: &Value, ctx: &Ctx, out: &mut String) -> Result<()> {
             _ => {}
         }
     }
-    if let Some(e) = a["end"].as_str().filter(|s| !s.is_empty())
+    if content.is_empty()
+        && let Some(marks) = a["typed"].as_array()
+    {
+        // an empty line keeps the look it would be typed in
+        let mut end = run_rpr(marks, ctx)?;
+        end.name = "a:endParaRPr".into();
+        out.push_str(&end.to_xml());
+    } else if let Some(e) = a["end"].as_str().filter(|s| !s.is_empty())
         && let Ok(f) = xml::parse_fragment(&format!("<x xmlns:a=\"{A_NS}\">{e}</x>"))
         && let Some(mut el) = f.elements().next().cloned()
     {
@@ -2124,7 +2733,7 @@ fn write_para(p: &Value, ctx: &Ctx, out: &mut String) -> Result<()> {
 }
 
 /// A run's a:rPr: the original one, changed where the editor's marks differ from it.
-fn run_rpr(marks: &[Value], ctx: &Ctx) -> Result<String> {
+fn run_rpr(marks: &[Value], ctx: &Ctx) -> Result<El> {
     let mut rpr = match mark(marks, "rprx").and_then(|m| m["attrs"]["xml"].as_str()) {
         Some(x) => {
             let f =
@@ -2135,6 +2744,8 @@ fn run_rpr(marks: &[Value], ctx: &Ctx) -> Result<String> {
                 .cloned()
                 .unwrap_or_else(|| El::new("a:rPr"));
             strip_ns(&mut e);
+            // typed on an empty line, whose look is that of its end mark
+            e.name = "a:rPr".into();
             e
         }
         None => El::new("a:rPr")
@@ -2191,7 +2802,7 @@ fn run_rpr(marks: &[Value], ctx: &Ctx) -> Result<String> {
     let want = mark(marks, "color")
         .and_then(|m| m["attrs"]["map"]["w:val"].as_str())
         .map(|s| s.to_uppercase());
-    let have = rpr.child("a:solidFill").and_then(|f| ctx.color(f));
+    let have = ctx.text_color(&rpr);
     if want != have {
         rpr.children
             .retain(|n| !matches!(n, Node::El(c) if FILLS.contains(&c.name.as_str())));
@@ -2222,7 +2833,7 @@ fn run_rpr(marks: &[Value], ctx: &Ctx) -> Result<String> {
     let mut kids: Vec<El> = rpr.elements().cloned().collect();
     kids.sort_by_key(|c| order(&c.name));
     rpr.children = kids.into_iter().map(Node::El).collect();
-    Ok(rpr.to_xml())
+    Ok(rpr)
 }
 
 fn add_override(ct: &mut xml::Doc, part: &str, typ: &str) {
@@ -2269,6 +2880,17 @@ mod tests {
         assert_eq!(hex6("4472c4"), "4472C4");
         assert_eq!(hex6("red;background:url(http://x)"), "000000");
         assert_eq!(hex6("4472c"), "000000");
+        // the light bands of PowerPoint's usual table
+        let tint = |v: &str| {
+            modify(
+                "5B9BD5",
+                &El::new("a:schemeClr").with_child(El::new("a:tint").with_attr("val", v)),
+            )
+        };
+        assert_eq!(
+            (tint("40000"), tint("20000")),
+            ("D2DEEF".into(), "EAEFF7".into())
+        );
         assert_eq!(css_font("Arial Black"), "\"Arial Black\"");
         assert_eq!(css_font("x\\"), "\"x\"");
         assert_eq!(css_font("a\";b\n:c"), "\"a;b:c\"");
@@ -2327,10 +2949,9 @@ mod tests {
         let first = &m["slides"][0];
         let mut shapes: Vec<Value> = first["shapes"].as_array().unwrap().clone();
         // type a title
-        shapes[0]["text"] = json!(true);
-        shapes[0]["doc"] = json!({"type": "doc", "content": [{"type": "paragraph", "attrs": {"align": "center"}, "content": [
+        shapes[0]["texts"] = json!([{"path": "", "doc": {"type": "doc", "content": [{"type": "paragraph", "attrs": {"align": "center"}, "content": [
             {"type": "text", "text": "你好 offsed", "marks": [{"type": "bold", "attrs": {"on": true}}, {"type": "color", "attrs": {"map": {"w:val": "C00000"}}}]}
-        ]}]});
+        ]}]}}]);
         shapes[0]["moved"] = json!(true);
         shapes[0]["x"] = json!(100000);
         // a new text box
@@ -2385,5 +3006,143 @@ mod tests {
         assert_eq!(d2.slides.len(), 1);
         assert!(!d2.pkg.names.contains(&"ppt/slides/slide1.xml".to_string()));
         assert!(d2.pkg.names.contains(&"ppt/slides/slide2.xml".to_string()));
+    }
+
+    fn deck_with(shapes: &str) -> PptDoc {
+        let d = PptDoc::blank().unwrap();
+        let part = "ppt/slides/slide1.xml";
+        let x = String::from_utf8(d.pkg.read(part).unwrap()).unwrap();
+        let at = x.find("</p:spTree>").unwrap();
+        let x = format!("{}{shapes}{}", &x[..at], &x[at..]);
+        let changed = HashMap::from([(part.to_string(), x.into_bytes())]);
+        let bytes = d.pkg.rebuild(&changed, &[], &HashSet::new()).unwrap();
+        PptDoc::open(bytes).unwrap()
+    }
+    fn slide_xml(bytes: Vec<u8>) -> String {
+        let p = Package::from_bytes(bytes).unwrap();
+        String::from_utf8(p.read("ppt/slides/slide1.xml").unwrap()).unwrap()
+    }
+    fn sp(id: u32, name: &str, text: &str, placed: bool) -> String {
+        let x = if placed {
+            "<a:xfrm><a:off x=\"1\" y=\"2\"/><a:ext cx=\"3\" cy=\"4\"/></a:xfrm>"
+        } else {
+            ""
+        };
+        format!(
+            "<p:sp><p:nvSpPr><p:cNvPr id=\"{id}\" name=\"{name}\"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{x}</p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp>"
+        )
+    }
+
+    #[test]
+    fn shapes_with_the_same_number_or_no_place_are_kept() {
+        let mut d = deck_with(
+            &[
+                sp(9, "a", "one", true),
+                sp(9, "b", "hidden", false),
+                sp(9, "c", "two", true),
+            ]
+            .concat(),
+        );
+        let m = d.model().unwrap();
+        let shapes = m["slides"][0]["shapes"].as_array().unwrap().clone();
+        let n = shapes.len();
+        // nothing changed: the same slide, byte for byte
+        let was = String::from_utf8(d.pkg.read("ppt/slides/slide1.xml").unwrap()).unwrap();
+        let same =
+            json!({"slides": [{"key": m["slides"][0]["key"], "hidden": false, "shapes": shapes}]});
+        assert_eq!(slide_xml(d.save(&same).unwrap()), was);
+        // the last one goes, the first gets a new text, the one in between stays
+        let mut left = shapes[..n - 1].to_vec();
+        left[n - 2]["texts"] = json!([{"path": "", "doc": {"type": "doc", "content": [{"type": "paragraph", "attrs": {}, "content": [{"type": "text", "text": "new"}]}]}}]);
+        let x = slide_xml(
+            d.save(&json!({"slides": [{"key": m["slides"][0]["key"], "shapes": left}]}))
+                .unwrap(),
+        );
+        let at = |t: &str| x.find(&format!("<a:t>{t}</a:t>"));
+        assert!(at("new") < at("hidden") && at("new").is_some(), "{x}");
+        assert_eq!((at("one"), at("two")), (None, None));
+    }
+
+    #[test]
+    fn a_cell_takes_its_look_from_the_table_style() {
+        let table = |id: &str| {
+            format!("<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"5\" name=\"t\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"9\" cy=\"9\"/></p:xfrm><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/table\"><a:tbl><a:tblPr firstRow=\"1\" bandRow=\"1\"><a:tableStyleId>{id}</a:tableStyleId></a:tblPr><a:tblGrid><a:gridCol w=\"100\"/><a:gridCol w=\"300\"/></a:tblGrid>{}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>", "<a:tr h=\"50\"><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr/></a:tc><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody><a:tcPr marL=\"0\"><a:lnR w=\"5\"><a:noFill/></a:lnR><a:solidFill><a:srgbClr val=\"ABCDEF\"/></a:solidFill></a:tcPr></a:tc></a:tr>".repeat(3))
+        };
+        let d = deck_with(&table("{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"));
+        let m = d.model().unwrap();
+        let t = m["slides"][0]["shapes"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        assert_eq!((t["w"].as_i64(), t["h"].as_i64()), (Some(400), Some(150)));
+        let cell = |r: usize, c: usize| &t["table"]["rows"][r]["cells"][c];
+        let accent = d.ctx_for(&d.slides[0].layout).scheme("accent1").unwrap();
+        assert_eq!(cell(0, 0)["fill"], accent);
+        assert_eq!(cell(0, 0)["lines"][3]["w"], 38100);
+        let css = cell(0, 0)["text"]["doc"]["content"][0]["attrs"]["css"]
+            .as_str()
+            .unwrap();
+        assert!(
+            css.contains("font-weight:700") && css.contains("color:#FFFFFF"),
+            "{css}"
+        );
+        assert_ne!(cell(1, 0)["fill"], cell(2, 0)["fill"]); // bands
+        assert_eq!(cell(1, 1)["fill"], "ABCDEF");
+        assert_eq!(cell(1, 1)["lines"][2], Value::Null);
+        assert_eq!(cell(1, 1)["text"]["inset"][0], 0);
+        // a style nobody knows: no lines, no fill
+        let d = deck_with(&table("{00000000-0000-0000-0000-000000000000}"));
+        let m = d.model().unwrap();
+        let t = m["slides"][0]["shapes"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        assert_eq!(t["table"]["rows"][0]["cells"][0]["fill"], Value::Null);
+    }
+
+    #[test]
+    fn groups_in_groups_are_scaled_all_the_way() {
+        let group = |off: &str, inside: &str| {
+            format!(
+                "<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"7\" name=\"g\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>{off}</a:xfrm></p:grpSpPr>{inside}</p:grpSp>"
+            )
+        };
+        let xy = |k: &str, a: &str, b: &str, v: (i64, i64)| {
+            format!("<a:{k} {a}=\"{}\" {b}=\"{}\"/>", v.0, v.1)
+        };
+        let place = |o, e, co, ce| {
+            [
+                xy("off", "x", "y", o),
+                xy("ext", "cx", "cy", e),
+                xy("chOff", "x", "y", co),
+                xy("chExt", "cx", "cy", ce),
+            ]
+            .concat()
+        };
+        let sq = sp(8, "s", "R", true)
+            .replace("x=\"1\" y=\"2\"", "x=\"20\" y=\"10\"")
+            .replace("cx=\"3\" cy=\"4\"", "cx=\"10\" cy=\"10\"");
+        let inner = group(&place((500, 0), (100, 50), (10, 10), (50, 50)), &sq);
+        let outer = group(
+            &place((0, 0), (100_000, 10_000), (500, 0), (1000, 100)),
+            &inner,
+        );
+        let m = deck_with(&outer).model().unwrap();
+        let g = m["slides"][0]["shapes"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()
+            .clone();
+        let at = |v: &Value| ["x", "y", "w", "h"].map(|k| v[k].as_i64().unwrap());
+        assert_eq!(at(&g["children"][0]), [0, 0, 10_000, 5_000]);
+        assert_eq!(
+            at(&g["children"][0]["children"][0]),
+            [2_000, 0, 2_000, 1_000]
+        );
     }
 }

@@ -24,7 +24,7 @@ function chinese(n) {
   if (n < 100) return CN[Math.floor(n / 10)] + '十' + (n % 10 ? CN[n % 10] : '');
   return String(n);
 }
-function format(n, fmt) {
+export function format(n, fmt) {
   switch (fmt) {
     case 'lowerLetter': return letters(n);
     case 'upperLetter': return letters(n).toUpperCase();
