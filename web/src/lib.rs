@@ -277,6 +277,16 @@ impl WordEditor {
     }
 }
 
+/// Fill in a control of a Word form: its XML and `{"text"}`, `{"on"}` or
+/// `{"text", "date"}`. Gives its new attributes as JSON.
+#[wasm_bindgen(js_name = setControl)]
+pub fn set_control(xml: &str, value: &str) -> Result<String, JsError> {
+    let v: serde_json::Value =
+        serde_json::from_str(value).map_err(|e| JsError::new(&format!("bad value: {e}")))?;
+    let new = offsed::docx::controls::set(xml, &v).map_err(err)?;
+    Ok(new.to_string())
+}
+
 /// A PowerPoint file being edited.
 #[wasm_bindgen]
 pub struct SlideEditor {

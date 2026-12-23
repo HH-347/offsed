@@ -11,7 +11,11 @@ use crate::ooxml::{Kind, Package};
 use crate::xml::{self, El, Node, esc_attr, esc_text};
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+pub mod controls;
+mod section;
 
 pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -22,6 +26,7 @@ pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2
 pub(crate) const PKG_REL_NS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const CT_NUMBERING: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
+const CT: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
 const CT_STYLES: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml";
 
 // ---------------------------------------------------------------- relationships
@@ -182,6 +187,13 @@ struct ListIds {
     restarts: Vec<(String, bool)>,
 }
 
+/// A header or a footer: a part of its own, with its own pictures and links.
+struct Side {
+    name: String,
+    doc: xml::Doc,
+    rels: Rels,
+}
+
 pub struct WordDoc {
     pkg: Package,
     part: String,
@@ -196,6 +208,10 @@ pub struct WordDoc {
     lists: ListIds,
     media: Vec<NewMedia>,
     next_media: usize,
+    sides: Vec<Side>,
+    /// headers for left and right pages; how far apart tabs are
+    even_odd: bool,
+    tab_stop: i64,
 }
 
 fn val(e: Option<&El>) -> Option<String> {
@@ -248,7 +264,8 @@ impl WordDoc {
             .rsplit_once('/')
             .map(|(d, _)| format!("{d}/"))
             .unwrap_or_default();
-        let doc = xml::parse(&pkg.read(&part)?).context("could not read the document")?;
+        let mut doc = xml::parse(&pkg.read(&part)?).context("could not read the document")?;
+        hoist(&mut doc.root);
         if doc.root.attr("xmlns:w") != Some(W_NS) {
             bail!("this Word file uses an unusual XML layout that the editor cannot open");
         }
@@ -274,6 +291,16 @@ impl WordDoc {
             .and_then(|b| xml::parse(&b).ok())
             .map(|d| theme_fonts(&d.root))
             .unwrap_or_default();
+        let settings = rels
+            .of_type("/settings")
+            .and_then(|r| pkg.read(&resolve(&dir, &r.target)).ok())
+            .and_then(|b| xml::parse(&b).ok());
+        let set = |k: &str| settings.as_ref().and_then(|s| s.root.child(k));
+        let even_odd = set("w:evenAndOddHeaders").is_some_and(on);
+        let tab_stop = val(set("w:defaultTabStop"))
+            .and_then(|v| v.parse().ok())
+            .filter(|v| *v > 0)
+            .unwrap_or(720);
         let mut w = WordDoc {
             pkg,
             part,
@@ -288,8 +315,12 @@ impl WordDoc {
             lists: ListIds::default(),
             media: Vec::new(),
             next_media: 1,
+            sides: Vec::new(),
+            even_odd,
+            tab_stop,
         };
         w.lists = w.find_list_ids();
+        w.sides = w.read_sides();
         Ok(w)
     }
 
@@ -304,28 +335,87 @@ impl WordDoc {
 
     // ------------------------------------------------------------ reading
 
+    /// The sections in their order: a paragraph's `w:sectPr` ends one, the last one is
+    /// at the end of the body.
+    fn sections(&self) -> Vec<&El> {
+        self.body()
+            .into_iter()
+            .flat_map(|b| b.elements())
+            .filter_map(|e| match e.name.as_str() {
+                "w:sectPr" => Some(e),
+                _ => e.child("w:pPr").and_then(|p| p.child("w:sectPr")),
+            })
+            .collect()
+    }
+
+    fn read_sides(&self) -> Vec<Side> {
+        let mut refs = section::Refs::default();
+        let mut names = BTreeSet::new();
+        for s in self.sections() {
+            section::references(Some(s), &self.rels, &self.dir, &mut refs);
+            names.extend(refs.parts().cloned());
+        }
+        let mut out = Vec::new();
+        for name in names {
+            let doc = self.pkg.read(&name).ok().and_then(|b| xml::parse(&b).ok());
+            let rels = Rels::parse(self.pkg.read(&rels_path(&name)).ok()).ok();
+            if let (Some(mut doc), Some(rels)) = (doc, rels) {
+                hoist(&mut doc.root);
+                out.push(Side { name, doc, rels });
+            }
+        }
+        out
+    }
+
     /// The editor model as JSON: the document plus what the editor needs to show it.
     pub fn model(&self) -> Result<Value> {
+        let reader = Reader::new(&self.rels, "");
         let mut blocks = Vec::new();
-        let mut sect = None;
+        let mut refs = section::Refs::default();
+        let page = |sect: Option<&El>, refs: &mut section::Refs| {
+            section::references(sect, &self.rels, &self.dir, refs);
+            let mut v = section::page_of(sect);
+            v["refs"] = refs.json();
+            v
+        };
+        let mut last = None;
         if let Some(body) = self.body() {
             let els: Vec<&El> = body.elements().collect();
             for (i, el) in els.iter().enumerate() {
                 if el.name == "w:sectPr" && i == els.len() - 1 {
-                    sect = Some(*el);
+                    last = Some(*el);
                     continue;
                 }
-                self.block(el, &mut blocks);
+                let at = blocks.len();
+                reader.block(el, &mut blocks);
+                if let Some(sect) = el.child("w:pPr").and_then(|p| p.child("w:sectPr"))
+                    && let Some(b) = blocks.get_mut(at)
+                {
+                    b["attrs"]["sect"] = page(Some(sect), &mut refs);
+                }
             }
         }
         if blocks.is_empty() {
             blocks.push(json!({"type": "paragraph", "attrs": para_attrs(None)}));
         }
+        let mut sides = Map::new();
+        for s in &self.sides {
+            let reader = Reader::new(&s.rels, &s.name);
+            let mut blocks = Vec::new();
+            for e in s.doc.root.elements() {
+                reader.block(e, &mut blocks);
+            }
+            if blocks.is_empty() {
+                blocks.push(json!({"type": "paragraph", "attrs": para_attrs(None)}));
+            }
+            sides.insert(s.name.clone(), json!({"type": "doc", "content": blocks}));
+        }
         Ok(json!({
             "doc": {"type": "doc", "content": blocks},
-            "page": page_of(sect),
-            "header": self.header_footer(sect, "w:headerReference"),
-            "footer": self.header_footer(sect, "w:footerReference"),
+            "page": page(last, &mut refs),
+            "parts": sides,
+            "evenOdd": self.even_odd,
+            "tab": self.tab_stop,
             "styles": self.styles_model(),
             "numbering": self.numbering_model(),
             "lists": {"bullet": self.lists.bullet, "decimal": self.lists.decimal},
@@ -335,208 +425,6 @@ impl WordDoc {
                 "majorEa": self.theme.major_ea, "minorEa": self.theme.minor_ea,
             },
         }))
-    }
-
-    fn block(&self, el: &El, out: &mut Vec<Value>) {
-        match el.name.as_str() {
-            "w:p" => out.push(self.paragraph(el)),
-            "w:tbl" => match self.table(el) {
-                Some(t) => out.push(t),
-                None => out.push(raw_block(el)),
-            },
-            _ => out.push(raw_block(el)),
-        }
-    }
-
-    fn paragraph(&self, p: &El) -> Value {
-        let mut content = Vec::new();
-        for c in p.elements() {
-            match c.name.as_str() {
-                "w:pPr" | "w:proofErr" => {}
-                "w:r" => self.run(c, None, &mut content),
-                "w:hyperlink" => {
-                    let ok = c.elements().all(|r| r.name == "w:r" && self.run_ok(r));
-                    if ok {
-                        let link = link_mark(c, &self.rels);
-                        for r in c.elements() {
-                            self.run(r, Some(&link), &mut content);
-                        }
-                    } else {
-                        content.push(raw_inline(c));
-                    }
-                }
-                _ => content.push(raw_inline(c)),
-            }
-        }
-        let mut node = json!({"type": "paragraph", "attrs": para_attrs(p.child("w:pPr"))});
-        if !content.is_empty() {
-            node["content"] = Value::Array(content);
-        }
-        node
-    }
-
-    /// Can every child of this run be edited?
-    fn run_ok(&self, r: &El) -> bool {
-        r.elements().all(|c| match c.name.as_str() {
-            "w:rPr"
-            | "w:t"
-            | "w:tab"
-            | "w:cr"
-            | "w:lastRenderedPageBreak"
-            | "w:noBreakHyphen"
-            | "w:softHyphen" => true,
-            "w:br" => matches!(c.attr("w:type"), None | Some("page") | Some("textWrapping")),
-            "w:drawing" => picture(c).is_some(),
-            _ => false,
-        })
-    }
-
-    fn run(&self, r: &El, link: Option<&Value>, out: &mut Vec<Value>) {
-        if !self.run_ok(r) {
-            out.push(raw_inline(r));
-            return;
-        }
-        let mut marks = rpr_marks(r.child("w:rPr"));
-        if let Some(l) = link {
-            marks.push(l.clone());
-        }
-        let with_marks = |mut v: Value| -> Value {
-            if !marks.is_empty() {
-                v["marks"] = Value::Array(marks.clone());
-            }
-            v
-        };
-        for c in r.elements() {
-            match c.name.as_str() {
-                "w:t" => {
-                    let t = c.text();
-                    if !t.is_empty() {
-                        out.push(with_marks(json!({"type": "text", "text": t})));
-                    }
-                }
-                "w:noBreakHyphen" => {
-                    out.push(with_marks(json!({"type": "text", "text": "\u{2011}"})))
-                }
-                "w:softHyphen" => out.push(with_marks(json!({"type": "text", "text": "\u{00AD}"}))),
-                "w:tab" => out.push(with_marks(json!({"type": "tab"}))),
-                "w:cr" => out.push(with_marks(json!({"type": "hard_break"}))),
-                "w:br" => {
-                    if c.attr("w:type") == Some("page") {
-                        out.push(json!({"type": "page_break"}));
-                    } else {
-                        out.push(with_marks(json!({"type": "hard_break"})));
-                    }
-                }
-                "w:drawing" => {
-                    if let Some((rid, cx, cy, alt)) = picture(c) {
-                        out.push(with_marks(json!({"type": "image", "attrs": {
-                            "rid": rid, "cx": cx, "cy": cy, "alt": alt, "xml": c.to_xml(),
-                        }})));
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn table(&self, t: &El) -> Option<Value> {
-        let mut rows = Vec::new();
-        let mut grid = Vec::new();
-        let mut tblpr = String::new();
-        for c in t.elements() {
-            match c.name.as_str() {
-                "w:tblPr" => tblpr = c.to_xml(),
-                "w:tblGrid" => {
-                    grid = c
-                        .elements()
-                        .filter(|g| g.name == "w:gridCol")
-                        .map(|g| {
-                            g.attr("w:w")
-                                .and_then(|w| w.parse::<i64>().ok())
-                                .unwrap_or(0)
-                        })
-                        .collect();
-                }
-                "w:tr" => rows.push(self.row(c)?),
-                _ => return None,
-            }
-        }
-        if rows.is_empty() {
-            return None;
-        }
-        Some(json!({"type": "table", "attrs": {"tblpr": tblpr, "grid": grid}, "content": rows}))
-    }
-
-    fn row(&self, tr: &El) -> Option<Value> {
-        let mut cells = Vec::new();
-        let mut trpr = String::new();
-        for c in tr.elements() {
-            match c.name.as_str() {
-                "w:trPr" => trpr = c.to_xml(),
-                "w:tc" => {
-                    let tcpr = c.child("w:tcPr");
-                    let span = tcpr
-                        .and_then(|p| val(p.child("w:gridSpan")))
-                        .and_then(|v| v.parse::<i64>().ok())
-                        .unwrap_or(1);
-                    let vmerge = tcpr.and_then(|p| p.child("w:vMerge")).map(|m| {
-                        if m.attr("w:val") == Some("restart") {
-                            "restart"
-                        } else {
-                            "continue"
-                        }
-                    });
-                    let width = tcpr
-                        .and_then(|p| p.child("w:tcW"))
-                        .and_then(|w| w.attr("w:w"))
-                        .and_then(|w| w.parse::<i64>().ok());
-                    let mut blocks = Vec::new();
-                    for b in c.elements().filter(|b| b.name != "w:tcPr") {
-                        self.block(b, &mut blocks);
-                    }
-                    if blocks.is_empty() {
-                        blocks.push(json!({"type": "paragraph", "attrs": para_attrs(None)}));
-                    }
-                    cells.push(json!({"type": "table_cell", "attrs": {
-                        "tcpr": tcpr.map(|p| p.to_xml()).unwrap_or_default(),
-                        "colspan": span, "vmerge": vmerge, "w": width,
-                    }, "content": blocks}));
-                }
-                _ => return None,
-            }
-        }
-        if cells.is_empty() {
-            return None;
-        }
-        Some(json!({"type": "table_row", "attrs": {"trpr": trpr}, "content": cells}))
-    }
-
-    fn header_footer(&self, sect: Option<&El>, kind: &str) -> String {
-        let Some(sect) = sect else {
-            return String::new();
-        };
-        let Some(r) = sect
-            .elements()
-            .filter(|e| e.name == kind)
-            .find(|e| e.attr("w:type").unwrap_or("default") == "default")
-            .and_then(|e| e.attr("r:id"))
-            .and_then(|id| self.rels.get(id))
-        else {
-            return String::new();
-        };
-        let Ok(b) = self.pkg.read(&resolve(&self.dir, &r.target)) else {
-            return String::new();
-        };
-        let Ok(d) = xml::parse(&b) else {
-            return String::new();
-        };
-        d.root
-            .elements()
-            .filter(|p| p.name == "w:p")
-            .map(|p| p.visible_text())
-            .filter(|t| !t.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
     }
 
     fn fonts_used(&self) -> Vec<String> {
@@ -589,6 +477,8 @@ impl WordDoc {
                     "w:b" => p.bold = Some(on(c)),
                     "w:i" => p.italic = Some(on(c)),
                     "w:caps" => p.caps = Some(on(c)),
+                    "w:strike" => p.strike = Some(on(c)),
+                    "w:u" => p.under = c.attr("w:val").map(str::to_string),
                     "w:sz" => p.size = c.attr("w:val").and_then(|v| v.parse().ok()),
                     "w:color" => {
                         if let Some(v) = c.attr("w:val").filter(|v| *v != "auto") {
@@ -609,6 +499,14 @@ impl WordDoc {
             }
         }
         if let Some(ppr) = ppr {
+            p.flow.extend(flow_of(ppr));
+            for t in tabs_of(ppr) {
+                p.tabs.retain(|o| o["pos"] != t["pos"]);
+                if t["kind"] != "clear" {
+                    p.tabs.push(t);
+                }
+            }
+            p.frame = frame_of(ppr).or(p.frame.take());
             for c in ppr.elements() {
                 match c.name.as_str() {
                     "w:jc" => p.align = c.attr("w:val").map(str::to_string),
@@ -637,6 +535,9 @@ impl WordDoc {
                         let n = |k: &str| c.attr(k).and_then(|v| v.parse::<i64>().ok());
                         if let Some(v) = n("w:left").or_else(|| n("w:start")) {
                             p.left = Some(v);
+                        }
+                        if let Some(v) = n("w:right").or_else(|| n("w:end")) {
+                            p.right = Some(v);
                         }
                         if let Some(v) = n("w:firstLine") {
                             p.first = Some(v);
@@ -714,7 +615,21 @@ impl WordDoc {
                 );
             }
         }
-        json!({"defaults": base.to_json(), "default": default_id, "list": list})
+        // how characters look by themselves (Strong, a hint in a form, ...)
+        let mut chars = Map::new();
+        if let Some(st) = &self.styles {
+            for s in st
+                .root
+                .elements()
+                .filter(|s| s.name == "w:style" && s.attr("w:type") == Some("character"))
+            {
+                let id = s.attr("w:styleId").unwrap_or_default();
+                let mut p = StyleProps::default();
+                self.style_chain(&st.root, id, &mut Vec::new(), &mut p);
+                chars.insert(id.to_string(), p.to_json());
+            }
+        }
+        json!({"defaults": base.to_json(), "default": default_id, "list": list, "chars": chars})
     }
 
     // ------------------------------------------------------------ numbering
@@ -837,15 +752,37 @@ impl WordDoc {
     // ------------------------------------------------------------ media
 
     /// The bytes of an image in the document (or one added since opening), and its type.
+    /// `rid` is its relationship id, with `part#` before it in a header or footer.
     pub fn media(&self, rid: &str) -> Option<(Vec<u8>, String)> {
-        let rel = self.rels.get(rid)?;
-        let part = resolve(&self.dir, &rel.target);
+        let part = self.pictures().remove(rid)?;
         if let Some(m) = self.media.iter().find(|m| m.part == part) {
             return Some((m.data.clone(), mime_of(&m.ext).to_string()));
         }
         let data = self.pkg.read(&part).ok()?;
         let ext = part.rsplit('.').next().unwrap_or("").to_lowercase();
         Some((data, mime_of(&ext).to_string()))
+    }
+
+    /// The part every picture is in, by the id image nodes have.
+    fn pictures(&self) -> HashMap<String, String> {
+        let mut m = HashMap::new();
+        let main = [("", &self.rels)];
+        let sides = self.sides.iter().map(|s| (s.name.as_str(), &s.rels));
+        for (key, rels) in main.into_iter().chain(sides) {
+            let dir = if key.is_empty() {
+                &self.dir
+            } else {
+                dir_of(key)
+            };
+            for r in rels
+                .list
+                .iter()
+                .filter(|r| !r.external && r.typ.ends_with("/image"))
+            {
+                m.insert(picture_key(key, &r.id), resolve(dir, &r.target));
+            }
+        }
+        m
     }
 
     /// Add a picture; returns its relationship id for an `image` node.
@@ -878,34 +815,129 @@ impl WordDoc {
 
     // ------------------------------------------------------------ writing
 
-    /// Build the .docx for an edited model (`doc` is the editor's document JSON).
+    /// Build the .docx for an edited model. `doc` is the editor's document JSON, with
+    /// `page` when the page of the last section changed, and `parts` with the headers
+    /// and footers that did (`new:header` and `new:footer` for ones there were not).
     pub fn save(&mut self, doc: &Value) -> Result<Vec<u8>> {
-        let mut used_styles = BTreeSet::new();
-        let mut used_nums = BTreeSet::new();
-        let mut used_media = BTreeSet::new();
-        let mut body = String::with_capacity(64 * 1024);
-        let blocks = doc["content"].as_array().cloned().unwrap_or_default();
-        let mut w = Writer {
-            rels: &mut self.rels,
-            used_styles: &mut used_styles,
-            used_nums: &mut used_nums,
-            used_media: &mut used_media,
-            pic_id: 1000,
-        };
-        for b in &blocks {
-            w.block(b, &mut body)?;
+        let mut changed: HashMap<String, Vec<u8>> = HashMap::new();
+        let mut added: Vec<(String, Vec<u8>)> = Vec::new();
+        let mut used = Used::default();
+        let pictures = self.pictures();
+
+        // (one added for an earlier save, which is not there any more)
+        let (names, dir) = (&self.pkg.names, &self.dir);
+        self.rels.list.retain(|r| {
+            r.external
+                || !(r.typ.ends_with("/header") || r.typ.ends_with("/footer"))
+                || names.contains(&resolve(dir, &r.target))
+        });
+
+        // headers and footers
+        let mut new_sides: Vec<(&str, String)> = Vec::new(); // kind, relationship id
+        for (name, d) in doc["parts"].as_object().into_iter().flatten() {
+            let kind = name.strip_prefix("new:");
+            let (part, mut root, decl, mut rels) = match kind {
+                Some(kind) => {
+                    let file = (1..)
+                        .map(|n| format!("{kind}{n}.xml"))
+                        .find(|f| !self.pkg.names.contains(&format!("{}{f}", self.dir)))
+                        .unwrap_or_default();
+                    let tag = if kind == "header" { "w:hdr" } else { "w:ftr" };
+                    let root = El::new(tag).with_attr("xmlns:w", W_NS);
+                    let part = format!("{}{file}", self.dir);
+                    let id = self.rels.add(kind, &file, false);
+                    self.add_override(
+                        &mut changed,
+                        &format!("/{part}"),
+                        &format!("{CT}{kind}+xml"),
+                    )?;
+                    new_sides.push((if kind == "header" { "header" } else { "footer" }, id));
+                    let decl = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";
+                    (part, root, Some(decl.to_string()), Rels::parse(None)?)
+                }
+                None => {
+                    let Some(s) = self.sides.iter().find(|s| s.name == *name) else {
+                        continue;
+                    };
+                    (
+                        name.clone(),
+                        s.doc.root.clone(),
+                        s.doc.decl.clone(),
+                        s.rels.clone(),
+                    )
+                }
+            };
+            let mut w = Writer::new(&part, &mut rels, &pictures, &mut used);
+            let body = w.blocks(d)?;
+            declare(&mut root);
+            root.children.clear();
+            let mut out = decl.map(|d| d + "\r\n").unwrap_or_default();
+            write_root(&root, &body, &mut out);
+            let rp = rels_path(&part);
+            if rels.changed {
+                let bytes = rels.to_bytes_without(&BTreeSet::new());
+                if self.pkg.names.contains(&rp) {
+                    changed.insert(rp, bytes);
+                } else {
+                    added.push((rp, bytes));
+                }
+            }
+            if kind.is_some() {
+                added.push((part, out.into_bytes()));
+            } else {
+                changed.insert(part, out.into_bytes());
+            }
         }
-        if blocks.is_empty() {
-            body.push_str("<w:p/>");
-        }
+
+        let part = self.part.clone();
+        let mut w = Writer::new(&part, &mut self.rels, &pictures, &mut used);
+        w.key = "";
+        let body = w.blocks(doc)?;
+        let used_rids = std::mem::take(&mut w.used_rids);
+        let used_media = std::mem::take(&mut used.media);
+        let (used_styles, used_nums) = (used.styles, used.nums);
 
         // document.xml: same root (namespaces) and final section, new body
         let mut root = self.doc.root.clone();
-        for (p, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
-            let key = format!("xmlns:{p}");
-            if root.attr(&key).is_none() {
-                root.set_attr(&key, ns);
+        declare(&mut root);
+        let mut body = body;
+        let mut last = root
+            .child("w:body")
+            .and_then(|b| b.elements().last())
+            .filter(|e| e.name == "w:sectPr")
+            .cloned();
+        if doc["page"].is_object() {
+            section::apply(
+                last.get_or_insert_with(|| El::new("w:sectPr")),
+                &doc["page"],
+            );
+        }
+        if !new_sides.is_empty() {
+            // the first section has it, the others take it over from there
+            let reference = |kind: &str, id: &str| {
+                El::new(&format!("w:{kind}Reference"))
+                    .with_attr("w:type", "default")
+                    .with_attr("r:id", id)
+            };
+            let first = body.find("<w:sectPr").and_then(|a| {
+                let z = a + body[a..].find("</w:sectPr>")? + "</w:sectPr>".len();
+                Some((a, z))
+            });
+            if let Some((a, z)) = first {
+                let mut s = xml::parse_fragment(&body[a..z])?;
+                for (kind, id) in &new_sides {
+                    section::insert(&mut s, reference(kind, id));
+                }
+                body.replace_range(a..z, &s.to_xml());
+            } else {
+                let s = last.get_or_insert_with(|| El::new("w:sectPr"));
+                for (kind, id) in &new_sides {
+                    section::insert(s, reference(kind, id));
+                }
             }
+        }
+        if let Some(l) = &last {
+            l.write(&mut body);
         }
         let mut out = String::with_capacity(body.len() + 4096);
         if let Some(d) = &self.doc.decl {
@@ -913,9 +945,6 @@ impl WordDoc {
             out.push_str("\r\n");
         }
         write_root_with_body(&root, &body, &mut out);
-
-        let mut changed: HashMap<String, Vec<u8>> = HashMap::new();
-        let mut added: Vec<(String, Vec<u8>)> = Vec::new();
         changed.insert(self.part.clone(), out.into_bytes());
 
         // styles the toolbar used that the file did not have yet
@@ -1016,7 +1045,7 @@ impl WordDoc {
         let used: Vec<&NewMedia> = self
             .media
             .iter()
-            .filter(|m| used_media.contains(&m.rid))
+            .filter(|m| used_media.contains(&m.part))
             .collect();
         let exts: BTreeSet<String> = used.iter().map(|m| m.ext.clone()).collect();
         for ext in exts {
@@ -1031,7 +1060,7 @@ impl WordDoc {
         let dropped: BTreeSet<&str> = self
             .media
             .iter()
-            .filter(|m| !used_media.contains(&m.rid))
+            .filter(|m| !used_rids.contains(&m.rid))
             .map(|m| m.rid.as_str())
             .collect();
 
@@ -1115,10 +1144,20 @@ impl WordDoc {
     }
 }
 
-fn write_root_with_body(root: &El, body: &str, out: &mut String) {
+/// The namespaces that pictures and links the editor writes need.
+fn declare(root: &mut El) {
+    for (p, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
+        let key = format!("xmlns:{p}");
+        if root.attr(&key).is_none() {
+            root.set_attr(&key, ns);
+        }
+    }
+}
+
+fn open_tag(e: &El, out: &mut String) {
     out.push('<');
-    out.push_str(&root.name);
-    for (k, v) in &root.attrs {
+    out.push_str(&e.name);
+    for (k, v) in &e.attrs {
         out.push(' ');
         out.push_str(k);
         out.push_str("=\"");
@@ -1126,32 +1165,33 @@ fn write_root_with_body(root: &El, body: &str, out: &mut String) {
         out.push('"');
     }
     out.push('>');
+}
+
+/// An element with `inner` in place of its content.
+fn write_root(root: &El, inner: &str, out: &mut String) {
+    open_tag(root, out);
+    out.push_str(inner);
+    out.push_str("</");
+    out.push_str(&root.name);
+    out.push('>');
+}
+
+fn write_root_with_body(root: &El, body: &str, out: &mut String) {
+    open_tag(root, out);
     let mut wrote_body = false;
     for n in &root.children {
         match n {
-            Node::El(e) if e.name == "w:body" => {
+            // (some files have more than one; only the first counts)
+            Node::El(e) if e.name == "w:body" && !wrote_body => {
                 wrote_body = true;
-                out.push_str("<w:body>");
-                out.push_str(body);
-                if let Some(Node::El(s)) = e
-                    .children
-                    .iter()
-                    .rev()
-                    .find(|n| matches!(n, Node::El(_)))
-                    .filter(|n| matches!(n, Node::El(s) if s.name == "w:sectPr"))
-                {
-                    s.write(out);
-                }
-                out.push_str("</w:body>");
+                write_root(e, body, out);
             }
             Node::El(e) => e.write(out),
             Node::Text(t) => esc_text(t, out),
         }
     }
     if !wrote_body {
-        out.push_str("<w:body>");
-        out.push_str(body);
-        out.push_str("</w:body>");
+        write_root(&El::new("w:body"), body, out);
     }
     out.push_str("</");
     out.push_str(&root.name);
@@ -1176,7 +1216,648 @@ fn para_attrs(ppr: Option<&El>) -> Value {
         "num": num,
         "ind": g("w:ind").map(attrs_map),
         "spacing": g("w:spacing").map(attrs_map),
+        "flow": ppr.map(flow_of).filter(|f| !f.is_empty()),
+        "tabs": ppr.map(tabs_of).filter(|t| !t.is_empty()),
+        "box": ppr.and_then(frame_of),
     })
+}
+
+/// How a paragraph goes with page breaks, where that is not as usual: `next` keeps it
+/// with the one after it, `lines` keeps it whole, `break` starts a page, `widow`
+/// (false) lets one line stand alone; `snap` (false) takes it off the line grid.
+fn flow_of(ppr: &El) -> Map<String, Value> {
+    [
+        ("w:keepNext", "next"),
+        ("w:keepLines", "lines"),
+        ("w:pageBreakBefore", "break"),
+        ("w:widowControl", "widow"),
+        ("w:snapToGrid", "snap"),
+    ]
+    .iter()
+    .filter_map(|(name, k)| ppr.child(name).map(|e| (k.to_string(), json!(on(e)))))
+    .collect()
+}
+
+/// Tab stops: where, which way text stands at them, and what fills the space.
+fn tabs_of(ppr: &El) -> Vec<Value> {
+    ppr.child("w:tabs")
+        .into_iter()
+        .flat_map(|t| t.elements())
+        .filter_map(|t| {
+            Some(json!({
+                "pos": t.attr("w:pos")?.parse::<i64>().ok()?,
+                "kind": t.attr("w:val").unwrap_or("left"),
+                "fill": t.attr("w:leader").filter(|l| *l != "none"),
+            }))
+        })
+        .collect()
+}
+
+fn is_hex(c: &str) -> bool {
+    c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The lines around something and its shading, as CSS.
+fn frame_of(pr: &El) -> Option<String> {
+    let mut css = String::new();
+    let lines = ["w:pBdr", "w:tcBorders"].iter().find_map(|k| pr.child(k));
+    for side in ["top", "right", "bottom", "left"] {
+        let Some(e) = lines.and_then(|l| {
+            l.child(&format!("w:{side}")).or_else(|| match side {
+                "left" => l.child("w:start"),
+                "right" => l.child("w:end"),
+                _ => None,
+            })
+        }) else {
+            continue;
+        };
+        let kind = e.attr("w:val").unwrap_or("nil");
+        if matches!(kind, "nil" | "none") {
+            css.push_str(&format!("border-{side}:none;"));
+            continue;
+        }
+        let n = |k: &str| e.attr(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+        let style = match kind {
+            "double" | "triple" => "double",
+            k if k.contains("dot") || k.contains("Dot") => "dotted",
+            k if k.contains("dash") || k.contains("Dash") => "dashed",
+            _ => "solid",
+        };
+        let wide = (n("w:sz") / 8.0).clamp(0.25, 12.0) * if style == "double" { 3.0 } else { 1.0 };
+        let color = e.attr("w:color").filter(|c| is_hex(c)).unwrap_or("000000");
+        css.push_str(&format!("border-{side}:{wide}pt {style} #{color};"));
+        if pr.name == "w:pPr" {
+            css.push_str(&format!(
+                "padding-{side}:{}pt;",
+                n("w:space").clamp(0.0, 31.0)
+            ));
+        }
+    }
+    if let Some(fill) = pr
+        .child("w:shd")
+        .and_then(|s| s.attr("w:fill"))
+        .filter(|c| is_hex(c))
+    {
+        css.push_str(&format!("background:#{fill};"));
+    }
+    if pr.name == "w:tcPr" {
+        match val(pr.child("w:vAlign")).as_deref() {
+            Some("center") => css.push_str("vertical-align:middle;"),
+            Some("bottom") => css.push_str("vertical-align:bottom;"),
+            _ => {}
+        }
+    }
+    (!css.is_empty()).then_some(css)
+}
+
+fn dir_of(part: &str) -> &str {
+    part.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// How image nodes name a picture: ids only mean something in their own part.
+fn picture_key(part: &str, rid: &str) -> String {
+    if part.is_empty() {
+        rid.to_string()
+    } else {
+        format!("{part}#{rid}")
+    }
+}
+
+/// Reads one part of the file: the document itself, or a header or footer.
+struct Reader<'a> {
+    rels: &'a Rels,
+    key: &'a str,
+    /// numbers the controls around rows and cells
+    next: Cell<i64>,
+}
+
+/// The marks that say what an inline piece is in: a link, a tracked insertion.
+type Around = Vec<Value>;
+
+impl<'a> Reader<'a> {
+    fn new(rels: &'a Rels, key: &'a str) -> Reader<'a> {
+        Reader {
+            rels,
+            key,
+            next: Cell::new(1),
+        }
+    }
+
+    fn block(&self, el: &El, out: &mut Vec<Value>) {
+        match el.name.as_str() {
+            "w:p" => out.push(self.paragraph(el)),
+            "w:tbl" => out.push(self.table(el).unwrap_or_else(|| raw_block(el))),
+            "w:sdt" => out.push(self.holder(el).unwrap_or_else(|| raw_block(el))),
+            _ => out.push(raw_block(el)),
+        }
+    }
+
+    /// A control around paragraphs or tables.
+    fn holder(&self, el: &El) -> Option<Value> {
+        let content = el.child("w:sdtContent")?;
+        // one with a single line to fill in is shown like one within a line
+        if let Some(p) = self.lifted(el, content, "block") {
+            return Some(p);
+        }
+        let mut blocks = Vec::new();
+        for c in content.elements() {
+            self.block(c, &mut blocks);
+        }
+        if blocks.is_empty() {
+            return None;
+        }
+        let pr = el.child("w:sdtPr");
+        let hint = pr
+            .and_then(|p| p.child("w:showingPlcHdr"))
+            .filter(|e| on(e))
+            .map(|_| content.visible_text());
+        Some(json!({"type": "sdt", "attrs": {
+            "shell": shell_of(el), "title": val(pr.and_then(|p| p.child("w:alias"))),
+            "hint": hint,
+        }, "content": blocks}))
+    }
+
+    /// A control around one paragraph with nothing but its text in it, as a paragraph
+    /// with a control in it; `up` says where the control really is.
+    fn lifted(&self, el: &El, content: &El, up: &str) -> Option<Value> {
+        let mut els = content.elements();
+        let (Some(p), None) = (els.next(), els.next()) else {
+            return None;
+        };
+        let pr = el.child("w:sdtPr")?;
+        let fill = [
+            "w:text",
+            "w:date",
+            "w:dropDownList",
+            "w:comboBox",
+            "w14:checkbox",
+        ];
+        if p.name != "w:p" || !fill.iter().any(|k| pr.child(k).is_some()) {
+            return None;
+        }
+        let mut inner = el.clone();
+        let runs: Vec<Node> = p
+            .elements()
+            .filter(|c| !matches!(c.name.as_str(), "w:pPr" | "w:proofErr"))
+            .map(|c| Node::El(c.clone()))
+            .collect();
+        inner.child_mut("w:sdtContent")?.children = runs;
+        let mut c = control(&[&inner], &Vec::new())?;
+        c["attrs"]["up"] = json!(up);
+        Some(json!({"type": "paragraph", "attrs": para_attrs(p.child("w:pPr")), "content": [c]}))
+    }
+
+    fn paragraph(&self, p: &El) -> Value {
+        let mut content = Vec::new();
+        let els: Vec<&El> = p.elements().collect();
+        self.inline(&els, &Vec::new(), &mut content);
+        let mut node = json!({"type": "paragraph", "attrs": para_attrs(p.child("w:pPr"))});
+        if !content.is_empty() {
+            node["content"] = Value::Array(content);
+        }
+        node
+    }
+
+    fn inline(&self, els: &[&El], around: &Around, out: &mut Vec<Value>) {
+        let mut i = 0;
+        while i < els.len() {
+            let c = els[i];
+            if let Some(n) = field_length(&els[i..])
+                && let Some(v) = field(&els[i..i + n], around)
+            {
+                out.push(v);
+                i += n;
+                continue;
+            }
+            i += 1;
+            let kids = || c.elements().collect::<Vec<&El>>();
+            match c.name.as_str() {
+                "w:pPr" | "w:proofErr" | "w:smartTagPr" | "w:customXmlPr" => {}
+                "w:r" => self.run(c, around, out),
+                // names Word gave to words, long out of use
+                "w:smartTag" | "w:customXml" => self.inline(&kids(), around, out),
+                "w:hyperlink" => {
+                    let mut a = around.clone();
+                    a.push(link_mark(c, self.rels));
+                    self.inline(&kids(), &a, out);
+                }
+                "w:ins" | "w:moveTo" if around.iter().all(|m| m["type"] != "change") => {
+                    let mut a = around.clone();
+                    a.push(
+                        json!({"type": "change", "attrs": {"tag": c.name, "map": attrs_map(c)}}),
+                    );
+                    self.inline(&kids(), &a, out);
+                }
+                "w:sdt" => out.push(control(&[c], around).unwrap_or_else(|| raw_inline(c, around))),
+                _ => out.push(raw_inline(c, around)),
+            }
+        }
+    }
+
+    fn run(&self, r: &El, around: &Around, out: &mut Vec<Value>) {
+        if !run_ok(r) {
+            out.push(raw_inline(r, around));
+            return;
+        }
+        let mut marks = rpr_marks(r.child("w:rPr"));
+        marks.extend(around.iter().cloned());
+        let with_marks = |v: Value| -> Value { marked(v, &marks) };
+        for c in r.elements() {
+            match c.name.as_str() {
+                "w:t" => {
+                    let t = c.text();
+                    if !t.is_empty() {
+                        out.push(with_marks(json!({"type": "text", "text": t})));
+                    }
+                }
+                "w:noBreakHyphen" => {
+                    out.push(with_marks(json!({"type": "text", "text": "\u{2011}"})))
+                }
+                "w:softHyphen" => out.push(with_marks(json!({"type": "text", "text": "\u{00AD}"}))),
+                "w:tab" => out.push(with_marks(json!({"type": "tab"}))),
+                "w:cr" => out.push(with_marks(json!({"type": "hard_break"}))),
+                "w:br" => {
+                    if c.attr("w:type") == Some("page") {
+                        out.push(json!({"type": "page_break"}));
+                    } else {
+                        out.push(with_marks(json!({"type": "hard_break"})));
+                    }
+                }
+                "w:drawing" => {
+                    if let Some((rid, cx, cy, alt)) = picture(c) {
+                        out.push(with_marks(json!({"type": "image", "attrs": {
+                            "rid": picture_key(self.key, &rid), "cx": cx, "cy": cy, "alt": alt, "xml": c.to_xml(),
+                        }})));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The rows of a table or the cells of a row, through the controls they may be
+    /// in, each with those controls and with the marks (bookmarks and the like)
+    /// before it. None if there is something else.
+    fn members<'e>(
+        &self,
+        els: impl Iterator<Item = &'e El>,
+        name: &str,
+        around: &mut Vec<Value>,
+        before: &mut String,
+        out: &mut Vec<(&'e El, Value)>,
+    ) -> Option<()> {
+        for c in els {
+            if c.name == name {
+                let mut extra = json!({});
+                if !around.is_empty() {
+                    extra["wrap"] = json!(around);
+                }
+                if !before.is_empty() {
+                    extra["pre"] = json!(std::mem::take(before));
+                }
+                out.push((c, extra));
+            } else if c.name == "w:sdt" {
+                let content = c.child("w:sdtContent")?;
+                let n = self.next.get();
+                self.next.set(n + 1);
+                around.push(json!({"id": n, "shell": shell_of(c)}));
+                let was = out.len();
+                self.members(content.elements(), name, around, before, out)?;
+                around.pop();
+                if out.len() == was {
+                    return None;
+                }
+            } else if raw_kind(&c.name) == "marker" {
+                c.write(before);
+            } else if c.name != "w:proofErr" {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    fn table(&self, t: &El) -> Option<Value> {
+        let mut grid = Vec::new();
+        let mut tblpr = String::new();
+        let mut rest = Vec::new();
+        for c in t.elements() {
+            match c.name.as_str() {
+                "w:tblPr" => tblpr = c.to_xml(),
+                "w:tblGrid" => {
+                    grid = c
+                        .elements()
+                        .filter(|g| g.name == "w:gridCol")
+                        .map(|g| {
+                            g.attr("w:w")
+                                .and_then(|w| w.parse::<i64>().ok())
+                                .unwrap_or(0)
+                        })
+                        .collect();
+                }
+                _ => rest.push(c),
+            }
+        }
+        let (mut trs, mut after) = (Vec::new(), String::new());
+        self.members(
+            rest.into_iter(),
+            "w:tr",
+            &mut Vec::new(),
+            &mut after,
+            &mut trs,
+        )?;
+        let mut rows = Vec::new();
+        for (tr, extra) in trs {
+            rows.push(self.row(tr, extra)?);
+        }
+        finish(&mut rows, after)?;
+        Some(json!({"type": "table", "attrs": {"tblpr": tblpr, "grid": grid}, "content": rows}))
+    }
+
+    fn row(&self, tr: &El, mut attrs: Value) -> Option<Value> {
+        let mut trpr = String::new();
+        let mut rest = Vec::new();
+        for c in tr.elements() {
+            match c.name.as_str() {
+                "w:trPr" | "w:tblPrEx" => c.write(&mut trpr),
+                _ => rest.push(c),
+            }
+        }
+        let (mut tcs, mut after) = (Vec::new(), String::new());
+        self.members(
+            rest.into_iter(),
+            "w:tc",
+            &mut Vec::new(),
+            &mut after,
+            &mut tcs,
+        )?;
+        let mut cells = Vec::new();
+        for (tc, extra) in tcs {
+            cells.push(self.cell(tc, extra));
+        }
+        finish(&mut cells, after)?;
+        attrs["trpr"] = json!(trpr);
+        Some(json!({"type": "table_row", "attrs": attrs, "content": cells}))
+    }
+
+    fn cell(&self, c: &El, mut attrs: Value) -> Value {
+        let tcpr = c.child("w:tcPr");
+        let vmerge = tcpr.and_then(|p| p.child("w:vMerge")).map(|m| {
+            if m.attr("w:val") == Some("restart") {
+                "restart"
+            } else {
+                "continue"
+            }
+        });
+        attrs["tcpr"] = json!(tcpr.map(|p| p.to_xml()).unwrap_or_default());
+        attrs["colspan"] = json!(
+            tcpr.and_then(|p| val(p.child("w:gridSpan")))
+                .and_then(|v| v.parse::<i64>().ok())
+                .unwrap_or(1)
+        );
+        attrs["vmerge"] = json!(vmerge);
+        attrs["box"] = json!(tcpr.and_then(frame_of));
+        attrs["w"] = json!(
+            tcpr.and_then(|p| p.child("w:tcW"))
+                .and_then(|w| w.attr("w:w"))
+                .and_then(|w| w.parse::<i64>().ok())
+        );
+        // a control around the cell, with one line to fill in
+        let mut blocks = Vec::new();
+        if let Some(w) = attrs["wrap"].as_array_mut()
+            && let Some(shell) = w.last().and_then(|w| w["shell"].as_str())
+            && let Ok(e) = xml::parse_fragment(shell)
+        {
+            let mut inner = El::new("w:sdtContent");
+            inner.children = c
+                .elements()
+                .filter(|e| e.name != "w:tcPr")
+                .map(|e| Node::El(e.clone()))
+                .collect();
+            if let Some(p) = self.lifted(&e, &inner, "cell") {
+                w.pop();
+                blocks.push(p);
+            }
+        }
+        if blocks.is_empty() {
+            for b in c.elements().filter(|b| b.name != "w:tcPr") {
+                self.block(b, &mut blocks);
+            }
+        }
+        if blocks.is_empty() {
+            blocks.push(json!({"type": "paragraph", "attrs": para_attrs(None)}));
+        }
+        json!({"type": "table_cell", "attrs": attrs, "content": blocks})
+    }
+}
+
+/// What came after the last row or cell goes with it. None if there are none.
+fn finish(items: &mut [Value], after: String) -> Option<()> {
+    let last = items.last_mut()?;
+    if !after.is_empty() {
+        last["attrs"]["post"] = json!(after);
+    }
+    Some(())
+}
+
+/// All of a control but what is in it.
+fn shell_of(sdt: &El) -> String {
+    let mut e = sdt.clone();
+    if let Some(c) = e.child_mut("w:sdtContent") {
+        c.children.clear();
+    }
+    e.to_xml()
+}
+
+/// What to write before and after the content of a control.
+fn halves(shell: &mut El) -> Result<(String, String)> {
+    const HERE: &str = "<here/>";
+    shell
+        .child_mut("w:sdtContent")
+        .context("a control without content")?
+        .children = vec![Node::El(El::new("here"))];
+    let x = shell.to_xml();
+    let (a, b) = x.split_once(HERE).context("a control without content")?;
+    Ok((a.to_string(), b.to_string()))
+}
+
+/// Declare at the root what elements further down declare for themselves: what is in
+/// them can end up in elements that are written anew.
+fn hoist(root: &mut El) {
+    fn walk(e: &El, out: &mut Vec<(String, String)>) {
+        for c in e.elements() {
+            for (k, v) in &c.attrs {
+                if k.starts_with("xmlns:") && !out.iter().any(|(o, _)| o == k) {
+                    out.push((k.clone(), v.clone()));
+                }
+            }
+            walk(c, out);
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, &mut found);
+    for (k, v) in found {
+        if root.attr(&k).is_none() {
+            root.set_attr(&k, &v);
+        }
+    }
+}
+
+fn marked(mut v: Value, marks: &[Value]) -> Value {
+    if !marks.is_empty() {
+        v["marks"] = json!(marks);
+    }
+    v
+}
+
+/// Can every child of this run be edited?
+fn run_ok(r: &El) -> bool {
+    r.elements().all(|c| match c.name.as_str() {
+        "w:rPr"
+        | "w:t"
+        | "w:tab"
+        | "w:cr"
+        | "w:lastRenderedPageBreak"
+        | "w:noBreakHyphen"
+        | "w:softHyphen" => true,
+        "w:br" => matches!(c.attr("w:type"), None | Some("page") | Some("textWrapping")),
+        "w:drawing" => picture(c).is_some(),
+        _ => false,
+    })
+}
+
+/// How many of these pieces are one field, from the run that begins it to the one
+/// that ends it.
+fn field_length(els: &[&El]) -> Option<usize> {
+    let first = els.first().filter(|e| e.name == "w:r")?;
+    let begin = first.elements().find(|e| e.name != "w:rPr")?;
+    if begin.name != "w:fldChar" || begin.attr("w:fldCharType") != Some("begin") {
+        return None;
+    }
+    let mut depth = 0;
+    for (n, r) in els.iter().enumerate() {
+        if r.name == "w:proofErr" {
+            continue;
+        }
+        if r.name != "w:r" {
+            return None;
+        }
+        let kids: Vec<&El> = r.elements().collect();
+        for (k, c) in kids.iter().enumerate() {
+            match (c.name.as_str(), c.attr("w:fldCharType")) {
+                ("w:fldChar", Some("begin")) => depth += 1,
+                ("w:fldChar", Some("end")) => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return (k + 1 == kids.len()).then_some(n + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+/// Fields that are one piece: form fields and page numbers. The text of others (a
+/// table of contents, a reference) stays text.
+fn field(els: &[&El], around: &Around) -> Option<Value> {
+    let instr: String = els
+        .iter()
+        .flat_map(|r| r.elements())
+        .take_while(|c| c.attr("w:fldCharType") != Some("separate"))
+        .filter(|c| c.name == "w:instrText")
+        .map(|c| c.text())
+        .collect();
+    let name = instr.split_whitespace().next()?.to_uppercase();
+    match name.as_str() {
+        "FORMTEXT" | "FORMCHECKBOX" | "FORMDROPDOWN" => control(els, around),
+        "PAGE" | "NUMPAGES" | "SECTIONPAGES" => {
+            let xml: String = els.iter().map(|e| e.to_xml()).collect();
+            let label: String = els.iter().map(|e| e.visible_text()).collect();
+            let v = json!({"type": "raw", "attrs": {"xml": xml, "label": label, "kind": "field", "instr": name}});
+            Some(marked(v, &look_of(els, around)))
+        }
+        _ => None,
+    }
+}
+
+/// The formatting of a piece made of several runs: that of the first one that has any.
+fn look_of(els: &[&El], around: &Around) -> Vec<Value> {
+    fn first(e: &El) -> Option<&El> {
+        e.elements().find_map(|c| {
+            if c.name == "w:rPr" {
+                Some(c)
+            } else if c.name == "w:sdtPr" {
+                None
+            } else {
+                first(c)
+            }
+        })
+    }
+    let mut marks = rpr_marks(els.iter().find_map(|e| first(e)));
+    marks.extend(around.iter().cloned());
+    marks
+}
+
+fn control(els: &[&El], around: &Around) -> Option<Value> {
+    let mut a = controls::read(els)?;
+    let mut info = a.as_object_mut()?.clone();
+    let take = |info: &mut Map<String, Value>, k: &str| info.remove(k).unwrap_or(Value::Null);
+    let v = json!({"type": "control", "attrs": {
+        "xml": take(&mut info, "xml"), "kind": take(&mut info, "kind"), "label": take(&mut info, "label"),
+        "empty": take(&mut info, "empty"), "info": info,
+    }});
+    Some(marked(v, &look_of(els, around)))
+}
+
+/// What a character of a symbol font looks like, for the ones forms and lists use.
+pub(crate) fn symbol(e: &El) -> &'static str {
+    let code = e
+        .attr("w:char")
+        .and_then(|c| u32::from_str_radix(c, 16).ok())
+        .unwrap_or(0)
+        & 0xff;
+    let font = e.attr("w:font").unwrap_or_default();
+    match (font, code) {
+        ("Wingdings", 0x6F | 0x71 | 0xA8) | ("Wingdings 2", 0x2A | 0x30 | 0xA3) => "☐",
+        ("Wingdings", 0xFE | 0x52) | ("Wingdings 2", 0x52) => "☑",
+        ("Wingdings", 0xFD | 0x78 | 0x53) | ("Wingdings 2", 0x51 | 0x53) => "☒",
+        ("Wingdings", 0xFC) | ("Wingdings 2", 0x50) => "✓",
+        ("Wingdings", 0xFB) | ("Wingdings 2", 0x4F) => "✗",
+        ("Wingdings", 0xE0) => "→",
+        ("Wingdings", 0xDF) => "←",
+        ("Wingdings", 0xE8) => "➔",
+        ("Wingdings", 0x6C) => "●",
+        ("Wingdings", 0x6E) => "■",
+        ("Wingdings", 0xA7) => "▪",
+        ("Wingdings", 0x75) => "◆",
+        ("Wingdings", 0x76) => "❖",
+        ("Wingdings", 0xD8) => "➢",
+        ("Wingdings", 0x4A) => "☺",
+        ("Wingdings", 0x4C) => "☹",
+        ("Wingdings", 0x28) => "☎",
+        ("Wingdings", 0x2A) => "✉",
+        ("Symbol", 0xB7) => "•",
+        ("Symbol", 0xB0) => "°",
+        ("Symbol", 0xB1) => "±",
+        ("Symbol", 0xB4) => "×",
+        ("Symbol", 0xB8) => "÷",
+        ("Symbol", 0xA3) => "≤",
+        ("Symbol", 0xB3) => "≥",
+        ("Symbol", 0xB9) => "≠",
+        ("Symbol", 0xBB) => "≈",
+        ("Symbol", 0xAE) => "→",
+        ("Symbol", 0x61) => "α",
+        ("Symbol", 0x62) => "β",
+        ("Symbol", 0x67) => "γ",
+        ("Symbol", 0x64) => "δ",
+        ("Symbol", 0x6D) => "μ",
+        ("Symbol", 0x70) => "π",
+        ("Symbol", 0x73) => "σ",
+        ("Symbol", 0x57) => "Ω",
+        ("Symbol", 0xD4) => "™",
+        _ => "▯",
+    }
 }
 
 fn raw_block(el: &El) -> Value {
@@ -1185,10 +1866,46 @@ fn raw_block(el: &El) -> Value {
     }})
 }
 
-fn raw_inline(el: &El) -> Value {
-    json!({"type": "raw", "attrs": {
-        "xml": el.to_xml(), "label": short(&el.visible_text()), "kind": raw_kind(&el.name),
-    }})
+fn raw_inline(el: &El, around: &Around) -> Value {
+    let mut kind = raw_kind(&el.name);
+    let mut instr = None;
+    let mut label = short(&el.visible_text());
+    if kind == "change" {
+        // what was deleted, all of it
+        label = said(el);
+    } else if el.name == "w:fldSimple" {
+        let i = el.attr("w:instr").unwrap_or_default();
+        instr = i.split_whitespace().next().map(str::to_uppercase);
+        label = el.visible_text();
+    } else if el.name == "w:r" && el.child("w:sym").is_some() {
+        kind = "symbol";
+        label = said(el);
+    }
+    let v = json!({"type": "raw", "attrs": {
+        "xml": el.to_xml(), "label": label, "kind": kind, "instr": instr,
+    }});
+    let look = if matches!(kind, "field" | "symbol") {
+        look_of(&[el], around)
+    } else {
+        around.clone()
+    };
+    marked(v, &look)
+}
+
+/// All the text in an element, deleted text and symbols too.
+fn said(e: &El) -> String {
+    let mut s = String::new();
+    for c in e.elements() {
+        match c.name.as_str() {
+            "w:t" | "w:delText" | "m:t" => s.push_str(&c.text()),
+            "w:tab" => s.push('\t'),
+            "w:br" | "w:cr" => s.push(' '),
+            "w:sym" => s.push_str(symbol(c)),
+            "w:instrText" | "w:delInstrText" => {}
+            _ => s.push_str(&said(c)),
+        }
+    }
+    s
 }
 
 fn raw_kind(name: &str) -> &'static str {
@@ -1197,9 +1914,13 @@ fn raw_kind(name: &str) -> &'static str {
         | "w:bookmarkEnd"
         | "w:commentRangeStart"
         | "w:commentRangeEnd"
+        | "w:moveFromRangeStart"
+        | "w:moveFromRangeEnd"
+        | "w:moveToRangeStart"
+        | "w:moveToRangeEnd"
         | "w:permStart"
         | "w:permEnd" => "marker",
-        "w:ins" | "w:del" | "w:moveFrom" | "w:moveTo" => "change",
+        "w:del" | "w:moveFrom" => "change",
         "w:fldSimple" => "field",
         "m:oMath" | "m:oMathPara" => "math",
         "w:sdt" => "control",
@@ -1266,21 +1987,6 @@ fn rpr_marks(rpr: Option<&El>) -> Vec<Value> {
         marks.push(json!({"type": "rprx", "attrs": {"xml": extra}}));
     }
     marks
-}
-
-fn page_of(sect: Option<&El>) -> Value {
-    let n = |e: Option<&El>, k: &str, d: i64| {
-        e.and_then(|e| e.attr(k))
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(d)
-    };
-    let sz = sect.and_then(|s| s.child("w:pgSz"));
-    let mar = sect.and_then(|s| s.child("w:pgMar"));
-    json!({
-        "w": n(sz, "w:w", 11906), "h": n(sz, "w:h", 16838),
-        "top": n(mar, "w:top", 1440), "bottom": n(mar, "w:bottom", 1440),
-        "left": n(mar, "w:left", 1440), "right": n(mar, "w:right", 1440),
-    })
 }
 
 fn level_json(l: &El) -> Value {
@@ -1406,6 +2112,13 @@ struct StyleProps {
     num: Option<(String, i64)>,
     /// no space between paragraphs of this same style
     contextual: Option<bool>,
+    right: Option<i64>,
+    under: Option<String>,
+    strike: Option<bool>,
+    /// how it goes with page breaks (see `flow_of`), its tab stops, lines and shading
+    flow: Map<String, Value>,
+    tabs: Vec<Value>,
+    frame: Option<String>,
 }
 
 impl StyleProps {
@@ -1419,6 +2132,8 @@ impl StyleProps {
             "left": self.left, "first": self.first,
             "num": self.num.as_ref().map(|(id, lvl)| json!({"id": id, "lvl": lvl})),
             "contextual": self.contextual,
+            "right": self.right, "under": self.under, "strike": self.strike,
+            "flow": self.flow, "tabs": self.tabs, "box": self.frame,
         })
     }
 }
@@ -1469,12 +2184,26 @@ fn builtin_style_xml(id: &str) -> &'static str {
 
 // ---------------------------------------------------------------- writer
 
-struct Writer<'a> {
-    rels: &'a mut Rels,
-    used_styles: &'a mut BTreeSet<String>,
-    used_nums: &'a mut BTreeSet<String>,
-    used_media: &'a mut BTreeSet<String>,
+/// What the text uses, over all parts.
+#[derive(Default)]
+struct Used {
+    styles: BTreeSet<String>,
+    nums: BTreeSet<String>,
+    /// parts with pictures
+    media: BTreeSet<String>,
     pic_id: i64,
+}
+
+struct Writer<'a> {
+    /// the part that is written, and how pictures in it are named
+    dir: &'a str,
+    key: &'a str,
+    rels: &'a mut Rels,
+    pictures: &'a HashMap<String, String>,
+    used: &'a mut Used,
+    used_rids: BTreeSet<String>,
+    /// controls that were written already (a copy must not have the same number)
+    wrapped: BTreeSet<i64>,
 }
 
 /// Schema order of run properties (Word is strict about it).
@@ -1581,10 +2310,124 @@ fn mark<'v>(marks: &'v [Value], ty: &str) -> Option<&'v Value> {
     marks.iter().find(|m| m["type"] == ty)
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
+    fn new(
+        part: &'a str,
+        rels: &'a mut Rels,
+        pictures: &'a HashMap<String, String>,
+        used: &'a mut Used,
+    ) -> Writer<'a> {
+        Writer {
+            dir: dir_of(part),
+            key: part,
+            rels,
+            pictures,
+            used,
+            used_rids: BTreeSet::new(),
+            wrapped: BTreeSet::new(),
+        }
+    }
+
+    /// A document's blocks, at least one paragraph.
+    fn blocks(&mut self, doc: &Value) -> Result<String> {
+        let mut out = String::with_capacity(64 * 1024);
+        for b in doc["content"].as_array().into_iter().flatten() {
+            self.block(b, &mut out)?;
+        }
+        if out.is_empty() {
+            out.push_str("<w:p/>");
+        }
+        Ok(out)
+    }
+
+    /// Rows or cells, with the controls that are around them.
+    fn members(
+        &mut self,
+        items: &Value,
+        out: &mut String,
+        each: impl Fn(&mut Self, &Value, &mut String) -> Result<()>,
+    ) -> Result<()> {
+        let mut open: Vec<(i64, String)> = Vec::new(); // with what ends them
+        let none = Vec::new();
+        for it in items.as_array().unwrap_or(&none) {
+            let a = &it["attrs"];
+            let want: Vec<(i64, &str)> = a["wrap"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|w| Some((w["id"].as_i64()?, w["shell"].as_str()?)))
+                .collect();
+            let same = open
+                .iter()
+                .zip(&want)
+                .take_while(|(o, w)| o.0 == w.0)
+                .count();
+            while open.len() > same {
+                out.push_str(&open.pop().unwrap().1);
+            }
+            for (id, shell) in &want[same..] {
+                let mut e = xml::parse_fragment(shell)?;
+                if !self.wrapped.insert(*id)
+                    && let Some(p) = e.child_mut("w:sdtPr")
+                {
+                    p.remove_children("w:id");
+                }
+                let (start, end) = halves(&mut e)?;
+                out.push_str(&start);
+                open.push((*id, end));
+            }
+            out.push_str(a["pre"].as_str().unwrap_or(""));
+            each(self, it, out)?;
+            if let Some(post) = a["post"].as_str() {
+                // what came after the last one came after its controls
+                while let Some((_, end)) = open.pop() {
+                    out.push_str(&end);
+                }
+                out.push_str(post);
+            }
+        }
+        while let Some((_, end)) = open.pop() {
+            out.push_str(&end);
+        }
+        Ok(())
+    }
+
+    fn holder(&mut self, b: &Value, out: &mut String) -> Result<()> {
+        let mut shell = xml::parse_fragment(b["attrs"]["shell"].as_str().unwrap_or(""))?;
+        let mut inner = String::new();
+        for c in b["content"].as_array().into_iter().flatten() {
+            self.block(c, &mut inner)?;
+        }
+        // the hint "click here to enter text" was typed over
+        if let Some(hint) = b["attrs"]["hint"].as_str() {
+            let mut now = xml::parse_fragment(&format!("<x>{inner}</x>"))?;
+            if now.visible_text() != hint {
+                if let Some(p) = shell.child_mut("w:sdtPr") {
+                    p.remove_children("w:showingPlcHdr");
+                }
+                drop_hint_look(&mut now);
+                inner = now.elements().map(El::to_xml).collect();
+            }
+        }
+        let (start, end) = halves(&mut shell)?;
+        out.push_str(&start);
+        out.push_str(&inner);
+        out.push_str(&end);
+        Ok(())
+    }
+
     fn block(&mut self, b: &Value, out: &mut String) -> Result<()> {
         match b["type"].as_str().unwrap_or("") {
-            "paragraph" => self.paragraph(b, out),
+            "paragraph" => match self.lifted(b, "block")? {
+                Some(((start, end), p)) => {
+                    out.push_str(&start);
+                    out.push_str(&p);
+                    out.push_str(&end);
+                    Ok(())
+                }
+                None => self.paragraph(b, out),
+            },
+            "sdt" => self.holder(b, out),
             "table" => self.table(b, out),
             "raw_block" => {
                 out.push_str(b["attrs"]["xml"].as_str().unwrap_or(""));
@@ -1601,7 +2444,7 @@ impl Writer<'_> {
         };
         el.remove_children("w:pStyle");
         if let Some(s) = a["style"].as_str().filter(|s| !s.is_empty()) {
-            self.used_styles.insert(s.to_string());
+            self.used.styles.insert(s.to_string());
             el.children
                 .push(Node::El(El::new("w:pStyle").with_attr("w:val", s)));
         }
@@ -1618,7 +2461,7 @@ impl Writer<'_> {
                 .unwrap_or("0")
                 .to_string();
             let lvl = n.get("lvl").and_then(|v| v.as_i64()).unwrap_or(0);
-            self.used_nums.insert(id.clone());
+            self.used.nums.insert(id.clone());
             el.children.push(Node::El(
                 El::new("w:numPr")
                     .with_child(El::new("w:ilvl").with_attr("w:val", &lvl.to_string()))
@@ -1634,12 +2477,59 @@ impl Writer<'_> {
                 el.children.push(Node::El(e));
             }
         }
+        if a["sect"].is_object()
+            && let Some(s) = el.child_mut("w:sectPr")
+        {
+            section::apply(s, &a["sect"]);
+        }
         sort_children(&mut el, PPR_ORDER);
         Ok(if el.children.is_empty() {
             String::new()
         } else {
             el.to_xml()
         })
+    }
+
+    /// A paragraph that is all one control which belongs around it (see
+    /// `Reader::lifted`): what goes before and after it, and the paragraph.
+    #[allow(clippy::type_complexity)]
+    fn lifted(&mut self, p: &Value, up: &str) -> Result<Option<((String, String), String)>> {
+        let c = match p["content"].as_array().map(Vec::as_slice) {
+            Some([c]) if c["type"] == "control" && c["attrs"]["up"] == up => c,
+            _ => return Ok(None),
+        };
+        let xml = self.styled(c)?;
+        let mut sdt = xml::parse_fragment(&xml)?;
+        let Some(content) = sdt.child("w:sdtContent") else {
+            return Ok(None);
+        };
+        let runs: String = content.elements().map(El::to_xml).collect();
+        let ppr = self.ppr(&p["attrs"])?;
+        Ok(Some((halves(&mut sdt)?, format!("<w:p>{ppr}{runs}</w:p>"))))
+    }
+
+    /// The XML of a control or a field, in the look the editor gave it.
+    fn styled(&self, it: &Value) -> Result<String> {
+        let x = it["attrs"]["xml"].as_str().unwrap_or("");
+        let marks = own_marks(it);
+        let mut w = xml::parse_fragment(&format!("<x>{x}</x>"))?;
+        let was = look_of(&w.elements().collect::<Vec<_>>(), &Vec::new());
+        let key = |l: &[Value]| -> BTreeMap<String, Value> {
+            l.iter()
+                .map(|m| (m["type"].to_string(), json!(m["attrs"].as_object())))
+                .collect()
+        };
+        if key(&marks) == key(&was) {
+            return Ok(x.to_string());
+        }
+        let rpr = self.rpr(&marks)?;
+        let new = if rpr.is_empty() {
+            None
+        } else {
+            Some(xml::parse_fragment(&rpr)?)
+        };
+        restyle(&mut w, new.as_ref());
+        Ok(w.elements().map(El::to_xml).collect())
     }
 
     fn paragraph(&mut self, p: &Value, out: &mut String) -> Result<()> {
@@ -1688,8 +2578,40 @@ impl Writer<'_> {
                     tag.truncate(tag.len() - 2); // "<w:hyperlink .../>" -> open tag
                     out.push_str(&tag);
                     out.push('>');
-                    self.runs(&items[i..j], out)?;
+                    self.changes(&items[i..j], out)?;
                     out.push_str("</w:hyperlink>");
+                }
+                None => self.changes(&items[i..j], out)?,
+            }
+            i = j;
+        }
+        Ok(())
+    }
+
+    /// Text, with tracked insertions around what is in one.
+    fn changes(&mut self, items: &[Value], out: &mut String) -> Result<()> {
+        let change = |v: &Value| {
+            v["marks"]
+                .as_array()
+                .and_then(|m| mark(m, "change").cloned())
+        };
+        let mut i = 0;
+        while i < items.len() {
+            let c = change(&items[i]);
+            let mut j = i + 1;
+            while j < items.len() && change(&items[j]) == c {
+                j += 1;
+            }
+            match c {
+                Some(c) => {
+                    let tag = c["attrs"]["tag"]
+                        .as_str()
+                        .filter(|t| matches!(*t, "w:ins" | "w:moveTo"));
+                    let mut e = El::new(tag.unwrap_or("w:ins"));
+                    e.attrs = map_attrs(&c["attrs"]["map"]);
+                    let mut inner = String::new();
+                    self.runs(&items[i..j], &mut inner)?;
+                    write_root(&e, &inner, out);
                 }
                 None => self.runs(&items[i..j], out)?,
             }
@@ -1756,18 +2678,17 @@ impl Writer<'_> {
     }
 
     fn runs(&mut self, items: &[Value], out: &mut String) -> Result<()> {
-        let marks_of = |v: &Value| -> Vec<Value> {
-            v["marks"]
-                .as_array()
-                .map(|m| m.iter().filter(|m| m["type"] != "link").cloned().collect())
-                .unwrap_or_default()
-        };
+        let marks_of = own_marks;
         let mut k = 0;
         while k < items.len() {
             let it = &items[k];
             match it["type"].as_str().unwrap_or("") {
-                "raw" => {
+                "raw" if !matches!(it["attrs"]["kind"].as_str(), Some("field" | "symbol")) => {
                     out.push_str(it["attrs"]["xml"].as_str().unwrap_or(""));
+                    k += 1;
+                }
+                "raw" | "control" => {
+                    out.push_str(&self.styled(it)?);
                     k += 1;
                 }
                 "image" => {
@@ -1835,15 +2756,34 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// The id this part has for a picture, and whether the picture comes from another
+    /// part of the file (then it gets one here).
+    fn picture_id(&mut self, given: &str) -> (String, bool) {
+        let (key, id) = given.rsplit_once('#').unwrap_or(("", given));
+        let Some(part) = self.pictures.get(given) else {
+            return (id.to_string(), false);
+        };
+        self.used.media.insert(part.clone());
+        let foreign = key != self.key;
+        let rid = if foreign {
+            let target = match part.strip_prefix(&format!("{}/", self.dir)) {
+                Some(t) => t.to_string(),
+                None => format!("/{part}"),
+            };
+            self.rels.add("image", &target, false)
+        } else {
+            id.to_string()
+        };
+        self.used_rids.insert(rid.clone());
+        (rid, foreign)
+    }
+
     fn drawing(&mut self, a: &Value) -> Result<String> {
         let cx = a["cx"].as_i64().unwrap_or(914400);
         let cy = a["cy"].as_i64().unwrap_or(914400);
-        let rid = a["rid"].as_str().unwrap_or("");
-        if !rid.is_empty() {
-            self.used_media.insert(rid.to_string());
-        }
-        self.pic_id += 1;
-        let id = self.pic_id;
+        let (rid, foreign) = self.picture_id(a["rid"].as_str().unwrap_or(""));
+        self.used.pic_id += 1;
+        let id = 1000 + self.used.pic_id;
         if let Some(x) = a["xml"].as_str().filter(|s| !s.is_empty()) {
             // keep the original drawing; only update its size if it was resized,
             // and give it its own id (a picture pasted twice must not share one)
@@ -1860,6 +2800,9 @@ impl Writer<'_> {
                 }
             }
             set_xfrm_ext(&mut d, cx, cy);
+            if foreign {
+                set_picture(&mut d, &rid);
+            }
             return Ok(d.to_xml());
         }
         let mut alt = String::new();
@@ -1905,61 +2848,148 @@ impl Writer<'_> {
             out.push_str(&format!("<w:gridCol w:w=\"{g}\"/>"));
         }
         out.push_str("</w:tblGrid>");
-        for r in &rows {
-            out.push_str("<w:tr>");
-            out.push_str(r["attrs"]["trpr"].as_str().unwrap_or(""));
-            let mut col = 0usize;
-            for c in r["content"].as_array().cloned().unwrap_or_default() {
-                let ca = &c["attrs"];
-                let span = ca["colspan"].as_i64().unwrap_or(1).max(1);
-                let width: i64 = grid.iter().skip(col).take(span as usize).sum();
-                col += span as usize;
-                let mut tcpr = match ca["tcpr"].as_str().filter(|s| !s.is_empty()) {
-                    Some(x) => xml::parse_fragment(x)?,
-                    None => El::new("w:tcPr"),
-                };
-                if tcpr.child("w:tcW").is_none() {
-                    tcpr.children.insert(
-                        0,
-                        Node::El(
-                            El::new("w:tcW")
-                                .with_attr("w:w", &width.to_string())
-                                .with_attr("w:type", "dxa"),
-                        ),
-                    );
-                }
-                tcpr.remove_children("w:gridSpan");
-                if span > 1 {
-                    let pos = tcpr
-                        .children
-                        .iter()
-                        .position(|n| matches!(n, Node::El(e) if e.name == "w:tcW"))
-                        .map(|p| p + 1)
-                        .unwrap_or(0);
-                    tcpr.children.insert(
-                        pos,
-                        Node::El(El::new("w:gridSpan").with_attr("w:val", &span.to_string())),
-                    );
-                }
-                out.push_str("<w:tc>");
-                out.push_str(&tcpr.to_xml());
-                let blocks = c["content"].as_array().cloned().unwrap_or_default();
-                for b in &blocks {
-                    self.block(b, out)?;
-                }
-                if blocks
-                    .last()
-                    .map(|b| b["type"] != "paragraph")
-                    .unwrap_or(true)
-                {
-                    out.push_str("<w:p/>");
-                }
-                out.push_str("</w:tc>");
-            }
-            out.push_str("</w:tr>");
-        }
+        self.members(&t["content"], out, |w, r, out| w.row(r, &grid, out))?;
         out.push_str("</w:tbl>");
         Ok(())
+    }
+
+    fn row(&mut self, r: &Value, grid: &[i64], out: &mut String) -> Result<()> {
+        out.push_str("<w:tr>");
+        out.push_str(r["attrs"]["trpr"].as_str().unwrap_or(""));
+        let col = Cell::new(0usize);
+        self.members(&r["content"], out, |w, c, out| {
+            let ca = &c["attrs"];
+            let span = ca["colspan"].as_i64().unwrap_or(1).max(1);
+            let width: i64 = grid.iter().skip(col.get()).take(span as usize).sum();
+            col.set(col.get() + span as usize);
+            w.cell(c, span, width, out)
+        })?;
+        out.push_str("</w:tr>");
+        Ok(())
+    }
+
+    fn cell(&mut self, c: &Value, span: i64, width: i64, out: &mut String) -> Result<()> {
+        let mut tcpr = match c["attrs"]["tcpr"].as_str().filter(|s| !s.is_empty()) {
+            Some(x) => xml::parse_fragment(x)?,
+            None => El::new("w:tcPr"),
+        };
+        if tcpr.child("w:tcW").is_none() {
+            tcpr.children.insert(
+                0,
+                Node::El(
+                    El::new("w:tcW")
+                        .with_attr("w:w", &width.to_string())
+                        .with_attr("w:type", "dxa"),
+                ),
+            );
+        }
+        tcpr.remove_children("w:gridSpan");
+        if span > 1 {
+            let pos = tcpr
+                .children
+                .iter()
+                .position(|n| matches!(n, Node::El(e) if e.name == "w:tcW"))
+                .map(|p| p + 1)
+                .unwrap_or(0);
+            tcpr.children.insert(
+                pos,
+                Node::El(El::new("w:gridSpan").with_attr("w:val", &span.to_string())),
+            );
+        }
+        let blocks = c["content"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        // a control that belongs around the cell
+        let head = match blocks {
+            [p] if p["type"] == "paragraph" => self.lifted(p, "cell")?,
+            _ => None,
+        };
+        let mut inner = tcpr.to_xml();
+        match &head {
+            Some((_, p)) => inner.push_str(p),
+            None => {
+                for b in blocks {
+                    self.block(b, &mut inner)?;
+                }
+                // a cell has at least a paragraph, and does not end with a table
+                let table = |b: &Value| {
+                    b["type"] == "table"
+                        || b["attrs"]["xml"]
+                            .as_str()
+                            .is_some_and(|x| x.starts_with("<w:tbl"))
+                };
+                let text = |b: &Value| b["type"] == "paragraph" || b["type"] == "sdt";
+                if !blocks.iter().any(text) || blocks.last().is_some_and(table) {
+                    inner.push_str("<w:p/>");
+                }
+            }
+        }
+        let ((start, end), _) = head.unwrap_or_default();
+        out.push_str(&format!("{start}<w:tc>{inner}</w:tc>{end}"));
+        Ok(())
+    }
+}
+
+/// The marks of a piece that are its own formatting, not what it is in.
+fn own_marks(v: &Value) -> Vec<Value> {
+    v["marks"]
+        .as_array()
+        .map(|m| {
+            m.iter()
+                .filter(|m| m["type"] != "link" && m["type"] != "change")
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Give every run in here this formatting.
+fn restyle(e: &mut El, rpr: Option<&El>) {
+    if e.name == "w:sdtPr" {
+        return;
+    }
+    if e.name == "w:r" {
+        e.remove_children("w:rPr");
+        if let Some(p) = rpr {
+            e.children.insert(0, Node::El(p.clone()));
+        }
+        return;
+    }
+    for c in e.children.iter_mut() {
+        if let Node::El(c) = c {
+            restyle(c, rpr);
+        }
+    }
+}
+
+/// Take the grey of a hint off what was typed in its place.
+fn drop_hint_look(e: &mut El) {
+    if e.name == "w:rPr" {
+        e.children.retain(
+            |n| !matches!(n, Node::El(c) if c.name == "w:rStyle" && c.attr("w:val").is_some_and(|v| v.eq_ignore_ascii_case("PlaceholderText"))),
+        );
+        return;
+    }
+    for c in e.children.iter_mut() {
+        if let Node::El(c) = c {
+            drop_hint_look(c);
+        }
+    }
+}
+
+/// Point a drawing at its picture by another id, without the links and other
+/// versions of the picture it had, whose ids are not known here.
+fn set_picture(e: &mut El, rid: &str) {
+    if e.name == "a:blip" {
+        e.attrs.retain(|(k, _)| !k.starts_with("r:"));
+        e.set_attr("r:embed", rid);
+        e.remove_children("a:extLst");
+    }
+    e.children.retain(
+        |n| !matches!(n, Node::El(c) if matches!(c.name.as_str(), "a:hlinkClick" | "a:hlinkHover")),
+    );
+    for c in e.children.iter_mut() {
+        if let Node::El(c) = c {
+            set_picture(c, rid);
+        }
     }
 }
 
@@ -2175,5 +3205,242 @@ mod tests {
                 "{m}"
             );
         }
+    }
+
+    /// A blank document with this in its body, and more parts: name, content, and the
+    /// kind of relationship to it.
+    fn file(body: &str, more: &[(&str, &str, &str)]) -> Vec<u8> {
+        let d = WordDoc::blank().unwrap();
+        let x = String::from_utf8(d.pkg.read("word/document.xml").unwrap()).unwrap();
+        let (a, z) = (x.find("<w:body>").unwrap(), x.find("</w:body>").unwrap());
+        let x = format!("{}<w:body>{body}{}", &x[..a], &x[z..]);
+        let x = x.replace("<w:document ", "<w:document xmlns:w14=\"w14\" ");
+        let mut rels = d.rels.clone();
+        let mut added = Vec::new();
+        for (name, content, typ) in more {
+            rels.add(typ, name, false);
+            let root = if *typ == "header" { "w:hdr" } else { "w:ftr" };
+            let content = if content.starts_with('<') && matches!(*typ, "header" | "footer") {
+                format!("<{root} xmlns:w=\"{W_NS}\" xmlns:r=\"{R_NS}\">{content}</{root}>")
+            } else {
+                content.to_string()
+            };
+            added.push((format!("word/{name}"), content.into_bytes()));
+        }
+        let changed = HashMap::from([
+            ("word/document.xml".to_string(), x.into_bytes()),
+            (
+                "word/_rels/document.xml.rels".to_string(),
+                rels.to_bytes_without(&BTreeSet::new()),
+            ),
+        ]);
+        d.pkg.to_bytes_with(&changed, &added).unwrap()
+    }
+    fn part(bytes: &[u8], name: &str) -> String {
+        let p = Package::from_bytes(bytes.to_vec()).unwrap();
+        String::from_utf8(p.read(name).unwrap()).unwrap()
+    }
+    fn p(text: &str) -> String {
+        format!("<w:p><w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>")
+    }
+
+    #[test]
+    fn controls_around_rows_cells_and_paragraphs_stay() {
+        let sdt = |id: u32, pr: &str, inner: &str| {
+            format!(
+                "<w:sdt xmlns:q=\"q\"><w:sdtPr><w:id w:val=\"{id}\"/>{pr}</w:sdtPr><w:sdtContent>{inner}</w:sdtContent></w:sdt>"
+            )
+        };
+        let cell = |inner: &str| {
+            format!("<w:tc><w:tcPr><w:tcW w:w=\"4500\" w:type=\"dxa\"/></w:tcPr>{inner}</w:tc>")
+        };
+        let row = |inner: &str| format!("<w:tr>{inner}</w:tr>");
+        let hint = "<w:p><w:r><w:rPr><w:rStyle w:val=\"PlaceholderText\"/></w:rPr><w:t xml:space=\"preserve\">Click here</w:t></w:r></w:p>";
+        let table = format!(
+            "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"4500\"/></w:tblGrid><w:bookmarkStart w:id=\"3\" w:name=\"b\"/>{}{}<w:bookmarkEnd w:id=\"3\"/></w:tbl>",
+            row(&(cell(&p("Name")) + &sdt(1, "<w:showingPlcHdr/><w:text/>", &cell(hint)))),
+            sdt(
+                2,
+                "",
+                &(row(&(cell(&p("a")) + &cell(&p("b")))) + &row(&(cell(&p("c")) + &cell(&p("d")))))
+            ),
+        );
+        let body = [
+            table.clone(),
+            sdt(4, "<w:showingPlcHdr/>", hint),
+            sdt(5, "<w:date/>", &p("today")),
+            p("end"),
+            "<w:sectPr/>".into(),
+        ]
+        .concat();
+        let bytes = file(&body, &[]);
+        let mut d = WordDoc::open(bytes).unwrap();
+        let m = d.model().unwrap();
+        // the cell to fill in is a control in a paragraph
+        let c = &m["doc"]["content"][0]["content"][0]["content"][1]["content"][0]["content"][0];
+        assert_eq!(
+            (
+                c["type"].as_str(),
+                c["attrs"]["kind"].as_str(),
+                c["attrs"]["empty"].as_bool()
+            ),
+            (Some("control"), Some("text"), Some(true)),
+            "{c}"
+        );
+        assert_eq!(m["doc"]["content"][1]["type"], "sdt");
+        assert_eq!(
+            m["doc"]["content"][2]["content"][0]["attrs"]["kind"],
+            "date"
+        );
+        // saved as it is, it is what it was
+        let x = part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        assert!(
+            x.contains(
+                &format!("<w:body>{body}</w:body>").replace("<w:sectPr/>", "<w:sectPr></w:sectPr>")
+            ) || x.contains(&format!("<w:body>{body}</w:body>")),
+            "{x}\n{body}"
+        );
+        // filled in
+        let mut j = m["doc"].clone();
+        let new =
+            controls::set(c["attrs"]["xml"].as_str().unwrap(), &json!({"text": "Tan"})).unwrap();
+        j["content"][0]["content"][0]["content"][1]["content"][0]["content"][0]["attrs"]["xml"] =
+            new["xml"].clone();
+        j["content"][1]["content"][0]["content"] = json!([{"type": "text", "text": "typed", "marks": [{"type": "rprx", "attrs": {"xml": "<w:rStyle w:val=\"PlaceholderText\"/>"}}]}]);
+        // and a row of the repeated part moved out of it, before the first
+        let moved = j["content"][0]["content"].as_array_mut().unwrap().remove(1);
+        j["content"][0]["content"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, moved);
+        let x = part(&d.save(&j).unwrap(), "word/document.xml");
+        assert!(
+            x.contains("<w:text/></w:sdtPr><w:sdtContent><w:tc>")
+                && x.contains(">Tan</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt></w:tr>"),
+            "{x}"
+        );
+        assert!(
+            !x.contains("showingPlcHdr") && !x.contains("PlaceholderText"),
+            "{x}"
+        );
+        assert_eq!(x.matches("<w:id w:val=\"2\"/>").count(), 1, "{x}");
+        assert_eq!(x.matches("<w:sdt ").count(), x.matches("</w:sdt>").count());
+        assert_eq!(x.matches("<w:sdt ").count(), 5, "{x}");
+        xml::parse(x.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn headers_page_setup_and_a_picture_that_moves() {
+        let sect =
+            |r: &str| format!("<w:sectPr>{r}<w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>");
+        let body = format!(
+            "<w:p><w:pPr>{}</w:pPr></w:p>{}{}",
+            sect("<w:headerReference w:type=\"default\" r:id=\"rId2\"/>"),
+            p("two"),
+            sect("")
+        );
+        let page = "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>1</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>";
+        let mut d = WordDoc::open(file(&body, &[("header1.xml", page, "header")])).unwrap();
+        let m = d.model().unwrap();
+        // the second section has the header of the first
+        assert_eq!(m["page"]["refs"]["header"]["default"], "word/header1.xml");
+        assert_eq!(
+            m["doc"]["content"][0]["attrs"]["sect"]["refs"]["header"]["default"],
+            "word/header1.xml"
+        );
+        let f = &m["parts"]["word/header1.xml"]["content"][0]["content"][0];
+        assert_eq!(
+            (f["attrs"]["instr"].as_str(), f["attrs"]["label"].as_str()),
+            (Some("PAGE"), Some("1"))
+        );
+        // landscape from here on, a picture in the header, and a footer
+        let rid = d.add_image(vec![1, 2, 3], "png");
+        let mut j = m["doc"].clone();
+        for page in ["one", "all"] {
+            let mut sheet = m["page"].clone();
+            (sheet["w"], sheet["h"]) = (json!(16838), json!(11906));
+            if page == "one" {
+                j["content"][0]["attrs"]["sect"] = sheet;
+            } else {
+                j["page"] = sheet;
+            }
+        }
+        let mut head = m["parts"]["word/header1.xml"].clone();
+        head["content"][0]["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "image", "attrs": {"rid": rid, "cx": 9525, "cy": 9525}}));
+        j["parts"] = json!({"word/header1.xml": head, "new:footer": {"type": "doc", "content": [{"type": "paragraph", "attrs": {}, "content": [{"type": "text", "text": "page"}]}]}});
+        for _ in 0..2 {
+            let b = d.save(&j).unwrap();
+            let x = part(&b, "word/document.xml");
+            assert_eq!(x.matches("w:orient=\"landscape\"").count(), 2, "{x}");
+            // the first section has the new footer, the second takes it over
+            assert_eq!(x.matches("w:footerReference").count(), 1);
+            assert!(x.find("w:footerReference") < x.find("two"), "{x}");
+            assert!(part(&b, "word/header1.xml").contains("w:instrText> PAGE <"));
+            assert!(part(&b, "word/_rels/header1.xml.rels").contains("media/offsed1.png"));
+            assert!(!part(&b, "word/_rels/document.xml.rels").contains("media/offsed1.png"));
+            assert!(part(&b, "word/footer1.xml").contains(">page</w:t>"));
+            assert!(part(&b, "[Content_Types].xml").contains("/word/footer1.xml"));
+            let again = WordDoc::open(b).unwrap();
+            let m = again.model().unwrap();
+            assert_eq!(m["page"]["refs"]["footer"]["default"], "word/footer1.xml");
+            let pic = &m["parts"]["word/header1.xml"]["content"][0]["content"][1]["attrs"]["rid"];
+            assert_eq!(again.media(pic.as_str().unwrap()).unwrap().0, [1, 2, 3]);
+            // the same picture, put in the text
+            let mut again = again;
+            let mut j = m["doc"].clone();
+            j["content"][1]["content"] =
+                json!([m["parts"]["word/header1.xml"]["content"][0]["content"][1]]);
+            let b = again.save(&j).unwrap();
+            let m = WordDoc::open(b).unwrap();
+            let rid = m.model().unwrap()["doc"]["content"][1]["content"][0]["attrs"]["rid"].clone();
+            assert_eq!(m.media(rid.as_str().unwrap()).unwrap().0, [1, 2, 3]);
+        }
+    }
+
+    #[test]
+    fn links_with_fields_and_tracked_text_can_be_edited() {
+        let entry = "<w:hyperlink w:anchor=\"_Toc1\" w:history=\"1\"><w:r><w:t xml:space=\"preserve\">One</w:t></w:r><w:r><w:tab/></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGEREF _Toc1 </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t xml:space=\"preserve\">3</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:hyperlink>";
+        let ins = "<w:ins w:author=\"A\" w:id=\"7\"><w:r><w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">new </w:t></w:r></w:ins>";
+        let del = format!(
+            "<w:del w:id=\"8\"><w:r><w:delText>{}</w:delText></w:r></w:del>",
+            "old ".repeat(60)
+        );
+        let body = format!("<w:p>{entry}</w:p><w:p>{ins}{del}</w:p><w:sectPr/>");
+        let mut d = WordDoc::open(file(&body, &[])).unwrap();
+        let m = d.model().unwrap();
+        let toc = m["doc"]["content"][0]["content"].as_array().unwrap();
+        assert_eq!(
+            toc.iter()
+                .filter_map(|i| i["text"].as_str())
+                .collect::<String>(),
+            "One3"
+        );
+        assert!(toc.iter().all(|i| {
+            i["marks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["type"] == "link")
+        }));
+        assert_eq!(m["doc"]["content"][1]["content"][0]["text"], "new ");
+        assert_eq!(
+            m["doc"]["content"][1]["content"][1]["attrs"]["label"]
+                .as_str()
+                .unwrap()
+                .len(),
+            240
+        );
+        let x = part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        let entry = entry.replace(
+            "w:anchor=\"_Toc1\" w:history=\"1\"><w:r><w:t xml:space=\"preserve\">One</w:t></w:r><w:r><w:tab/>",
+            "w:history=\"1\" w:anchor=\"_Toc1\"><w:r><w:t xml:space=\"preserve\">One</w:t><w:tab/>",
+        );
+        assert!(
+            x.contains(&entry) && x.contains(ins) && x.contains(&del),
+            "{x}"
+        );
     }
 }
