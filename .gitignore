@@ -6,3 +6,5 @@ editor/node_modules/
 editor/dist/
 app/target/
 app/gen/
+editor/engine/
+engine/build/

@@ -47,20 +47,24 @@ function fakeDisk() {
 export async function newPage(opts = {}) {
   const b = await launch();
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: opts.locale || 'en-US', ...opts.context });
-  const page = await ctx.newPage();
-  const app = new App(page, ctx);
-  page.on('pageerror', (e) => app.errors.push(String(e?.stack || e)));
-  page.on('console', (m) => { if (m.type() === 'error') app.errors.push(m.text()); });
+  const app = new App(ctx);
   // only what really leaves the page: the browser reports a request its policy refused as well
   await ctx.route(/^https?:/, (r) => { app.requests.push(r.request().url()); return r.abort(); });
-  await page.addInitScript(fakeDisk);
-  await page.goto(PAGE);
-  await page.waitForFunction(() => window.offsed);
+  await app.reopen();
   return app;
 }
 
 export class App {
-  constructor(page, ctx) { this.page = page; this.ctx = ctx; this.errors = []; this.requests = []; }
+  constructor(ctx) { this.ctx = ctx; this.errors = []; this.requests = []; }
+  // Starts offsed (again) in the same browser profile.
+  async reopen() {
+    this.page = await this.ctx.newPage();
+    this.page.on('pageerror', (e) => this.errors.push(String(e?.stack || e)));
+    this.page.on('console', (m) => { if (m.type() === 'error') this.errors.push(m.text()); });
+    await this.page.addInitScript(fakeDisk);
+    await this.page.goto(PAGE);
+    await this.page.waitForFunction(() => window.offsed);
+  }
   async close() { await this.ctx.close(); }
   async put(name, bytes) {
     await this.page.evaluate(([n, b64]) => {

@@ -1,14 +1,28 @@
 // Opening and saving files: through the desktop app (Tauri) when it runs as
 // the .exe, otherwise through the browser.
 
-export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-// The kinds of file offsed saves.
-export const KINDS = {
-  docx: { ext: 'docx', mime: DOCX_MIME, label: 'Word' },
-  xlsx: { ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', label: 'Excel' },
-  pptx: { ext: 'pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', label: 'PowerPoint' },
+const MS = 'application/vnd.ms-';
+const OX = 'application/vnd.openxmlformats-officedocument.';
+// The files offsed opens and saves. `mode` is the editor for it.
+export const TYPES = {
+  docx: { mode: 'word', mime: `${OX}wordprocessingml.document`, zh: 'Word 文档', en: 'Word document' },
+  docm: { mode: 'word', mime: `${MS}word.document.macroEnabled.12`, zh: '启用宏的 Word 文档', en: 'Word document with macros' },
+  dotx: { mode: 'word', mime: `${OX}wordprocessingml.template`, zh: 'Word 模板', en: 'Word template' },
+  dotm: { mode: 'word', mime: `${MS}word.template.macroEnabled.12`, zh: '启用宏的 Word 模板', en: 'Word template with macros' },
+  xlsx: { mode: 'sheet', mime: `${OX}spreadsheetml.sheet`, zh: 'Excel 工作簿', en: 'Excel workbook' },
+  xlsm: { mode: 'sheet', mime: `${MS}excel.sheet.macroEnabled.12`, zh: '启用宏的 Excel 工作簿', en: 'Excel workbook with macros' },
+  xltx: { mode: 'sheet', mime: `${OX}spreadsheetml.template`, zh: 'Excel 模板', en: 'Excel template' },
+  xltm: { mode: 'sheet', mime: `${MS}excel.template.macroEnabled.12`, zh: '启用宏的 Excel 模板', en: 'Excel template with macros' },
+  pptx: { mode: 'deck', mime: `${OX}presentationml.presentation`, zh: 'PowerPoint 演示文稿', en: 'PowerPoint presentation' },
+  pptm: { mode: 'deck', mime: `${MS}powerpoint.presentation.macroEnabled.12`, zh: '启用宏的 PowerPoint 演示文稿', en: 'PowerPoint presentation with macros' },
+  ppsx: { mode: 'deck', mime: `${OX}presentationml.slideshow`, zh: 'PowerPoint 放映', en: 'PowerPoint show' },
+  ppsm: { mode: 'deck', mime: `${MS}powerpoint.slideshow.macroEnabled.12`, zh: '启用宏的 PowerPoint 放映', en: 'PowerPoint show with macros' },
+  potx: { mode: 'deck', mime: `${OX}presentationml.template`, zh: 'PowerPoint 模板', en: 'PowerPoint template' },
+  potm: { mode: 'deck', mime: `${MS}powerpoint.template.macroEnabled.12`, zh: '启用宏的 PowerPoint 模板', en: 'PowerPoint template with macros' },
 };
-const kindOf = (k) => KINDS[k] || KINDS.docx;
+export const extOf = (name) => (/\.([^.\\/]+)$/.exec(name || '')?.[1] || '').toLowerCase();
+const OPENS = Object.keys(TYPES);
+
 const tauri = window.__TAURI__;
 
 export const isDesktop = !!tauri?.core;
@@ -29,16 +43,23 @@ const desktop = {
     const buf = await tauri.core.invoke('read_file', { path });
     return { name: baseName(path), path, bytes: new Uint8Array(buf) };
   },
-  async save(bytes, ref, kind) {
-    if (!ref?.path) return this.saveAs(bytes, ref, kind);
+  // Asks where a file goes. `types` are the endings to offer, the usual one first.
+  async pickSave(name, types) {
+    const path = await tauri.core.invoke('pick_save', { name, types: types.map((x) => [TYPES[x][lang()], x]) });
+    return path ? { name: baseName(path), path } : null;
+  },
+  canWrite: (ref) => !!ref?.path,
+  async write(ref, bytes) {
     await tauri.core.invoke('write_file', bytes, { headers: { path: encodeURIComponent(ref.path) } });
     return { name: baseName(ref.path), path: ref.path };
   },
-  async saveAs(bytes, ref, kind) {
-    const k = kindOf(kind);
-    const path = await tauri.core.invoke('pick_save', { name: ref?.name || `document.${k.ext}`, ext: k.ext, lang: lang() });
-    if (!path) return null;
-    return this.save(bytes, { path });
+  region: () => tauri.core.invoke('region'),
+  recovery: {
+    keep: (meta, bytes) => tauri.core.invoke('recovery_keep', bytes, { headers: { meta: encodeURIComponent(JSON.stringify(meta)) } }),
+    clear: () => tauri.core.invoke('recovery_clear'),
+    list: () => tauri.core.invoke('recovery_list'),
+    read: async (id) => new Uint8Array(await tauri.core.invoke('recovery_read', { id })),
+    drop: (id) => tauri.core.invoke('recovery_drop', { id }),
   },
   async initialFile() {
     const path = await tauri.core.invoke('initial_file');
@@ -72,11 +93,11 @@ const desktop = {
 
 // ---------------------------------------------------------------- browser
 
-function pickWithInput(accept) {
+function pickWithInput(endings) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = accept;
+    input.accept = endings;
     input.style.display = 'none';
     input.addEventListener('change', () => {
       resolve(input.files[0] || null);
@@ -93,73 +114,68 @@ async function fromFile(file, handle) {
 }
 
 const canPick = typeof window.showOpenFilePicker === 'function' && window.self === window.top;
-const PICK_TYPES = [{
-  description: 'Office',
-  accept: { [DOCX_MIME]: ['.docx'], [KINDS.xlsx.mime]: ['.xlsx', '.xlsm'], [KINDS.pptx.mime]: ['.pptx'] },
-}];
-const saveTypes = (k) => [{ description: k.label, accept: { [k.mime]: [`.${k.ext}`] } }];
+const accept = (types) => Object.fromEntries(types.map((x) => [TYPES[x].mime, [`.${x}`]]));
+// inside Claude: its downloads ask the person where the file goes
+const inClaude = typeof window.claude?.use === 'function';
 
 const browser = {
   kind: 'browser',
-  async pickOpen(accept = '.docx,.docm,.dotx,.doc,.xlsx,.pptx') {
+  async pickOpen() {
     if (canPick) {
       try {
-        const [handle] = await window.showOpenFilePicker({ types: PICK_TYPES, excludeAcceptAllOption: false });
+        const [handle] = await window.showOpenFilePicker({ types: [{ description: 'Office', accept: accept(OPENS) }], excludeAcceptAllOption: false });
         return fromFile(await handle.getFile(), handle);
       } catch (e) {
         if (e?.name === 'AbortError') return null;
       }
     }
-    const file = await pickWithInput(accept);
+    const file = await pickWithInput([...OPENS, 'doc', 'xls', 'ppt'].map((x) => `.${x}`).join(','));
     return file ? fromFile(file) : null;
   },
   fromFile,
-  async save(bytes, ref, kind) {
-    if (ref?.handle) {
+  async pickSave(name, types) {
+    if (canPick && !inClaude) {
       try {
-        if ((await ref.handle.requestPermission?.({ mode: 'readwrite' })) !== 'denied') {
-          const w = await ref.handle.createWritable();
-          await w.write(bytes);
-          await w.close();
-          return { name: ref.handle.name, handle: ref.handle };
-        }
-      } catch {
-        return this.saveAs(bytes, ref, kind, true); // the file cannot be written: download a copy
-      }
-    }
-    return this.saveAs(bytes, ref, kind); // a new file: ask where it goes, where the browser can
-  },
-  async saveAs(bytes, ref, kind, quiet) {
-    const k = kindOf(kind);
-    const name = ref?.name || `document.${k.ext}`;
-    if (typeof window.claude?.use === 'function') {
-      // inside Claude: its downloads ask the person where the file goes
-      const dl = await window.claude.use('downloads');
-      if (!dl) throw Object.assign(new Error('downloads unavailable'), { code: 'unavailable' });
-      await dl.save({ filename: name, data: new Blob([bytes], { type: k.mime }) });
-      return { name, downloaded: true };
-    }
-    if (canPick && !quiet) {
-      try {
-        const handle = await window.showSaveFilePicker({ suggestedName: name, types: saveTypes(k) });
-        const w = await handle.createWritable();
-        await w.write(bytes);
-        await w.close();
+        const handle = await window.showSaveFilePicker({
+          suggestedName: name,
+          types: types.map((x) => ({ description: TYPES[x][lang()], accept: accept([x]) })),
+        });
         return { name: handle.name, handle };
       } catch (e) {
         if (e?.name === 'AbortError') return null;
       }
     }
-    const url = URL.createObjectURL(new Blob([bytes], { type: k.mime }));
+    return { name, download: true }; // the browser puts it where downloads go
+  },
+  canWrite: (ref) => !!ref?.handle,
+  async write(ref, bytes) {
+    if (ref.handle) {
+      if ((await ref.handle.requestPermission?.({ mode: 'readwrite' })) !== 'denied') {
+        const w = await ref.handle.createWritable();
+        await w.write(bytes);
+        await w.close();
+        return { name: ref.handle.name, handle: ref.handle };
+      }
+      throw Object.assign(new Error('not allowed'), { code: 'denied' });
+    }
+    const data = new Blob([bytes], { type: TYPES[extOf(ref.name)]?.mime || 'application/octet-stream' });
+    if (inClaude) {
+      const dl = await window.claude.use('downloads');
+      if (!dl) throw Object.assign(new Error('downloads unavailable'), { code: 'unavailable' });
+      await dl.save({ filename: ref.name, data });
+      return { name: ref.name, downloaded: true };
+    }
+    const url = URL.createObjectURL(data);
     const a = document.createElement('a');
     a.href = url;
-    a.download = name;
+    a.download = ref.name;
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    return { name, downloaded: true };
+    return { name: ref.name, downloaded: true };
   },
+  region: async () => null,
   async initialFile() { return null; },
   setTitle(title) { document.title = title; },
   onCloseRequest(ask, isDirty) {
@@ -169,7 +185,7 @@ const browser = {
   },
   onFileDrop() { /* handled by the page's own drop events */ },
   // A page shown inside Claude runs in a frame that may not print.
-  canPrint: !(window.self !== window.top && typeof window.claude?.use === 'function'),
+  canPrint: !(window.self !== window.top && inClaude),
   print() { window.print(); },
 };
 

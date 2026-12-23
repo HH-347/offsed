@@ -12,8 +12,8 @@ import {
   deleteRow, deleteColumn, deleteTable,
 } from 'prosemirror-tables';
 
-import initWasm, { WordEditor, SlideEditor } from '../../web/pkg/offsed_web.js';
-import wasmBytes from '../../web/pkg/offsed_web_bg.wasm';
+import initWasm, { WordEditor, SlideEditor, setFileType } from '../../web/pkg/offsed_web.js';
+import loadCore from '../../web/pkg/offsed_web_bg.wasm';
 
 import { schema, theme, session, clipboardSerializer, fontName, HIGHLIGHT_COLORS, cssFont, cssAlign, isHex } from './schema.js';
 import { lists, listPlugin, listOf, kindOf } from './lists.js';
@@ -22,8 +22,10 @@ import { findPlugin, findKey, setQuery, findNext, replaceCurrent, replaceAll } f
 import { t, lang, setLang } from './i18n.js';
 import { icon, WORD_MARK, EXCEL_MARK, PPT_MARK } from './icons.js';
 import { Deck } from './slides.js';
-import { host, isDesktop } from './host.js';
-import { openWorkbook, newWorkbook, showWorkbook, unsupportedParts } from './sheet.js';
+import { host, isDesktop, TYPES, extOf } from './host.js';
+import { Workbook } from './sheet.js';
+import { setRegion } from './region.js';
+import { startRecovery, now as copyNow, forgetCopy, leftCopies, readCopy, dropCopy } from './recovery.js';
 
 // ---------------------------------------------------------------- tiny DOM helper
 
@@ -56,7 +58,8 @@ let mode = 'word'; // the kind of file that is open: 'word', 'sheet' or 'deck'
 let sheet = null; // the open workbook, when mode is 'sheet'
 let deck = null; // the open presentation, when mode is 'deck'
 const EXT_OF = { word: 'docx', sheet: 'xlsx', deck: 'pptx' };
-const isDirty = () => (mode === 'sheet' ? !!sheet?.changed() : mode === 'deck' ? !!deck?.dirty : !!(view && savedDoc && !view.state.doc.eq(savedDoc)));
+// Is there anything that is not in the file yet, what is being typed right now included?
+const isDirty = () => (mode === 'sheet' ? !!sheet?.dirty : mode === 'deck' ? !!deck?.isDirty() : !!(view && savedDoc && !view.state.doc.eq(savedDoc)));
 const twPt = (v) => (Number(v) || 0) / 20;
 
 // ---------------------------------------------------------------- messages
@@ -95,6 +98,11 @@ function dialog(title, body, buttons) {
   });
 }
 
+// Gives the keyboard back to the document, after a button or a dialog.
+function focusDocument() {
+  if (mode === 'sheet') sheet?.focus(); else if (mode === 'deck') deck?.editing?.view.focus(); else view?.focus();
+}
+
 async function askToSave() {
   if (!isDirty()) return true;
   const r = await dialog(t('askSave', file?.name || t('untitled')), null, [
@@ -103,6 +111,7 @@ async function askToSave() {
     { label: t('cancel'), value: null },
   ]);
   if (r === 'save') return save();
+  if (r === 'discard') await forgetCopy(); else focusDocument();
   return r === 'discard';
 }
 
@@ -655,52 +664,68 @@ function linkRange(state) {
 
 // ---------------------------------------------------------------- find bar
 
-function buildFindBar() {
+// The bar to find and replace. `doc` is what it works on:
+// search(text, matchCase), next(direction) and replace(text) return how many there
+// are, replaceAll(text) how many were replaced.
+function findBar(doc) {
   const q = h('input', { class: 'field find-q', type: 'search', placeholder: t('findPh'), 'aria-label': t('findPh') });
   const r = h('input', { class: 'field find-r', type: 'text', placeholder: t('replacePh'), 'aria-label': t('replacePh') });
   const cs = h('input', { type: 'checkbox' });
   const count = h('span', { class: 'find-count', 'aria-live': 'polite' });
   const show = (n) => { count.textContent = q.value ? t('results', n) : ''; };
-  const update = () => show(setQuery(view, q.value, cs.checked));
+  const update = () => show(doc.search(q.value, cs.checked));
   q.addEventListener('input', update);
   cs.addEventListener('change', update);
-  q.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); show(findNext(view, e.shiftKey ? -1 : 1)); }
+  const onEnter = (el, fn) => el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); show(fn(e)); }
   });
-  r.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); show(replaceCurrent(view, r.value)); }
-  });
+  onEnter(q, (e) => doc.next(e.shiftKey ? -1 : 1));
+  onEnter(r, () => doc.replace(r.value));
+  const close = () => { el.hidden = true; doc.search('', false); doc.focus(); };
   const b = (name, label, fn) => h('button', { class: 'tb', type: 'button', title: label, 'aria-label': label, html: icon(name), onclick: fn });
   const tbtn = (label, fn) => h('button', { class: 'btn small', type: 'button', onclick: fn }, label);
-  const bar = h('div', { class: 'findbar', hidden: true, onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); closeFind(); } } },
-    q, b('up', t('prev'), () => show(findNext(view, -1))), b('down', t('next'), () => show(findNext(view, 1))), count,
+  const el = h('div', { class: 'findbar', hidden: true, onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } } },
+    q, b('up', t('prev'), () => show(doc.next(-1))), b('down', t('next'), () => show(doc.next(1))), count,
     h('span', { class: 'find-rep' }, r,
-      tbtn(t('replace'), () => show(replaceCurrent(view, r.value))),
-      tbtn(t('replaceAll'), () => { const n = replaceAll(view, r.value); show(0); toast(t('replaced', n)); })),
+      tbtn(t('replace'), () => show(doc.replace(r.value))),
+      tbtn(t('replaceAll'), () => { toast(t('replaced', doc.replaceAll(r.value))); update(); })),
     h('label', { class: 'find-case' }, cs, t('matchCase')),
-    b('close', t('close'), closeFind));
-  ui.findbar = bar;
-  ui.findQ = q;
-  ui.findR = r;
-  ui.findShow = show;
-  return bar;
+    b('close', t('close'), close));
+  const open = (text, replace) => {
+    el.hidden = false;
+    if (text) q.value = text;
+    update();
+    const f = replace ? r : q;
+    f.focus();
+    f.select();
+  };
+  return { el, open, close };
 }
+
+const wordFind = {
+  search: (text, matchCase) => setQuery(view, text, matchCase),
+  next: (direction) => findNext(view, direction),
+  replace: (text) => replaceCurrent(view, text),
+  replaceAll: (text) => replaceAll(view, text),
+  focus: () => view.focus(),
+};
+const sheetFind = {
+  search: (text, matchCase) => sheet.search(text, matchCase),
+  next: (direction) => sheet.next(direction),
+  replace: (text) => sheet.replace(text),
+  replaceAll: (text) => sheet.replaceAll(text),
+  focus: () => sheet.focus(),
+};
 
 function openFind(replace) {
-  if (!view) return;
-  ui.findbar.hidden = false;
+  if (mode === 'sheet') {
+    if (sheet && !sheet.commit()) ui.sheetFind.open('', replace);
+    return;
+  }
+  if (!view || mode !== 'word') return;
   const { from, to } = view.state.selection;
   const sel = view.state.doc.textBetween(from, to, ' ');
-  if (sel && sel.length < 80 && !sel.includes('\n')) ui.findQ.value = sel;
-  ui.findShow(setQuery(view, ui.findQ.value, false));
-  (replace ? ui.findR : ui.findQ).focus();
-  (replace ? ui.findR : ui.findQ).select();
-}
-
-function closeFind() {
-  ui.findbar.hidden = true;
-  setQuery(view, '', false);
-  view.focus();
+  ui.wordFind.open(sel.length < 80 && !sel.includes('\n') ? sel : '', replace);
 }
 
 // ---------------------------------------------------------------- the document's look
@@ -919,8 +944,8 @@ function createView(state) {
       if (moved) return false;
       const files = [...(event.dataTransfer?.files || [])];
       if (!files.length) return false;
-      const word = files.find((f) => /\.(docx|docm|dotx|doc|xlsx|pptx)$/i.test(f.name));
-      if (word) { openPicked(host.fromFile?.(word)); return true; }
+      const doc = files.find((f) => extOf(f.name) in TYPES);
+      if (doc) { openPicked(host.fromFile?.(doc)); return true; }
       const pics = files.filter((f) => EXT[f.type]);
       if (!pics.length) return false;
       const pos = v.posAtCoords({ left: event.clientX, top: event.clientY });
@@ -999,20 +1024,37 @@ async function openPicked(promise) {
   }
 }
 
+// Why a file cannot be opened, in words; null if it looks right.
+function cannotOpen(f, ext) {
+  const b = f.bytes;
+  const ole = b.length > 8 && [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((x, i) => b[i] === x);
+  if (ole) {
+    // an old binary file, or a new one with a password: that is wrapped in the old format
+    const name = Uint8Array.from('EncryptedPackage'.split('').flatMap((c) => [c.charCodeAt(0), 0]));
+    let at = b.indexOf(name[0]);
+    while (at >= 0) {
+      if (name.every((x, k) => b[at + k] === x)) return t('locked');
+      at = b.indexOf(name[0], at + 1);
+    }
+    return t('oldFormat', { doc: 'docx', xls: 'xlsx', ppt: 'pptx' }[ext.slice(0, 3)] || 'docx');
+  }
+  if (ext in TYPES) return null;
+  return t('cannotOpen', f.name);
+}
+
 async function openFile(f) {
-  const ext = (f.name.split('.').pop() || '').toLowerCase();
-  if (ext === 'xlsx' || ext === 'xlsm') return openSheet(f);
-  if (ext === 'xls' || ext === 'csv') { toast(t('oldSheet'), 'error'); return; }
-  if (ext === 'pptx') return openDeck(f);
-  if (ext === 'ppt') { toast(t('notYet'), 'error'); return; }
-  if (ext === 'doc') { toast(t('oldFormat'), 'error'); return; }
+  const ext = extOf(f.name);
+  const problem = cannotOpen(f, ext);
+  if (problem) { toast(problem, 'error'); return; }
+  const kind = TYPES[ext].mode;
+  if (kind === 'sheet') return openSheet(f);
+  if (kind === 'deck') return openDeck(f);
   if (!(await askToSave())) return;
   let ed;
   try {
     ed = new WordEditor(f.bytes);
   } catch (e) {
-    const msg = String(e?.message || e);
-    toast(/old|binary|\.doc\b/i.test(msg) ? t('oldFormat') : t('openFailed') + msg, 'error');
+    toast(t('openFailed') + (e?.message || e), 'error');
     return;
   }
   load(ed, f);
@@ -1032,10 +1074,10 @@ async function newSheet() {
 
 async function openSheet(f, isNew) {
   if (!(await askToSave())) return;
-  let m;
+  let book;
   const title = f.name.replace(/\.[^.]+$/, '');
   try {
-    m = isNew ? await newWorkbook(title) : await openWorkbook(f.bytes, title);
+    book = isNew ? await Workbook.blank(title) : await Workbook.open(f.bytes, title);
   } catch (e) {
     toast(t('openFailed') + (e?.message || e), 'error');
     return;
@@ -1043,12 +1085,13 @@ async function openSheet(f, isNew) {
   closeSheet();
   mode = 'sheet';
   file = isNew ? { name: f.name } : { name: f.name, path: f.path, handle: f.handle };
-  file.lost = isNew ? [] : unsupportedParts(f.bytes);
   showSheetShell();
-  sheet = showWorkbook(document.getElementById('sheet'), m, lang);
+  sheet = book;
+  sheet.show(document.getElementById('sheet'), lang, toast);
+  ui.sheetFind.el.hidden = true;
   const note = document.getElementById('sheet-note');
-  note.hidden = !file.lost.length;
-  note.textContent = file.lost.length ? t('lostWarn', file.lost.map((x) => t('lost_' + x)).join(t('listSep'))) : '';
+  note.hidden = !sheet.oldDates;
+  note.textContent = sheet.oldDates ? t('oldDates') : '';
   updateTitle();
   if (!isNew) remember(f);
 }
@@ -1078,7 +1121,7 @@ async function openDeck(f, isNew) {
   file = isNew ? { name: f.name } : { name: f.name, path: f.path, handle: f.handle };
   document.body.classList.add('editing');
   const body = h('div', { class: 'deck' });
-  app.replaceChildren(h('div', { class: 'shell deck-shell' }, topBar(newDeck, false), body));
+  app.replaceChildren(h('div', { class: 'shell deck-shell' }, topBar(newDeck), body));
   try {
     deck = new Deck(ed, body, { toast, changed: updateTitle });
   } catch (e) {
@@ -1095,8 +1138,10 @@ let sheetShell = null;
 function showSheetShell() {
   document.body.classList.add('editing');
   if (!sheetShell) {
+    ui.sheetFind = findBar(sheetFind);
     sheetShell = h('div', { class: 'shell sheet-shell' },
-      topBar(newSheet, false),
+      topBar(newSheet),
+      ui.sheetFind.el,
       h('div', { class: 'sheet-note', id: 'sheet-note', role: 'note', hidden: true }),
       h('div', { class: 'sheet', id: 'sheet' }));
   }
@@ -1139,7 +1184,7 @@ function load(ed, f, isNew) {
   file = isNew ? { name: f.name } : { name: f.name, path: f.path, handle: f.handle };
   document.getElementById('hf-head').textContent = m.header || '';
   document.getElementById('hf-foot').textContent = m.footer || '';
-  ui.findbar.hidden = true;
+  ui.wordFind.el.hidden = true;
   fitLayout();
   syncToolbar();
   updateTitle();
@@ -1152,42 +1197,119 @@ function buildBytes() {
   return editor.save(JSON.stringify(view.state.doc.toJSON()));
 }
 
+// The open file as it is now, for a name that ends in `ext`.
+function build(ext) {
+  if (mode === 'sheet') return sheet.save(ext);
+  return { bytes: setFileType(mode === 'deck' ? deck.save() : buildBytes(), ext), complete: true };
+}
+
+// The kinds of file to offer: the one it is, then the usual one.
+function saveTypes() {
+  const own = extOf(file.name);
+  const usual = EXT_OF[mode];
+  return [...new Set([TYPES[own]?.mode === mode ? own : usual, usual])];
+}
+
+let saving = false;
 async function save(as) {
-  let bytes;
-  const kind = EXT_OF[mode];
-  if (mode === 'sheet' ? !sheet : mode === 'deck' ? !deck : !view) return false;
-  // saving over an Excel file would drop the charts and pictures in it
-  if (mode === 'sheet' && !as && file.lost?.length && (file.path || file.handle)) {
-    const r = await dialog(t('lostTitle'), h('p', { class: 'dialog-text' }, document.getElementById('sheet-note').textContent), [
-      { label: t('saveAsNew'), value: 'as', primary: true },
-      { label: t('saveAnyway'), value: 'save' },
-      { label: t('cancel'), value: null },
-    ]);
-    if (!r) return false;
-    if (r === 'as') as = true;
+  if (saving || !(mode === 'sheet' ? sheet : mode === 'deck' ? deck : view)) return false;
+  if (mode === 'sheet') {
+    const problem = sheet.commit();
+    if (problem) { toast(t('badCell') + problem, 'error'); return false; }
   }
+  saving = true;
   try {
-    bytes = mode === 'sheet' ? sheet.save() : mode === 'deck' ? deck.save() : buildBytes();
-  } catch (e) {
-    toast(t('saveFailed') + (e?.message || e), 'error');
-    return false;
-  }
-  try {
-    const target = as && mode === 'sheet' ? { name: file.name.replace(/\.xlsm$/i, '.xlsx') } : file;
-    const ref = await (as ? host.saveAs(bytes, target, kind) : host.save(bytes, file, kind));
+    let target = file;
+    if (as || !host.canWrite(file)) {
+      target = await host.pickSave(file.name, saveTypes());
+      if (!target) return false;
+    }
+    const was = extOf(file.name);
+    const ext = TYPES[extOf(target.name)]?.mode === mode ? extOf(target.name) : EXT_OF[mode];
+    const { bytes, complete, reason } = build(ext);
+    if (!complete) {
+      console.error(reason);
+      const r = await dialog(t('lossTitle'), h('p', { class: 'dialog-text' }, t('lossText')), [
+        ...(as ? [] : [{ label: t('saveAsNew'), value: 'as', primary: true }]),
+        { label: t('saveAnyway'), value: 'save', primary: as },
+        { label: t('cancel'), value: null },
+      ]);
+      if (!r) return false;
+      if (r === 'as') { saving = false; return await save(true); }
+    }
+    const ref = await write(target, bytes);
     if (!ref) return false;
-    file = { ...file, ...ref };
-    if (as && ref.path !== undefined) delete file.handle;
-    if (mode === 'sheet') { sheet.markSaved(); if (as) file.lost = []; } else if (mode === 'deck') deck.markSaved(); else savedDoc = view.state.doc;
+    file = ref.downloaded ? { ...file, name: ref.name } : ref;
+    if (mode === 'sheet') sheet.markSaved(); else if (mode === 'deck') deck.markSaved(); else savedDoc = view.state.doc;
+    await forgetCopy();
     updateTitle();
-    toast(ref.downloaded ? t('downloaded', file.name) : t('saved'));
+    if (ref.downloaded) toast(t('downloaded', file.name));
+    else toast(was.endsWith('m') && !ext.endsWith('m') ? t('savedNoMacros') : t('saved'));
     if (ref.path) remember({ name: file.name, path: ref.path });
     return true;
   } catch (e) {
     if (e?.code === 'declined') return false;
     toast(e?.code === 'unavailable' ? t('noDownloads') : t('saveFailed') + (e?.message || e), 'error');
     return false;
+  } finally {
+    saving = false;
   }
+}
+
+// Writes the file. If its place does not take it (read-only, or another program
+// has it open), it can go somewhere else.
+async function write(target, bytes) {
+  try {
+    return await host.write(target, bytes);
+  } catch (e) {
+    if (!host.canWrite(target)) throw e;
+    const r = await dialog(t('noWriteTitle'), h('p', { class: 'dialog-text' }, t('noWriteText', target.name, String(e?.message || e))), [
+      { label: t('saveAs'), value: 'as', primary: true },
+      { label: t('cancel'), value: null },
+    ]);
+    if (!r) return null;
+    const other = await host.pickSave(target.name, saveTypes());
+    return other ? host.write(other, bytes) : null;
+  }
+}
+
+// ---------------------------------------------------------------- work that was not saved
+
+// What recovery.js copies: the open file with what is not saved yet.
+const unsaved = {
+  dirty: isDirty,
+  // tells whether something changed since the last copy
+  stamp: () => (mode === 'sheet' ? sheet.version : mode === 'deck' ? deck.version : view.state.doc),
+  copy: () => {
+    const ext = saveTypes()[0];
+    return { name: file.name, path: file.path, bytes: mode === 'sheet' ? sheet.save(ext).bytes : build(ext).bytes };
+  },
+};
+
+// Opens a copy from before. It counts as not saved until the person saves it.
+async function restore(copy) {
+  const bytes = await readCopy(copy.id);
+  if (!bytes) return;
+  const before = file;
+  await openFile({ name: copy.name, path: copy.path, bytes });
+  if (file === before || file?.name !== copy.name) return; // it did not open
+  if (mode === 'sheet') sheet.changed = true; else if (mode === 'deck') deck.touched(); else savedDoc = schema.nodes.doc.createAndFill();
+  updateTitle();
+  await copyNow();
+  await dropCopy(copy.id);
+}
+
+// The list of copies, for the home screen or a dialog.
+function copyList(copies, done) {
+  const when = new Intl.DateTimeFormat(lang === 'zh' ? 'zh-CN' : undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return copies.map((c) => {
+    const row = h('div', { class: 'copy-item' },
+      h('span', { class: 'r-name' }, c.name),
+      h('span', { class: 'r-path' }, when.format(new Date(c.time))),
+      h('button', { class: 'btn small primary', type: 'button', onclick: () => { done?.(); restore(c); } }, t('restore')),
+      h('button', { class: 'btn small', type: 'button', onclick: async () => { await dropCopy(c.id); row.remove(); } }, t('dropCopy')));
+    return row;
+  });
 }
 
 function print() {
@@ -1210,6 +1332,12 @@ function remember(f) {
 
 function showHome() {
   app.replaceChildren(homeScreen());
+  leftCopies().then((copies) => {
+    const at = document.querySelector('.home-copies');
+    if (!at || !copies.length) return;
+    at.replaceChildren(h('h2', {}, t('notSavedBefore')), ...copyList(copies));
+    at.hidden = false;
+  });
   document.body.classList.remove('editing');
   host.setTitle('offsed');
 }
@@ -1228,6 +1356,7 @@ function homeScreen() {
         h('button', { class: 'big', type: 'button', onclick: newDeck }, h('span', { class: 'big-ic', html: PPT_MARK }), h('span', {}, t('newDeck'))),
         h('button', { class: 'big wide', type: 'button', onclick: () => openPicked(host.pickOpen()) }, h('span', { class: 'big-ic', html: icon('open', 'ic xl') }), h('span', {}, t('openFile')))),
       drop,
+      h('section', { class: 'recent home-copies', hidden: true }),
       recentList.length ? h('section', { class: 'recent' },
         h('h2', {}, t('recent')),
         recentList.map((r) => h('button', {
@@ -1285,7 +1414,7 @@ function showEditor() {
 }
 
 // The bar above a document: home, the file's name, and the file buttons.
-function topBar(onNew, canPrint) {
+function topBar(onNew) {
   return h('header', { class: 'bar' },
     h('button', { class: 'tb', type: 'button', title: 'offsed', 'aria-label': 'Home', html: icon('home'), onclick: goHome }),
     h('div', { class: 'title' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { id: 'docname' })),
@@ -1294,7 +1423,8 @@ function topBar(onNew, canPrint) {
       h('button', { class: 'tb', type: 'button', title: `${t('open')} (Ctrl+O)`, 'aria-label': t('open'), html: icon('open'), onclick: () => openPicked(host.pickOpen()) }),
       h('button', { class: 'tb', type: 'button', title: `${t('save')} (Ctrl+S)`, 'aria-label': t('save'), html: icon('save'), onclick: () => save(false) }),
       h('button', { class: 'tb', type: 'button', title: `${t('saveAs')} (Ctrl+Shift+S)`, 'aria-label': t('saveAs'), html: icon('saveAs'), onclick: () => save(true) }),
-      canPrint ? h('button', { class: 'tb', type: 'button', title: `${t('print')} (Ctrl+P)`, 'aria-label': t('print'), html: icon('print'), onclick: print }) : null));
+      onNew === newSheet ? h('button', { class: 'tb', type: 'button', title: `${t('find')} (Ctrl+F)`, 'aria-label': t('find'), html: icon('find'), onclick: () => openFind(false) }) : null,
+      h('button', { class: 'tb', type: 'button', title: `${t('print')} (Ctrl+P)`, 'aria-label': t('print'), html: icon('print'), onclick: print })));
 }
 
 async function goHome() {
@@ -1306,7 +1436,7 @@ async function goHome() {
 }
 
 function buildEditorShell() {
-  const top = topBar(newDocument, true);
+  const top = topBar(newDocument);
   const page = h('div', { class: 'page' },
     h('div', { class: 'hf head', id: 'hf-head', title: t('headerTip') }),
     h('div', { class: 'doc', id: 'doc' }),
@@ -1331,7 +1461,8 @@ function buildEditorShell() {
       h('button', { class: 'tb sm', type: 'button', 'aria-label': `${t('zoom')} -`, html: icon('zoomOut', 'ic sm'), onclick: () => setZoom(zoom - 0.1) }),
       h('button', { class: 'zoomval', id: 'zoomval', type: 'button', title: t('zoom'), onclick: () => setZoom(1) }, '100%'),
       h('button', { class: 'tb sm', type: 'button', 'aria-label': `${t('zoom')} +`, html: icon('zoomIn', 'ic sm'), onclick: () => setZoom(zoom + 0.1) })));
-  return h('div', { class: 'shell' }, top, buildToolbar(), buildTableBar(), buildFindBar(), desk, status);
+  ui.wordFind = findBar(wordFind);
+  return h('div', { class: 'shell' }, top, buildToolbar(), buildTableBar(), ui.wordFind.el, desk, status);
 }
 
 // ---------------------------------------------------------------- app-wide keys and drops
@@ -1344,9 +1475,9 @@ document.addEventListener('keydown', (e) => {
     s: editing && (() => save(e.shiftKey)),
     o: () => openPicked(host.pickOpen()),
     n: editing && mode === 'sheet' ? newSheet : editing && mode === 'deck' ? newDeck : newDocument,
-    p: editing && mode === 'word' && print,
-    f: editing && mode === 'word' && (() => openFind(false)),
-    h: editing && mode === 'word' && (() => openFind(true)),
+    p: editing && print,
+    f: editing && mode !== 'deck' && (() => openFind(false)),
+    h: editing && mode !== 'deck' && (() => openFind(true)),
   }[k];
   if (act) { e.preventDefault(); act(); }
 });
@@ -1360,7 +1491,7 @@ document.addEventListener('drop', (e) => {
   const f = [...(e.dataTransfer?.files || [])][0];
   if (!f || e.defaultPrevented) return;
   e.preventDefault();
-  if (/\.(docx|docm|dotx|doc|xlsx|pptx)$/i.test(f.name)) openPicked(host.fromFile?.(f));
+  openPicked(host.fromFile?.(f));
 });
 
 host.onCloseRequest(() => askToSave(), isDirty);
@@ -1369,13 +1500,20 @@ host.onFileDrop((path) => openPicked(host.read(path)));
 // ---------------------------------------------------------------- start
 
 (async () => {
-  await initWasm({ module_or_path: wasmBytes });
+  await initWasm({ module_or_path: await loadCore() });
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  await host.region().then((r) => r && setRegion(r)).catch(() => {});
   const first = await host.initialFile().catch(() => null);
   if (first) await openFile(first);
-  else showHome();
+  if (!file) showHome();
   document.getElementById('boot')?.remove();
-  window.offsed = { open: (bytes, name) => openFile({ bytes, name }), save: () => (mode === 'sheet' ? sheet.save() : mode === 'deck' ? deck.save() : buildBytes()), view: () => view, sheet: () => sheet, deck: () => deck, newDocument, newSheet, newDeck };
+  startRecovery(unsaved);
+  window.offsed = { open: (bytes, name) => openFile({ bytes, name }), save: () => build(saveTypes()[0]).bytes, dirty: isDirty, copyNow, view: () => view, sheet: () => sheet, deck: () => deck, newDocument, newSheet, newDeck };
+  if (file) {
+    // started with a file: the home screen, with what is left from before, was not shown
+    const copies = await leftCopies();
+    if (copies.length) dialog(t('notSavedBefore'), h('div', { class: 'recent copies' }, copyList(copies, () => document.querySelector('.scrim')?.remove())), [{ label: t('later'), value: null }]);
+  }
 })().catch((e) => {
   app.textContent = `offsed could not start: ${e?.message || e}`;
 });

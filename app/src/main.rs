@@ -3,6 +3,8 @@
 //! show the system's file dialogs, and ask before closing with unsaved changes.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod recovery;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -12,10 +14,15 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
-/// File types the editor opens (it says itself which ones it cannot edit yet).
-const OPENABLE: &[&str] = &[
-    "docx", "docm", "dotx", "dotm", "doc", "xlsx", "xlsm", "xls", "pptx", "ppt", "csv",
+use recovery::{Meta, Recovery};
+
+/// File types the editor opens.
+const EDITABLE: &[&str] = &[
+    "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "pptx", "pptm", "ppsx", "ppsm",
+    "potx", "potm",
 ];
+/// Old ones, for which it says what to do.
+const OLD: &[&str] = &["doc", "dot", "xls", "xlt", "ppt", "pps", "pot"];
 
 #[derive(Default)]
 struct AppState {
@@ -25,6 +32,7 @@ struct AppState {
     granted: Mutex<HashSet<PathBuf>>,
     /// the page is running and will answer when the window is about to close
     ready: AtomicBool,
+    recovery: Recovery,
 }
 
 impl AppState {
@@ -36,7 +44,12 @@ impl AppState {
 fn openable(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| OPENABLE.iter().any(|x| x.eq_ignore_ascii_case(e)))
+        .is_some_and(|e| {
+            EDITABLE
+                .iter()
+                .chain(OLD)
+                .any(|x| x.eq_ignore_ascii_case(e))
+        })
 }
 
 #[tauri::command]
@@ -90,7 +103,7 @@ async fn pick_open(
             } else {
                 "Word, Excel and PowerPoint files"
             },
-            &["docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "pptx"],
+            EDITABLE,
         )
         .add_filter(if zh { "所有文件" } else { "All files" }, &["*"])
         .blocking_pick_file();
@@ -101,43 +114,82 @@ async fn pick_open(
     Ok(Some(p.to_string_lossy().into_owned()))
 }
 
-/// `ext` is the kind being saved: docx, xlsx or pptx.
+/// Asks where a file goes. `types` are the kinds to offer, as name and ending;
+/// the first one is used if the name has none of these endings.
 #[tauri::command]
 async fn pick_save(
     app: AppHandle,
     name: String,
-    ext: Option<String>,
-    lang: Option<String>,
+    types: Vec<(String, String)>,
     state: State<'_, AppState>,
 ) -> Result<Option<String>, String> {
-    let zh = lang.as_deref() == Some("zh");
-    let ext = match ext.as_deref() {
-        Some("xlsx") => "xlsx",
-        Some("pptx") => "pptx",
-        _ => "docx",
-    };
-    let label = match (ext, zh) {
-        ("xlsx", true) => "Excel 工作簿",
-        ("xlsx", false) => "Excel workbook",
-        ("pptx", true) => "PowerPoint 演示文稿",
-        ("pptx", false) => "PowerPoint presentation",
-        (_, true) => "Word 文档",
-        (_, false) => "Word document",
-    };
-    let picked = app
-        .dialog()
-        .file()
-        .set_file_name(&name)
-        .add_filter(label, &[ext])
-        .blocking_save_file();
-    let Some(mut p) = picked.and_then(|f| f.into_path().ok()) else {
+    let mut dialog = app.dialog().file().set_file_name(&name);
+    for (label, ext) in &types {
+        dialog = dialog.add_filter(label, &[ext]);
+    }
+    let Some(mut p) = dialog.blocking_save_file().and_then(|f| f.into_path().ok()) else {
         return Ok(None);
     };
-    if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
+    let known = |p: &Path| {
+        p.extension()
+            .is_some_and(|e| types.iter().any(|(_, x)| e.eq_ignore_ascii_case(x)))
+    };
+    if let Some((_, ext)) = types.first().filter(|_| !known(&p)) {
         p.as_mut_os_string().push(format!(".{ext}"));
     }
     state.grant(&p);
     Ok(Some(p.to_string_lossy().into_owned()))
+}
+
+/// How dates are written where the person is.
+#[derive(serde::Serialize)]
+struct Region {
+    /// the system's short date, such as `dd/MM/yyyy`
+    pattern: Option<String>,
+    /// or a language tag
+    tag: Option<String>,
+}
+
+#[tauri::command]
+fn region() -> Region {
+    Region {
+        pattern: short_date(),
+        tag: ["LC_ALL", "LC_TIME", "LANG"]
+            .iter()
+            .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+            .and_then(|v| language_tag(&v)),
+    }
+}
+
+#[cfg(windows)]
+fn short_date() -> Option<String> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocaleInfoEx(name: *const u16, kind: u32, data: *mut u16, len: i32) -> i32;
+    }
+    const LOCALE_SSHORTDATE: u32 = 0x1F;
+    let mut buf = [0u16; 80];
+    // no name means the settings of the person who is signed in
+    let n = unsafe {
+        GetLocaleInfoEx(
+            std::ptr::null(),
+            LOCALE_SSHORTDATE,
+            buf.as_mut_ptr(),
+            buf.len() as i32,
+        )
+    };
+    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+}
+
+#[cfg(not(windows))]
+fn short_date() -> Option<String> {
+    None
+}
+
+/// `en_SG.UTF-8` as `en-SG`.
+fn language_tag(locale: &str) -> Option<String> {
+    let name = locale.split(['.', '@']).next()?;
+    (name.len() > 1 && name != "POSIX").then(|| name.replace('_', "-"))
 }
 
 #[tauri::command]
@@ -157,7 +209,66 @@ fn ready(state: State<'_, AppState>) {
 
 #[tauri::command]
 fn quit(app: AppHandle) {
+    if let Ok(dir) = recovery_dir(&app) {
+        app.state::<AppState>().recovery.close(&dir);
+    }
     app.exit(0);
+}
+
+fn recovery_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_local_data_dir()
+        .map(|d| d.join("recovery"))
+        .map_err(|e| e.to_string())
+}
+
+/// The body is the file; the `meta` header (URI-encoded JSON) says what it is.
+#[tauri::command]
+fn recovery_keep(
+    app: AppHandle,
+    request: Request<'_>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let InvokeBody::Raw(data) = request.body() else {
+        return Err("expected the file's bytes".into());
+    };
+    let meta = request
+        .headers()
+        .get("meta")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("no description given")?;
+    let meta: Meta = serde_json::from_str(&percent_decode(meta)?).map_err(|e| e.to_string())?;
+    state.recovery.keep(&recovery_dir(&app)?, meta, data)
+}
+
+#[tauri::command]
+fn recovery_clear(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.recovery.clear(&recovery_dir(&app)?);
+    Ok(())
+}
+
+#[tauri::command]
+fn recovery_list(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Meta>, String> {
+    Ok(state.recovery.list(&recovery_dir(&app)?))
+}
+
+#[tauri::command]
+fn recovery_read(
+    app: AppHandle,
+    id: String,
+    state: State<'_, AppState>,
+) -> Result<Response, String> {
+    let (meta, data) = state.recovery.read(&recovery_dir(&app)?, &id)?;
+    // saving it goes back to where the file was opened from
+    if let Some(p) = meta.path.map(PathBuf::from).filter(|p| openable(p)) {
+        state.grant(&p);
+    }
+    Ok(Response::new(data))
+}
+
+#[tauri::command]
+fn recovery_drop(app: AppHandle, id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state.recovery.drop_copy(&recovery_dir(&app)?, &id)
 }
 
 fn percent_decode(s: &str) -> Result<String, String> {
@@ -198,9 +309,15 @@ fn main() {
             pick_open,
             pick_save,
             initial_file,
+            region,
             set_title,
             ready,
-            quit
+            quit,
+            recovery_keep,
+            recovery_clear,
+            recovery_list,
+            recovery_read,
+            recovery_drop
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -227,5 +344,14 @@ mod tests {
         );
         assert_eq!(percent_decode("plain").unwrap(), "plain");
         assert!(percent_decode("%zz").is_err());
+    }
+
+    #[test]
+    fn reads_the_region() {
+        assert_eq!(language_tag("en_SG.UTF-8").as_deref(), Some("en-SG"));
+        assert_eq!(language_tag("C"), None);
+        assert_eq!(language_tag("POSIX"), None);
+        #[cfg(windows)]
+        assert!(short_date().unwrap().contains('y'));
     }
 }

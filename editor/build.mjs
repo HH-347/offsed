@@ -3,31 +3,51 @@
 // Needs web/pkg/ from wasm-bindgen (see web/build.sh).
 import { createHash } from 'node:crypto';
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = process.argv[2] || join(here, 'dist', 'index.html');
 
-// The IronCalc spreadsheet view: use the engine build that reads and writes
-// .xlsx, give it a Chinese interface, and keep its engine on English function
-// names (Chinese Excel uses them too).
-const zh = readFileSync(join(here, 'src', 'sheet-zh.json'), 'utf8');
-const workbook = {
-  name: 'ironcalc-workbook',
+// The spreadsheet: IronCalc with our changes, which engine/build.sh puts into
+// editor/engine/ (its engine as WebAssembly, its view as TypeScript).
+const engine = join(here, 'engine');
+if (!existsSync(join(engine, 'wasm_bg.wasm'))) throw new Error('editor/engine/ is missing: run engine/build.sh first');
+const ironcalc = {
+  name: 'ironcalc',
   setup(b) {
-    b.onResolve({ filter: /^@ironcalc\/wasm$/ }, () => ({ path: join(here, 'node_modules/@ironcalc/wasm-xlsx/wasm.js') }));
-    b.onLoad({ filter: /@ironcalc[\\/]workbook[\\/]dist[\\/]ironcalc\.js$/ }, (args) => {
-      let src = readFileSync(args.path, 'utf8');
-      const patch = (from, to) => {
-        if (!src.includes(from)) throw new Error(`IronCalc changed; cannot find: ${from}`);
-        src = src.replace(from, to);
+    b.onResolve({ filter: /^@ironcalc\/workbook$/ }, () => ({ path: join(engine, 'view', 'index.ts') }));
+    b.onResolve({ filter: /^@ironcalc\/wasm$/ }, () => ({ path: join(engine, 'wasm.js') }));
+    // its icons are used as React components
+    b.onResolve({ filter: /\.svg\?react$/ }, (a) => ({ path: join(a.resolveDir, a.path.replace('?react', '')), namespace: 'icon' }));
+    b.onLoad({ filter: /./, namespace: 'icon' }, (a) => {
+      const [, attrs, inner] = /<svg([^>]*)>([\s\S]*)<\/svg>/.exec(readFileSync(a.path, 'utf8'));
+      const props = {};
+      for (const [, k, v] of attrs.matchAll(/([\w:-]+)="([^"]*)"/g)) props[k.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = v;
+      return {
+        contents: `import { createElement } from 'react';
+          const own = ${JSON.stringify(props)};
+          const inner = { __html: ${JSON.stringify(inner)} };
+          export default (props) => createElement('svg', { ...own, ...props, dangerouslySetInnerHTML: inner });`,
+        resolveDir: here,
       };
-      patch('"en-GB": { translation: hs },', `"en-GB": { translation: hs },\n\t"zh-CN": { translation: ${zh} },`);
-      patch('t.setLanguage(n);', 'if (n !== "zh") t.setLanguage(n);');
-      return { contents: src, loader: 'js' };
     });
+  },
+};
+
+// WebAssembly goes into the page compressed; it is unpacked when it is first used.
+const wasm = {
+  name: 'wasm',
+  setup(b) {
+    b.onLoad({ filter: /\.wasm$/ }, (a) => ({
+      contents: `const packed = ${JSON.stringify(gzipSync(readFileSync(a.path), { level: 9 }).toString('base64'))};
+        export default async function load() {
+          const bytes = Uint8Array.from(atob(packed), (c) => c.charCodeAt(0));
+          return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        }`,
+    }));
   },
 };
 
@@ -38,20 +58,22 @@ const js = await build({
   minify: true,
   target: 'es2022',
   write: false,
-  loader: { '.wasm': 'binary' },
+  outdir: 'out',
+  jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
-  plugins: [workbook],
+  plugins: [ironcalc, wasm],
   legalComments: 'none',
   logLevel: 'warning',
 });
-const code = js.outputFiles[0].text;
+const output = (ext) => js.outputFiles.find((f) => f.path.endsWith(ext)).text;
+const code = output('.js');
 if (code.toLowerCase().includes('</script')) throw new Error('script contains </script');
 
-const css = [
+// (the spreadsheet's styles come first, so that ours can change them)
+const css = output('.css') + [
   'node_modules/prosemirror-view/style/prosemirror.css',
   'node_modules/prosemirror-gapcursor/style/gapcursor.css',
   'node_modules/prosemirror-tables/style/tables.css',
-  'node_modules/@ironcalc/workbook/dist/ironcalc.css',
   'src/app.css',
 ].map((f) => readFileSync(join(here, f), 'utf8')).join('\n');
 const cssMin = (await build({ stdin: { contents: css, loader: 'css' }, minify: true, write: false, logLevel: 'warning' })).outputFiles[0].text;

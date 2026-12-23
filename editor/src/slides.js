@@ -75,6 +75,7 @@ export class Deck {
     this.past = [];
     this.future = [];
     this.dirty = false;
+    this.version = 0; // grows with every change
     this.root = root;
     this.build();
     this.renderThumbs();
@@ -97,6 +98,9 @@ export class Deck {
   get W() { return this.m.size.cx / PX; }
   get H() { return this.m.size.cy / PX; }
 
+  // Also true for text that is still being typed.
+  isDirty() { return this.dirty || !!(this.editing && !this.editing.view.state.doc.eq(this.editing.start)); }
+
   // ------------------------------------------------------------ changes and undo
 
   snapshot() { return JSON.stringify({ slides: this.m.slides, cur: this.cur }); }
@@ -106,6 +110,7 @@ export class Deck {
     this.future = [];
   }
   touched() {
+    this.version += 1;
     this.dirty = true;
     this.hooks.changed();
   }
@@ -462,6 +467,7 @@ export class Deck {
       dispatchTransaction: (tr) => {
         view.updateState(view.state.apply(tr));
         this.syncTools();
+        if (tr.docChanged) { this.version += 1; this.hooks.changed(); }
       },
     });
     view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
@@ -471,19 +477,27 @@ export class Deck {
     this.syncTools();
   }
 
-  stopEdit() {
+  // Takes over what was typed so far; the person can go on typing.
+  keepTyped() {
     if (!this.editing) return;
     const { i, view, start, snap } = this.editing;
-    this.editing = null;
     const doc = view.state.doc;
     const sh = this.slide?.shapes[i];
+    if (!sh || doc.eq(start)) return;
+    sh.text.doc = doc.toJSON();
+    sh.textChanged = true;
+    this.remember(snap);
+    this.editing.start = doc;
+    this.editing.snap = this.snapshot();
+    this.touched();
+  }
+
+  stopEdit() {
+    if (!this.editing) return;
+    this.keepTyped();
+    const { view } = this.editing;
+    this.editing = null;
     view.destroy();
-    if (sh && !doc.eq(start)) {
-      sh.text.doc = doc.toJSON();
-      sh.textChanged = true;
-      this.remember(snap);
-      this.touched();
-    }
     this.draw();
     this.refreshThumb();
   }
@@ -747,7 +761,7 @@ export class Deck {
   // ------------------------------------------------------------ saving
 
   edits() {
-    this.stopEdit();
+    this.keepTyped();
     return {
       slides: this.m.slides.map((s) => ({
         key: s.key,

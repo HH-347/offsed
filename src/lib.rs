@@ -6,6 +6,7 @@ pub mod docx;
 pub mod ooxml;
 pub mod pptx;
 pub mod text;
+pub mod xlsx;
 pub mod xml;
 
 use anyhow::{Context, Result, bail};

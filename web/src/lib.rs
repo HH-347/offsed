@@ -331,3 +331,41 @@ impl SlideEditor {
         self.doc.save(&v).map_err(err)
     }
 }
+
+// ---------------------------------------------------------------- spreadsheets
+//
+// The spreadsheet engine works on the cells; these functions keep everything
+// else that is in the file.
+
+/// A copy of a workbook that the engine can read.
+#[wasm_bindgen(js_name = sheetForEngine)]
+pub fn sheet_for_engine(bytes: &[u8]) -> Result<Vec<u8>, JsError> {
+    offsed::xlsx::for_engine(bytes).map_err(err)
+}
+
+/// What the page needs to know about a workbook, as JSON: the sheet to show,
+/// whether its dates count from 1904, and its filters.
+#[wasm_bindgen(js_name = sheetInfo)]
+pub fn sheet_info(bytes: &[u8]) -> Result<String, JsError> {
+    let i = offsed::xlsx::info(bytes).map_err(err)?;
+    Ok(json!({"active": i.active, "from1904": i.from_1904, "filters": i.filters}).to_string())
+}
+
+/// The workbook as it was opened, with what changed between `before` and `after`
+/// (both written by the engine) put into it.
+#[wasm_bindgen(js_name = sheetMerge)]
+pub fn sheet_merge(
+    original: &[u8],
+    before: &[u8],
+    after: &[u8],
+    info: &str,
+    ext: &str,
+) -> Result<Vec<u8>, JsError> {
+    offsed::xlsx::merge(original, before, after, info, ext).map_err(err)
+}
+
+/// Makes a file the kind its name ends in (`.docx`, `.dotm`, `.xlsm` ...).
+#[wasm_bindgen(js_name = setFileType)]
+pub fn set_file_type(bytes: Vec<u8>, ext: &str) -> Result<Vec<u8>, JsError> {
+    offsed::ooxml::retarget(bytes, ext).map_err(err)
+}

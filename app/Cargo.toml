@@ -2,7 +2,7 @@
 name = "offsed-app"
 version = "0.1.0"
 edition = "2024"
-description = "offsed: a small Word editor that needs no Office"
+description = "offsed: a small editor for Word, Excel and PowerPoint files"
 license = "MIT"
 repository = "https://github.com/HH-347/offsed"
 publish = false
@@ -20,6 +20,8 @@ tauri-build = { version = "2.8.1", features = [] }
 [dependencies]
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-dialog = "2.9.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [features]
 default = ["custom-protocol"]

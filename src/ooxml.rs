@@ -233,6 +233,110 @@ impl Package {
     }
 }
 
+/// The content type of the main part, by the end of the file's name.
+fn main_type(ext: &str) -> Option<&'static str> {
+    Some(match ext.to_ascii_lowercase().as_str() {
+        "docx" => {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+        }
+        "docm" => "application/vnd.ms-word.document.macroEnabled.main+xml",
+        "dotx" => {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+        }
+        "dotm" => "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+        "xlsm" => "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+        "xltx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
+        "xltm" => "application/vnd.ms-excel.template.macroEnabled.main+xml",
+        "pptx" => {
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"
+        }
+        "pptm" => "application/vnd.ms-powerpoint.presentation.macroEnabled.main+xml",
+        "ppsx" => "application/vnd.openxmlformats-officedocument.presentationml.slideshow.main+xml",
+        "ppsm" => "application/vnd.ms-powerpoint.slideshow.macroEnabled.main+xml",
+        "potx" => "application/vnd.openxmlformats-officedocument.presentationml.template.main+xml",
+        "potm" => "application/vnd.ms-powerpoint.template.macroEnabled.main+xml",
+        _ => return None,
+    })
+}
+
+/// Makes a file the kind its name says. Office refuses an .xlsx that says it
+/// is an .xlsm inside, and the other way round; and macros can only be in files
+/// whose name ends in `m`.
+pub fn retarget(bytes: Vec<u8>, ext: &str) -> Result<Vec<u8>> {
+    use crate::docx::{Rels, rels_path, resolve};
+    let Some(want) = main_type(ext) else {
+        return Ok(bytes);
+    };
+    let pkg = Package::from_bytes(bytes)?;
+    let macros = ext.to_ascii_lowercase().ends_with('m');
+    let root = Rels::parse(pkg.read("_rels/.rels").ok())?;
+    let main = root
+        .of_type("/officeDocument")
+        .map(|r| resolve("", &r.target))
+        .context("the file has no main part")?;
+    let mut types = crate::xml::parse(&pkg.read("[Content_Types].xml")?)?;
+    let mut rels = Rels::parse(pkg.read(&rels_path(&main)).ok())?;
+    let name = format!("/{main}").to_lowercase();
+    let mut changed = HashMap::new();
+    let mut removed = std::collections::HashSet::new();
+    let mut found = false;
+    let mut touched = false;
+    for n in &mut types.root.children {
+        if let crate::xml::Node::El(e) = n
+            && e.attr("PartName").is_some_and(|p| p.to_lowercase() == name)
+        {
+            found = true;
+            if e.attr("ContentType") != Some(want) {
+                e.set_attr("ContentType", want);
+                touched = true;
+            }
+        }
+    }
+    let end = main.rsplit_once('.').map_or("", |p| p.1);
+    let by_end = types.root.elements().any(|e| {
+        e.attr("Extension")
+            .is_some_and(|x| x.eq_ignore_ascii_case(end))
+            && e.attr("ContentType") == Some(want)
+    });
+    if !found && !by_end {
+        let e = crate::xml::El::new("Override")
+            .with_attr("PartName", &format!("/{main}"))
+            .with_attr("ContentType", want);
+        types.root.children.push(crate::xml::Node::El(e));
+        touched = true;
+    }
+    if !macros && let Some(r) = rels.of_type("/vbaProject").cloned() {
+        let dir = main.rsplit_once('/').map_or("", |p| p.0);
+        let vba = resolve(dir, &r.target);
+        let own = rels_path(&vba);
+        for r in Rels::parse(pkg.read(&own).ok())?.list {
+            removed.insert(resolve(dir, &r.target));
+        }
+        removed.insert(own);
+        removed.insert(vba);
+        rels.list.retain(|x| x.id != r.id);
+        changed.insert(
+            rels_path(&main),
+            rels.to_bytes_without(&std::collections::BTreeSet::new()),
+        );
+        let gone = |p: &str| {
+            removed
+                .iter()
+                .any(|r| format!("/{r}").eq_ignore_ascii_case(p))
+        };
+        types.root.children.retain(
+            |n| !matches!(n, crate::xml::Node::El(e) if e.attr("PartName").is_some_and(gone)),
+        );
+        touched = true;
+    }
+    if !touched {
+        return Ok(pkg.bytes);
+    }
+    changed.insert("[Content_Types].xml".into(), types.to_bytes());
+    pkg.rebuild(&changed, &[], &removed)
+}
+
 /// Builds a zip file in memory, e.g. to download many results at once.
 pub struct Bundle {
     w: ZipWriter<Cursor<Vec<u8>>>,
