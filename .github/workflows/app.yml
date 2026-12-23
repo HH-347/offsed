@@ -105,7 +105,7 @@ jobs:
         run: |
           mkdir out
           cp app/target/release/offsed.exe out/offsed.exe
-          ls -la out
+          echo "::notice title=size of offsed.exe::$(stat -c %s out/offsed.exe) bytes"
       - uses: actions/upload-artifact@v4
         with:
           name: offsed-windows-x64

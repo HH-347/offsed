@@ -13291,7 +13291,7 @@ index 7e15e68..01631c3 100644
  
      /// Returns true if cell is completely empty.
 diff --git a/bindings/wasm/src/lib.rs b/bindings/wasm/src/lib.rs
-index 2f5a660..e98fb33 100644
+index 2f5a660..c979a57 100644
 --- a/bindings/wasm/src/lib.rs
 +++ b/bindings/wasm/src/lib.rs
 @@ -13,10 +13,12 @@ use ironcalc_base::{
@@ -13417,7 +13417,7 @@ index 2f5a660..e98fb33 100644
 +            .map_err(to_js_error)
 +    }
 +
-+    #[wasm_bindgen(js_name = "getFilters", unchecked_return_type = "Filter[]")]
++    #[wasm_bindgen(js_name = "getFilters", unchecked_return_type = "SheetFilter[]")]
 +    pub fn get_filters(&self, sheet: u32) -> Result<JsValue, JsError> {
 +        let filters = self.model.get_filters(sheet).map_err(to_js_error)?;
 +        serde_wasm_bindgen::to_value(&filters).map_err(|e| to_js_error(e.to_string()))
@@ -13427,7 +13427,7 @@ index 2f5a660..e98fb33 100644
 +    #[wasm_bindgen(js_name = "loadFilters")]
 +    pub fn load_filters(
 +        &mut self,
-+        #[wasm_bindgen(unchecked_param_type = "Filter[]")] filters: JsValue,
++        #[wasm_bindgen(unchecked_param_type = "SheetFilter[]")] filters: JsValue,
 +    ) -> Result<(), JsError> {
 +        let filters: Vec<Filter> =
 +            serde_wasm_bindgen::from_value(filters).map_err(|e| to_js_error(e.to_string()))?;
@@ -13442,7 +13442,7 @@ index 2f5a660..e98fb33 100644
 +        &mut self,
 +        sheet: u32,
 +        table: Option<String>,
-+        #[wasm_bindgen(unchecked_param_type = "Filter | null")] filter: JsValue,
++        #[wasm_bindgen(unchecked_param_type = "SheetFilter | null")] filter: JsValue,
 +        hidden: &[i32],
 +    ) -> Result<(), JsError> {
 +        let filter: Option<Filter> =
@@ -13456,7 +13456,7 @@ index 2f5a660..e98fb33 100644
      pub fn apply_external_diffs(&mut self, diffs: &[u8]) -> Result<(), JsError> {
          self.model.apply_external_diffs(diffs).map_err(to_js_error)
 diff --git a/bindings/wasm/types.ts b/bindings/wasm/types.ts
-index 5027ef5..8d52efb 100644
+index 5027ef5..d78fa0a 100644
 --- a/bindings/wasm/types.ts
 +++ b/bindings/wasm/types.ts
 @@ -804,3 +804,32 @@ export interface IronCalcTheme {
@@ -13472,21 +13472,21 @@ index 5027ef5..8d52efb 100644
 +  text: string;
 +}
 +
-+export interface FilterColumn {
++export interface SheetFilterColumn {
 +  column: number;
 +  /** what was chosen, in the words of the program that shows the filter */
 +  rule: string;
 +}
 +
 +/** The filter of a sheet or of a table on it; `row1` has the column names. */
-+export interface Filter {
++export interface SheetFilter {
 +  sheet_id: number;
 +  table?: string;
 +  row1: number;
 +  column1: number;
 +  row2: number;
 +  column2: number;
-+  columns: FilterColumn[];
++  columns: SheetFilterColumn[];
 +  /** The buttons are shown; a table is in the list without them, too. */
 +  shown: boolean;
 +  /** Nobody changed it since the file was opened. */
@@ -13588,11 +13588,11 @@ index 29e667c..85e35fc 100644
              }
 diff --git a/webapp/IronCalc/src/components/Filter/FilterButtons.tsx b/webapp/IronCalc/src/components/Filter/FilterButtons.tsx
 new file mode 100644
-index 0000000..c598eda
+index 0000000..3eb9b76
 --- /dev/null
 +++ b/webapp/IronCalc/src/components/Filter/FilterButtons.tsx
 @@ -0,0 +1,85 @@
-+import type { Filter, Model } from "@ironcalc/wasm";
++import type { SheetFilter, Model } from "@ironcalc/wasm";
 +import { ChevronDown, Funnel } from "lucide-react";
 +import { useState } from "react";
 +import { useTranslation } from "react-i18next";
@@ -13614,7 +13614,7 @@ index 0000000..c598eda
 +}: {
 +  model: Model;
 +  sheet: number;
-+  filters: Filter[];
++  filters: SheetFilter[];
 +  refresh: () => void;
 +  onError: (error: unknown) => void;
 +}) {
@@ -13679,11 +13679,11 @@ index 0000000..c598eda
 +}
 diff --git a/webapp/IronCalc/src/components/Filter/FilterMenu.tsx b/webapp/IronCalc/src/components/Filter/FilterMenu.tsx
 new file mode 100644
-index 0000000..5d61c01
+index 0000000..97fd987
 --- /dev/null
 +++ b/webapp/IronCalc/src/components/Filter/FilterMenu.tsx
 @@ -0,0 +1,295 @@
-+import type { CellContent, Filter, FilterColumn, Model } from "@ironcalc/wasm";
++import type { CellContent, SheetFilter, SheetFilterColumn, Model } from "@ironcalc/wasm";
 +import { ArrowDownAZ, ArrowDownZA, FunnelX, Search } from "lucide-react";
 +import { useEffect, useMemo, useRef, useState } from "react";
 +import { useTranslation } from "react-i18next";
@@ -13759,7 +13759,7 @@ index 0000000..5d61c01
 +}: {
 +  model: Model;
 +  sheet: number;
-+  filter: Filter;
++  filter: SheetFilter;
 +  column: number;
 +  anchor: HTMLElement;
 +  onClose: () => void;
@@ -13815,7 +13815,7 @@ index 0000000..5d61c01
 +    setChosen(next);
 +  };
 +
-+  const apply = (rules: FilterColumn[]) => {
++  const apply = (rules: SheetFilterColumn[]) => {
 +    try {
 +      model.setFilter(
 +        sheet,
@@ -14169,14 +14169,14 @@ index 0000000..c20eef9
 +}
 diff --git a/webapp/IronCalc/src/components/Filter/rules.ts b/webapp/IronCalc/src/components/Filter/rules.ts
 new file mode 100644
-index 0000000..4572269
+index 0000000..55a42fa
 --- /dev/null
 +++ b/webapp/IronCalc/src/components/Filter/rules.ts
 @@ -0,0 +1,179 @@
 +// What a filter lets through. The model keeps a rule as text (JSON of `Rule`)
 +// and moves and undoes filters; which rows to hide is worked out here.
 +
-+import type { CellContent, Filter, FilterColumn, Model } from "@ironcalc/wasm";
++import type { CellContent, SheetFilter, SheetFilterColumn, Model } from "@ironcalc/wasm";
 +
 +type Condition = {
 +  op:
@@ -14284,10 +14284,10 @@ index 0000000..4572269
 +  return rule.values?.some((value) => lower(value) === text) ?? false;
 +}
 +
-+export const readRule = (column: FilterColumn): Rule =>
++export const readRule = (column: SheetFilterColumn): Rule =>
 +  JSON.parse(column.rule) as Rule;
 +
-+const contentsOf = (model: Model, sheet: number, f: Filter, column: number) =>
++const contentsOf = (model: Model, sheet: number, f: SheetFilter, column: number) =>
 +  f.row2 > f.row1
 +    ? (model.getColumnContents(
 +        sheet,
@@ -14301,8 +14301,8 @@ index 0000000..4572269
 +function rowsThatPass(
 +  model: Model,
 +  sheet: number,
-+  filter: Filter,
-+  columns: FilterColumn[],
++  filter: SheetFilter,
++  columns: SheetFilterColumn[],
 +): boolean[] {
 +  const pass = new Array<boolean>(filter.row2 - filter.row1).fill(true);
 +  for (const column of columns) {
@@ -14321,8 +14321,8 @@ index 0000000..4572269
 +export function rowsToHide(
 +  model: Model,
 +  sheet: number,
-+  filter: Filter,
-+  columns: FilterColumn[],
++  filter: SheetFilter,
++  columns: SheetFilterColumn[],
 +): number[] {
 +  const pass = rowsThatPass(model, sheet, filter, columns);
 +  const other = columns.some((c) => readRule(c).other);
@@ -14345,7 +14345,7 @@ index 0000000..4572269
 +export function cellsToChooseFrom(
 +  model: Model,
 +  sheet: number,
-+  filter: Filter,
++  filter: SheetFilter,
 +  column: number,
 +): CellContent[] {
 +  const others = filter.columns.filter((c) => c.column !== column);
@@ -14499,6 +14499,90 @@ index 0000000..7ac8be5
 +  }
 +  return model.getRegion(sheet, row, column);
 +}
+diff --git a/webapp/IronCalc/src/components/FormulaBar/FormulaBarMenu.tsx b/webapp/IronCalc/src/components/FormulaBar/FormulaBarMenu.tsx
+index c650fa6..3b38a53 100644
+--- a/webapp/IronCalc/src/components/FormulaBar/FormulaBarMenu.tsx
++++ b/webapp/IronCalc/src/components/FormulaBar/FormulaBarMenu.tsx
+@@ -31,7 +31,9 @@ const FormulaBarMenu = (properties: FormulaBarMenuProps) => {
+   const [popoverMaxHeight, setPopoverMaxHeight] = useState<number>();
+   const menuId = useId();
+ 
+-  const definedNameList = properties.model.getDefinedNameList();
++  const definedNameList = properties.model
++    .getDefinedNameList()
++    .filter((n) => !n.hidden);
+ 
+   const openMenu = useCallback((): void => {
+     setMenuOpen(true);
+diff --git a/webapp/IronCalc/src/components/RightDrawer/NamedRanges/NamedRanges.tsx b/webapp/IronCalc/src/components/RightDrawer/NamedRanges/NamedRanges.tsx
+index 52a145a..f1cd6ac 100644
+--- a/webapp/IronCalc/src/components/RightDrawer/NamedRanges/NamedRanges.tsx
++++ b/webapp/IronCalc/src/components/RightDrawer/NamedRanges/NamedRanges.tsx
+@@ -80,7 +80,7 @@ const NamedRanges = ({
+       const scope_index = worksheets.findIndex((s) => s.name === scope);
+       const newScope = scope_index >= 0 ? scope_index : null;
+       try {
+-        model.newDefinedName(name, newScope, formula);
++        model.newDefinedName({ name, scope: newScope, formula });
+         setIsCreatingNew(false);
+         onUpdate();
+         return {
+@@ -107,9 +107,13 @@ const NamedRanges = ({
+         model.updateDefinedName(
+           editingDefinedName.name,
+           editingDefinedName.scope ?? null,
+-          name,
+-          newScope,
+-          formula,
++          {
++            name,
++            scope: newScope,
++            formula,
++            hidden: editingDefinedName.hidden,
++            comment: editingDefinedName.comment,
++          },
+         );
+         setEditingDefinedName(null);
+         onUpdate();
+@@ -180,7 +184,7 @@ const NamedRanges = ({
+   }
+ 
+   const currentSelectedArea = getSelectedArea();
+-  const definedNameList = model.getDefinedNameList();
++  const definedNameList = model.getDefinedNameList().filter((n) => !n.hidden);
+   const currentSheetIndex = model.getSelectedView().sheet;
+   const scopeOptions = [
+     { value: "[all]", label: t("name_manager_dialog.scope_filter_all") },
+diff --git a/webapp/IronCalc/src/components/SheetTabBar/sheet-tab-bar.css b/webapp/IronCalc/src/components/SheetTabBar/sheet-tab-bar.css
+index f4223d6..a2f7827 100644
+--- a/webapp/IronCalc/src/components/SheetTabBar/sheet-tab-bar.css
++++ b/webapp/IronCalc/src/components/SheetTabBar/sheet-tab-bar.css
+@@ -66,7 +66,9 @@
+   color: var(--palette-grey-600);
+ }
+ 
+-.ic-sheet-tab-bar-regional-settings-icon-button {
++/* "en-US | English" is about the way numbers and functions are written, and looks
++   like the language of the program: the icon says enough */
++.ic-sheet-tab-bar-regional-settings-button {
+   display: none;
+ }
+ 
+@@ -83,14 +85,6 @@
+     border-right: 1px solid var(--palette-grey-200);
+   }
+ 
+-  .ic-sheet-tab-bar-regional-settings-button {
+-    display: none;
+-  }
+-
+-  .ic-sheet-tab-bar-regional-settings-icon-button {
+-    display: inline-flex;
+-  }
+-
+   .ic-sheet-tab-bar-right-container {
+     border-left: 1px solid var(--palette-grey-200);
+     gap: 0;
 diff --git a/webapp/IronCalc/src/components/Toolbar/Toolbar.tsx b/webapp/IronCalc/src/components/Toolbar/Toolbar.tsx
 index b99fe6b..b3b4354 100644
 --- a/webapp/IronCalc/src/components/Toolbar/Toolbar.tsx
@@ -14570,14 +14654,14 @@ index b99fe6b..b3b4354 100644
          <div className="ic-toolbar-button-group">
            <Tooltip title={t("toolbar.add_link")}>
 diff --git a/webapp/IronCalc/src/components/Workbook/Workbook.tsx b/webapp/IronCalc/src/components/Workbook/Workbook.tsx
-index 004ffbd..f0342ad 100644
+index 004ffbd..4ca99a2 100644
 --- a/webapp/IronCalc/src/components/Workbook/Workbook.tsx
 +++ b/webapp/IronCalc/src/components/Workbook/Workbook.tsx
 @@ -1,18 +1,27 @@
  import type {
    BorderOptions,
    ClipboardCell,
-+  Filter,
++  SheetFilter,
    IronCalcTheme,
    Link,
    Model,
@@ -14694,9 +14778,9 @@ index 004ffbd..f0342ad 100644
      });
    };
  
-+  const filters = model.getFilters(model.getSelectedSheet()) as Filter[];
++  const filters = model.getFilters(model.getSelectedSheet()) as SheetFilter[];
 +
-+  const filterAt = (sheetFilters: Filter[], row: number, column: number) =>
++  const filterAt = (sheetFilters: SheetFilter[], row: number, column: number) =>
 +    sheetFilters.find(
 +      (f) =>
 +        f.row1 <= row &&
@@ -14754,7 +14838,7 @@ index 004ffbd..f0342ad 100644
 +  const onToggleFilter = () => {
 +    const { sheet, row, column } = model.getSelectedView();
 +    const area = tableAround(model);
-+    const overlaps = (f: Filter) =>
++    const overlaps = (f: SheetFilter) =>
 +      f.row1 < area.row + area.height &&
 +      area.row <= f.row2 &&
 +      f.column1 < area.column + area.width &&
@@ -15057,12 +15141,12 @@ index 1b9cdf7..fe1cafd 100644
          return;
        }
 diff --git a/webapp/IronCalc/src/components/Worksheet/Worksheet.tsx b/webapp/IronCalc/src/components/Worksheet/Worksheet.tsx
-index d00d32f..a04cf3a 100644
+index d00d32f..f40577c 100644
 --- a/webapp/IronCalc/src/components/Worksheet/Worksheet.tsx
 +++ b/webapp/IronCalc/src/components/Worksheet/Worksheet.tsx
 @@ -1,4 +1,4 @@
 -import { columnNameFromNumber, type Model } from "@ironcalc/wasm";
-+import { columnNameFromNumber, type Filter, type Model } from "@ironcalc/wasm";
++import { columnNameFromNumber, type SheetFilter, type Model } from "@ironcalc/wasm";
  import {
    forwardRef,
    useEffect,
@@ -15081,7 +15165,7 @@ index d00d32f..a04cf3a 100644
 +      /** Text typed on the selected cell that did not come from plain keys. */
 +      onCellInput?: (text: string) => void;
 +      /** The filters on this sheet, and what to do if one cannot be used. */
-+      filters: Filter[];
++      filters: SheetFilter[];
 +      onFilterError: (error: unknown) => void;
      },
      ref,
@@ -15271,7 +15355,7 @@ index 3082605..dd2bb24 100644
  .ic-worksheet-extend-to-outline {
    position: absolute;
 diff --git a/webapp/IronCalc/src/components/WorksheetCanvas/worksheetCanvas.ts b/webapp/IronCalc/src/components/WorksheetCanvas/worksheetCanvas.ts
-index 45fa582..436e059 100644
+index 45fa582..133c96a 100644
 --- a/webapp/IronCalc/src/components/WorksheetCanvas/worksheetCanvas.ts
 +++ b/webapp/IronCalc/src/components/WorksheetCanvas/worksheetCanvas.ts
 @@ -327,6 +327,33 @@ export default class WorksheetCanvas {
@@ -15308,6 +15392,32 @@ index 45fa582..436e059 100644
    getVisibleCells(): {
      topLeftCell: Cell;
      bottomRightCell: Cell;
+@@ -783,7 +810,7 @@ export default class WorksheetCanvas {
+       return;
+     }
+ 
+-    const { font, color: textColor, fontSize } = this.getFontStyle(style);
++    const { font, color: fontColor, fontSize } = this.getFontStyle(style);
+ 
+     // The link is only used for the hover tooltip: it does not affect how the
+     // cell looks. The link styling (color, underline) is part of the cell style.
+@@ -803,12 +830,14 @@ export default class WorksheetCanvas {
+ 
+     const context = this.ctx;
+     context.font = font;
+-    context.fillStyle = textColor;
+-    const fullText = this.model.getFormattedCellValue(
++    // A number format can have a colour of its own, as in "0;[Red]-0"
++    const { text: fullText, color: formatColor } = this.model.getFormattedCell(
+       selectedSheet,
+       row,
+       column,
+     );
++    const textColor = formatColor || fontColor;
++    context.fillStyle = textColor;
+ 
+     // Is there any better to determine the line height?
+     const lineHeight = fontSize * 1.5;
 diff --git a/webapp/IronCalc/src/i18n.ts b/webapp/IronCalc/src/i18n.ts
 index cd16618..a609424 100644
 --- a/webapp/IronCalc/src/i18n.ts

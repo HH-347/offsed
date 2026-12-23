@@ -79,7 +79,7 @@ export function printSheet(book, setup, name) {
   const cell = (r, c, a, widths) => {
     if (covered.has(`${r}-${c}`)) return '';
     const { style, data_bar: bar } = m.getCellStyle(sheet, r, c);
-    const text = m.getFormattedCellValue(sheet, r, c);
+    const { text, color: ofNumber } = m.getFormattedCell(sheet, r, c); // [Red]
     const x = anchors.get(`${r}-${c}`);
     const span = x ? [Math.min(x.height, a.r2 - r + 1), Math.min(x.width, a.c2 - c + 1)] : [1, 1];
     let width = 0;
@@ -88,7 +88,7 @@ export function printSheet(book, setup, name) {
     const css = [`font:${f.i ? 'italic ' : ''}${f.b ? '700 ' : ''}${f.sz}pt/1.2 ${cssString(f.name || 'Calibri')},var(--doc-fallback)`];
     const line = [f.u && 'underline', f.strike && 'line-through'].filter(Boolean).join(' ');
     if (line) css.push(`text-decoration:${line}`);
-    const ink = color(f.color);
+    const ink = ofNumber || color(f.color);
     if (ink && !/^#000(000)?$/i.test(ink)) css.push(`color:${ink}`);
     const fill = color(style.fill.color);
     if (fill) css.push(`background:${fill}`);

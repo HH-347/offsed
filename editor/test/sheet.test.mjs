@@ -71,6 +71,17 @@ test('results are those of Excel, also where only the file has them', async () =
     await app.page.keyboard.press('Enter');
   }
   assert.deepEqual([await show(app, 5, 1), await show(app, 6, 1), await show(app, 7, 1), await show(app, 8, 1)], ['11', '105', '12/24', '11']);
+  // negative numbers in red, as the number format says
+  const red = await app.page.evaluate(() => {
+    const { model } = window.offsed.sheet();
+    model.setUserInput(0, 9, 1, '-5');
+    model.updateRangeStyle({ sheet: 0, row: 9, column: 1, width: 1, height: 1 }, 'num_fmt', '0.0;[Red]-0.0');
+    const cell = model.getFormattedCell(0, 9, 1);
+    model.undo();
+    model.undo();
+    return cell;
+  });
+  assert.deepEqual(red, { text: '-5.0', color: '#FF0000' });
   const saved = await app.save('book.xlsx');
   const now = unzip(saved);
   const sheet = now['xl/worksheets/sheet1.xml'];
@@ -88,6 +99,32 @@ test('results are those of Excel, also where only the file has them', async () =
   await app.page.keyboard.type('3');
   await app.page.keyboard.press('Enter');
   assert.deepEqual([await show(app, 1, 2), await show(app, 1, 4)], ['10', '0']);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('a range gets a name, and the name can be changed', async () => {
+  const app = await newPage();
+  await app.open('book.xlsx', workbook('<row r="1"><c r="A1"><v>2</v></c></row><row r="2"><c r="A2"><v>3</v></c></row>'));
+  const names = () => app.page.evaluate(() => window.offsed.sheet().model.getDefinedNameList().map((n) => [n.name, n.formula, n.scope ?? null]));
+  await app.page.evaluate(() => { const s = window.offsed.sheet(); s.model.setSelectedCell(1, 1); s.model.setSelectedRange(1, 1, 2, 1); s.refresh(); });
+  await app.page.locator('.ic-formula-bar-address button').click();
+  await app.page.getByText('Manage Named Ranges').click();
+  await app.page.getByRole('button', { name: 'Add new' }).click();
+  await app.page.getByPlaceholder('Enter range name').fill('Prices');
+  await app.page.getByRole('button', { name: 'Apply changes' }).click();
+  assert.deepEqual(await names(), [['Prices', 'Jan!$A$1:$A$2', null]]);
+  await app.page.locator('.ic-named-ranges-list-item').first().hover();
+  await app.page.getByRole('button', { name: 'Edit Range' }).click();
+  await app.page.getByPlaceholder('Enter range name').fill('Costs');
+  await app.page.getByRole('button', { name: 'Apply changes' }).click();
+  assert.deepEqual(await names(), [['Costs', 'Jan!$A$1:$A$2', null]]);
+  await select(app, 4, 1);
+  await app.page.keyboard.type('=SUM(Costs)');
+  await app.page.keyboard.press('Enter');
+  assert.equal(await show(app, 4, 1), '5');
+  const now = unzip(await app.save('book.xlsx'));
+  assert.match(now['xl/workbook.xml'], /<definedName name="Costs">Jan!\$A\$1:\$A\$2<\/definedName>/);
   assert.deepEqual(app.errors, []);
   await app.close();
 });

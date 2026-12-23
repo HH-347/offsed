@@ -462,8 +462,6 @@ soup3-sys 0.9.0
     Copyright (c) 2013-2017, The Gtk-rs Project Developers.
 stable_deref_trait 1.2.1
     Copyright (c) 2017 Robert Grosse
-statrs 0.19.1
-    Copyright (c) 2016 Michael Ma
 string_cache 0.11.0
     Copyright (c) 2012-2013 Mozilla Foundation
 strsim 0.11.1
@@ -702,8 +700,6 @@ the following restrictions:
 Apache-2.0
 ========================================================================
 
-approx 0.5.1
-    Brendan Zabarauskas
 constant_time_eq 0.6.2
     Cesar Eduardo Barros
 dpi 0.1.2
