@@ -20,8 +20,8 @@ import { lists, listPlugin, listOf, kindOf, format } from './lists.js';
 import * as C from './commands.js';
 import { findPlugin, findKey, setQuery, findNext, replaceCurrent, replaceAll } from './find.js';
 import { t, lang, setLang } from './i18n.js';
-import { icon, WORD_MARK, EXCEL_MARK, PPT_MARK } from './icons.js';
-import { ParagraphView, grid, newLines, charStyles, typedMarks } from './lines.js';
+import { icon, TEXT_MARK, SHEET_MARK, SLIDE_MARK } from './icons.js';
+import { ParagraphView, grid, newLines, charStyles, typedMarks, setTabsLater } from './lines.js';
 import { Pager, pagesPlugin, fill } from './pages.js';
 import { controlsPlugin, closeControl } from './controls.js';
 import { pageSetup } from './page-setup.js';
@@ -31,6 +31,7 @@ import { Workbook } from './sheet.js';
 import { setRegion } from './region.js';
 import { PAPER } from './print.js';
 import { printSetup, printSheet } from './sheet-print.js';
+import notices from './notices.txt';
 import { startRecovery, now as copyNow, forgetCopy, leftCopies, readCopy, dropCopy } from './recovery.js';
 
 // ---------------------------------------------------------------- tiny DOM helper
@@ -82,7 +83,7 @@ let toastTimer = 0;
 function toast(msg, kind = '') {
   const el = document.getElementById('toast');
   el.textContent = msg;
-  el.className = `toast show ${kind}`;
+  el.className = `toast up ${kind}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = 'toast'; }, kind === 'error' ? 6000 : 2600);
 }
@@ -980,7 +981,7 @@ function makeState(doc, isSide) {
       keymap(appKeys()),
       keymap(baseKeymap),
       history(),
-      dropCursor({ color: '#2b579a', width: 2 }),
+      dropCursor({ color: '#0b6b8a', width: 2 }),
       gapCursor(),
       tableEditing(),
       columnWidths,
@@ -1119,6 +1120,7 @@ function placeSide() {
   });
   Object.assign(side.bar.style, { left: `${p.x + p.left}px`, top: top ? `${p.y + p.top + 4}px` : 'auto', bottom: top ? 'auto' : `calc(100% - ${p.y + p.tall - p.bottom - 4}px)` });
   numberSide();
+  setTabsLater(pager.at?.scale || 1);
 }
 
 function closeSide() {
@@ -1636,9 +1638,9 @@ function homeScreen() {
         h('h1', { class: 'wordmark', 'aria-label': 'offsed' }, 'off', h('span', { class: 'caret', 'aria-hidden': 'true' }), 'sed'),
         h('p', { class: 'tag' }, t('appTag'))),
       h('div', { class: 'home-actions' },
-        h('button', { class: 'big', type: 'button', onclick: newDocument }, h('span', { class: 'big-ic', html: WORD_MARK }), h('span', {}, t('newDoc'))),
-        h('button', { class: 'big', type: 'button', onclick: newSheet }, h('span', { class: 'big-ic', html: EXCEL_MARK }), h('span', {}, t('newSheet'))),
-        h('button', { class: 'big', type: 'button', onclick: newDeck }, h('span', { class: 'big-ic', html: PPT_MARK }), h('span', {}, t('newDeck'))),
+        h('button', { class: 'big', type: 'button', onclick: newDocument }, h('span', { class: 'big-ic', html: TEXT_MARK }), h('span', {}, t('newDoc'))),
+        h('button', { class: 'big', type: 'button', onclick: newSheet }, h('span', { class: 'big-ic', html: SHEET_MARK }), h('span', {}, t('newSheet'))),
+        h('button', { class: 'big', type: 'button', onclick: newDeck }, h('span', { class: 'big-ic', html: SLIDE_MARK }), h('span', {}, t('newDeck'))),
         h('button', { class: 'big wide', type: 'button', onclick: () => openPicked(host.pickOpen()) }, h('span', { class: 'big-ic', html: icon('open', 'ic xl') }), h('span', {}, t('openFile')))),
       drop,
       h('section', { class: 'recent home-copies', hidden: true }),
@@ -1652,8 +1654,19 @@ function homeScreen() {
           })),
         }, h('span', { class: 'r-name' }, r.name), h('span', { class: 'r-path' }, r.path.replace(/[\\/][^\\/]*$/, ''))))) : null,
       t('soon') ? h('p', { class: 'soon' }, t('soon')) : null,
-      h('button', { class: 'lang', type: 'button', onclick: switchLang }, t('lang'))));
+      h('div', { class: 'home-foot' },
+        h('button', { class: 'lang', type: 'button', onclick: switchLang }, t('lang')),
+        h('button', { class: 'lang', type: 'button', onclick: about }, t('about')))));
   return el;
+}
+
+function about() {
+  dialog(t('about'), h('div', { class: 'about' },
+    h('p', {}, t('version', VERSION)),
+    h('p', {}, `${t('aboutText')} `, h('a', { href: 'https://github.com/HH-347/offsed', target: '_blank', rel: 'noopener', onclick: (e) => { if (host.openSite) { e.preventDefault(); host.openSite(); } } }, 'github.com/HH-347/offsed')),
+    h('h3', {}, t('privacy')),
+    h('p', {}, t('privacyText')),
+    h('details', {}, h('summary', {}, t('madeWith')), h('pre', { tabindex: 0 }, notices))), [{ label: t('close'), value: null, primary: true }]);
 }
 
 // The interface language. The editor's toolbar is rebuilt in the new language.

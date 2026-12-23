@@ -2008,6 +2008,26 @@ fn is_no_cell(c: &Value) -> bool {
             .is_none_or(|b| b.len() < 2 && b.iter().all(empty))
 }
 
+/// The text of a run, with Word's own elements for hyphens that only show at the end
+/// of a line, and for those a line does not end at.
+fn run_text(text: &str, out: &mut String) {
+    for piece in text.split_inclusive(['\u{ad}', '\u{2011}']) {
+        let (plain, hyphen) = match piece.strip_suffix('\u{ad}') {
+            Some(t) => (t, "<w:softHyphen/>"),
+            None => match piece.strip_suffix('\u{2011}') {
+                Some(t) => (t, "<w:noBreakHyphen/>"),
+                None => (piece, ""),
+            },
+        };
+        if !plain.is_empty() {
+            out.push_str("<w:t xml:space=\"preserve\">");
+            esc_text(plain, out);
+            out.push_str("</w:t>");
+        }
+        out.push_str(hyphen);
+    }
+}
+
 /// Row properties with this many columns left out before or after the cells.
 fn with_gap(trpr: &str, name: &str, columns: i64) -> Result<String> {
     let mut w = xml::parse_fragment(&format!("<x>{trpr}</x>"))?;
@@ -3145,11 +3165,7 @@ impl<'a> Writer<'a> {
                                         if m > 0 {
                                             body.push_str("<w:br/>");
                                         }
-                                        if !line.is_empty() {
-                                            body.push_str("<w:t xml:space=\"preserve\">");
-                                            esc_text(line, &mut body);
-                                            body.push_str("</w:t>");
-                                        }
+                                        run_text(line, &mut body);
                                     }
                                 }
                             }
@@ -3982,6 +3998,16 @@ mod tests {
         );
         let x = super::tests::part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
         assert!(x.contains(body.split("<w:sectPr>").next().unwrap()), "{x}");
+    }
+
+    #[test]
+    fn hyphens_stay_what_they_are() {
+        let body = "<w:p><w:r><w:t xml:space=\"preserve\">a</w:t><w:softHyphen/><w:t xml:space=\"preserve\">b</w:t><w:noBreakHyphen/></w:r></w:p>";
+        let mut d = WordDoc::open(file(body, &[])).unwrap();
+        let m = d.model().unwrap();
+        assert_eq!(texts(&m), ["a\u{ad}b\u{2011}"]);
+        let x = part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        assert!(x.contains(body), "{x}");
     }
 
     #[test]

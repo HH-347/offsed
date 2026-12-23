@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "offsed",
         "width": 1280,
         "height": 860,

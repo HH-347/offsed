@@ -11,7 +11,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Emitter, Manager, State, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_dialog::DialogExt;
 
 use recovery::{Meta, Recovery};
@@ -42,14 +45,12 @@ impl AppState {
 }
 
 fn openable(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| {
-            EDITABLE
-                .iter()
-                .chain(OLD)
-                .any(|x| x.eq_ignore_ascii_case(e))
-        })
+    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        EDITABLE
+            .iter()
+            .chain(OLD)
+            .any(|x| x.eq_ignore_ascii_case(e))
+    })
 }
 
 #[tauri::command]
@@ -291,6 +292,17 @@ fn percent_decode(s: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|e| e.to_string())
 }
 
+/// offsed's own page. The window shows nothing else, whatever a document links to.
+fn own_page(url: &Url) -> bool {
+    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+}
+
+/// The project's page, in the browser of the system.
+#[tauri::command]
+fn open_site() -> Result<(), String> {
+    open::that_detached(env!("CARGO_PKG_REPOSITORY")).map_err(|e| e.to_string())
+}
+
 fn main() {
     let state = AppState::default();
     if let Some(arg) = std::env::args().nth(1) {
@@ -317,8 +329,17 @@ fn main() {
             recovery_clear,
             recovery_list,
             recovery_read,
-            recovery_drop
+            recovery_drop,
+            open_site
         ])
+        .setup(|app| {
+            let window = app.config().app.windows[0].clone();
+            WebviewWindowBuilder::from_config(app, &window)?
+                .on_navigation(own_page)
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .build()?;
+            Ok(())
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 // let the page ask about unsaved changes; it calls `quit` when done
@@ -335,6 +356,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_its_own_page() {
+        let ok = |u: &str| own_page(&u.parse().unwrap());
+        assert!(ok("tauri://localhost/") && ok("http://tauri.localhost/index.html"));
+        assert!(!ok("https://example.com/") && !ok("file:///C:/x.html"));
+        assert!(!ok("https://tauri.localhost.example.com/"));
+    }
 
     #[test]
     fn decodes_paths() {

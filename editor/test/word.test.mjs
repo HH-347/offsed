@@ -30,7 +30,17 @@ const xml = (bytes, name = 'word/document.xml') => unzip(bytes)[name];
 const said = (x) => [...x.matchAll(/<w:p[ >].*?<\/w:p>|<w:p\/>/gs)].map((m) => [...m[0].matchAll(/<w:t(?: [^>]*)?>(.*?)<\/w:t>/gs)].map((t) => t[1]).join(''));
 
 // ---- what is on the screen
-const settled = (app) => app.page.waitForTimeout(400);
+// The pages are worked out a moment after a change.
+async function settled(app) {
+  const look = () => app.page.evaluate(() => [document.querySelector('.page')?.style.height, document.getElementById('pages')?.textContent, ...[...document.querySelectorAll('.gap, .pushed, .leaf .raw')].map((e) => e.style.cssText + e.textContent)].join());
+  await app.page.waitForTimeout(350);
+  for (let was = await look(); ;) {
+    await app.page.waitForTimeout(150);
+    const now = await look();
+    if (now === was) return;
+    was = now;
+  }
+}
 const pages = (app) => app.page.locator('#pages').innerText();
 // Every line of text lies between the margins of one sheet. Gives what does not.
 const outside = (app) => app.page.evaluate(() => {
@@ -147,6 +157,8 @@ test('headers and footers: page numbers, changing one, a new one', async () => {
   assert.deepEqual(said(parts['word/document.xml']), said(xml(bytes)));
   // it is there when the file is opened again
   assert.equal(await app.page.evaluate(() => window.offsed.dirty()), false);
+  // (the message about it is a small one)
+  assert.ok((await app.page.locator('#toast').boundingBox()).height < 60);
   await app.open('a.docx');
   await settled(app);
   assert.deepEqual(await heads(), [1, 2, 3].map((n) => `Old header, page ${n}|3 pages`));

@@ -4,7 +4,7 @@ A small, free editor for Word, Excel and PowerPoint files that you don't have to
 
 Most people don't actually need Office. They need to open the file someone emailed them, fix a typo, change a date, update a few numbers or swap a name on a slide, and send it back. The usual options for that are paying for Microsoft 365, installing a few gigabytes of LibreOffice, putting up with WPS and its ads, or uploading the file to some website and hoping it comes back looking the same.
 
-offsed is what I wanted instead. It's a single `offsed.exe` of about 6 MB. Double-click it and you're editing. It doesn't install anything, doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back, and the parts you didn't touch stay exactly as they were.
+offsed is what I wanted instead. It's a single `offsed.exe` of about 7 MB. Double-click it and you're editing. It doesn't install anything, doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back. What offsed can't show or edit, like a chart, stays in the file.
 
 It's free and open source. I made it because I had this problem myself, not to sell anything.
 
@@ -22,21 +22,22 @@ It's probably not for you if you write long documents with tracked changes, buil
 
 ## What you can do
 
-**Word.** Type and format text: fonts and sizes (Chinese size names too), bold, italic, underline, colours and highlight. Headings, bullets and numbering, indents and line spacing, tables, pictures, page breaks and links. There's find and replace and a word count, and you can print or save as PDF.
+**Word.** Type and format text: fonts and sizes (Chinese size names too), bold, italic, underline, colours and highlight. Headings, bullets and numbering, indents and line spacing, tables, pictures, page breaks and links. You see the text on real pages, with headers, footers and footnotes, and can change the headers and footers, the paper size and the margins. Forms can be filled in: click a field and type, pick or tick. There's find and replace and a word count, and you can print or save as PDF.
 
-**Excel.** Edit cells and formulas, which recalculate as you type. Work with several sheets, format numbers, fonts, colours and borders, merge cells, and insert or delete rows and columns. The spreadsheet part is built on [IronCalc](https://www.ironcalc.com), an open-source spreadsheet engine.
+**Excel.** Edit cells and formulas, which recalculate as you type. Work with several sheets, format numbers, fonts, colours and borders, merge cells, and insert or delete rows and columns. Sort, filter, search and print. CSV files open too, and keep their leading zeros. The spreadsheet part is built on [IronCalc](https://www.ironcalc.com), an open-source spreadsheet engine, with [some changes](engine).
 
-**PowerPoint.** Change any text on a slide with the same formatting tools as Word. Move and resize text boxes, shapes and pictures, or add new ones. Add slides from the deck's own layouts, copy, delete and reorder slides, and present full screen with F5.
+**PowerPoint.** Change the text on a slide, also in tables and groups, with the same formatting tools as Word. Move and resize text boxes, shapes and pictures, or add new ones. Add slides from the deck's own layouts, copy, delete and reorder slides, print or save as PDF, and present full screen with F5.
 
-The interface is in English or Chinese.
+If the program or the computer crashes, offsed offers you the unsaved text the next time it starts. The interface is in English or Chinese.
 
 ## What it doesn't do yet
 
 Better you hear it from me than find out halfway through:
 
 - Old `.doc`, `.xls` and `.ppt` files don't open. Save them in the newer format first.
-- In Word, comments, tracked changes, text boxes and equations can't be edited. They show up in grey and are saved untouched. Headers and footers are read-only for now.
-- In Excel, charts, pictures and pivot tables are lost if you save over the file. offsed warns you before that happens and suggests *Save as* instead.
+- Files with a password don't open either.
+- In Word, comments, tracked changes, text boxes, equations and the text of footnotes can't be edited. They're saved untouched. Text in columns shows as one column, and a page can end a few lines earlier or later than in Word.
+- In Excel, charts, pictures, comments and pivot tables aren't shown. They stay in the file, but they won't be on a printout.
 - In PowerPoint, charts and SmartArt show as grey boxes. They're kept as they are, you just can't edit them.
 - The program isn't code-signed yet. The first time you run it, Windows SmartScreen will warn you (click *More info*, then *Run anyway*). A PC with Smart App Control turned on will refuse to run it at all.
 
@@ -46,7 +47,7 @@ Download `offsed-…-windows-x64.exe` from [Releases](../../releases) and double
 
 It needs Microsoft's WebView2, which already comes with Windows 10 and 11. To open a file, use the *Open* button, drag the file into the window, or right-click the file and pick *Open with*.
 
-There's also a web version: the same editor as one HTML file that runs in Chrome or Edge, offline, with your files never leaving your computer. That's handy on a PC that won't run unsigned programs. See [Building it yourself](#building-it-yourself) for how to make it.
+There's also a web version, `offsed-…-web.html`: the same editor as one HTML file. Save it, double-click it, and it runs in Chrome or Edge, also offline, with your files never leaving your computer. That's handy on a PC that won't run unsigned programs, and on a Mac or Linux.
 
 ## The command-line tool
 
@@ -107,14 +108,22 @@ A few limits: a match has to sit inside one paragraph (or one Excel cell), old `
 
 ## Building it yourself
 
+You need Rust with the `wasm32-unknown-unknown` target, wasm-bindgen-cli 0.2.130 and Node 22.
+
 ```bash
-web/build.sh dist/tools.html             # the WebAssembly core (needs the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.130)
-cd editor && npm ci && node build.mjs     # the editor as one web page: editor/dist/index.html
-cd ../app && cargo build --release        # the Windows program: app/target/release/offsed.exe
+(cd editor && npm ci)
+engine/build.sh                           # the spreadsheet engine (takes a few minutes, once)
+web/build.sh dist/tools.html              # the WebAssembly core
+(cd editor && node build.mjs && npm test) # the editor as one web page: editor/dist/index.html
+(cd app && cargo build --release)         # the Windows program: app/target/release/offsed.exe
 ```
 
-The code that reads and writes Office files is Rust ([`src/docx.rs`](src/docx.rs), [`src/pptx.rs`](src/pptx.rs)). The editing page uses ProseMirror and IronCalc, and the desktop program is built with [Tauri](https://tauri.app).
+The code that reads and writes Office files is Rust ([`src/docx.rs`](src/docx.rs), [`src/xlsx`](src/xlsx), [`src/pptx.rs`](src/pptx.rs)). The editing page uses ProseMirror and IronCalc, and the desktop program is built with [Tauri](https://tauri.app).
+
+## Privacy
+
+offsed has no server and collects nothing. [PRIVACY.md](PRIVACY.md) says what it keeps on your computer, and where.
 
 ## License
 
-MIT
+MIT. The licences of everything offsed is made with are in [notices.txt](editor/src/notices.txt), and in the program under *About offsed*.

@@ -56,6 +56,7 @@ const desktop = {
     return { name: baseName(ref.path), path: ref.path };
   },
   region: () => tauri.core.invoke('region'),
+  openSite: () => tauri.core.invoke('open_site'),
   recovery: {
     keep: (meta, bytes) => tauri.core.invoke('recovery_keep', bytes, { headers: { meta: encodeURIComponent(JSON.stringify(meta)) } }),
     clear: () => tauri.core.invoke('recovery_clear'),

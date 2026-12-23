@@ -1,6 +1,6 @@
 name: app
-# The desktop editor: one portable offsed.exe (no installer; it uses the
-# WebView2 that comes with Windows 10 and 11).
+# The editor: one web page (offsed.html), and the desktop program around it, a single
+# portable offsed.exe. It needs no installer and uses the WebView2 of Windows 10 and 11.
 on:
   push:
     branches: [main]
@@ -10,8 +10,8 @@ on:
 permissions:
   contents: write
 jobs:
-  windows:
-    runs-on: windows-latest
+  page:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -24,26 +24,77 @@ jobs:
         with:
           node-version: 22
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-            app -> target
-      - name: WebAssembly core
-        shell: bash
-        run: |
-          cargo build -p offsed-web --target wasm32-unknown-unknown --profile web
-          wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section \
-            --out-dir web/pkg target/wasm32-unknown-unknown/web/offsed_web.wasm
-      - name: editor page
+      - run: npm ci
         working-directory: editor
+      # the spreadsheet engine takes a while; it is built again when something in engine/ changes
+      - uses: actions/cache@v4
+        id: engine
+        with:
+          path: editor/engine
+          key: engine-${{ hashFiles('engine/**') }}
+      - if: steps.engine.outputs.cache-hit != 'true'
+        run: engine/build.sh
+      # the batch tools page also builds the WebAssembly core (web/pkg) the editor uses
+      - run: web/build.sh dist/tools.html
+      - name: editor page
         run: |
-          npm ci
-          node build.mjs
+          case "$GITHUB_REF" in
+            refs/tags/v*) export OFFSED_VERSION="${GITHUB_REF_NAME#v}" ;;
+            *) export OFFSED_VERSION="0.1.0-dev.${GITHUB_SHA::7}" ;;
+          esac
+          cd editor && node build.mjs
+          cp dist/index.html ../dist/index.html
+      - name: try it in Chrome
+        run: npm test
+        working-directory: editor
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offsed-web
+          path: |
+            dist/index.html
+            dist/tools.html
+
+  windows:
+    needs: page
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app -> target
+      - uses: actions/download-artifact@v4
+        with:
+          name: offsed-web
+          path: page
+      - run: |
+          mkdir -p editor/dist
+          cp page/index.html editor/dist/
+        shell: bash
       - name: desktop app
         working-directory: app
         run: |
           cargo test --release
           cargo build --release
+      - run: npm ci
+        working-directory: editor
+      - name: run the finished offsed.exe
+        working-directory: editor
+        run: node test/desktop.mjs ../app/target/release/offsed.exe ../shots
+      # again with the fonts Windows has
+      - name: try the page in Chrome
+        if: always()
+        working-directory: editor
+        run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore
       - name: package
         shell: bash
         run: |
@@ -54,15 +105,36 @@ jobs:
         with:
           name: offsed-windows-x64
           path: out/offsed.exe
-      - name: attach to the release
+      - name: name them for the release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
-        run: cp out/offsed.exe "offsed-${GITHUB_REF_NAME}-windows-x64.exe"
+        run: |
+          cp out/offsed.exe "offsed-${GITHUB_REF_NAME}-windows-x64.exe"
+          cp editor/dist/index.html "offsed-${GITHUB_REF_NAME}-web.html"
       - if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: offsed ${{ github.ref_name }}
-          files: offsed-*-windows-x64.exe
+          files: |
+            offsed-*-windows-x64.exe
+            offsed-*-web.html
           # a tag like v0.1.0-preview.1 is a test version
           prerelease: ${{ contains(github.ref_name, '-') }}
           body_path: app/release-notes.md
+
+  # The built page goes to the gh-pages branch; GitHub Pages can serve it from there.
+  publish:
+    needs: page
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: offsed-web
+          path: dist
+      - run: |
+          cd dist
+          git init -q -b gh-pages
+          git add index.html tools.html
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Web app built from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages

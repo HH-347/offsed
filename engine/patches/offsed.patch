@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 43142a5..a908e29 100644
+index 43142a5..4d5a045 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -35,17 +35,6 @@ version = "0.7.8"
@@ -32,6 +32,18 @@ index 43142a5..a908e29 100644
  dependencies = [
   "cfg-if",
   "futures-util",
+@@ -910,9 +899,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "serde_json"
+-version = "1.0.154"
++version = "1.0.157"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
++checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+ dependencies = [
+  "itoa",
+  "memchr",
 @@ -1088,12 +1077,11 @@ dependencies = [
  
  [[package]]

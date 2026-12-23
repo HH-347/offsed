@@ -276,7 +276,9 @@ export const schema = new Schema({
     font: {
       attrs: { map: { default: {} } },
       parseDOM: [{ tag: 'span[data-f]', getAttrs: (dom) => ({ map: json(dom.getAttribute('data-f'), {}) }) }, { style: 'font-family', getAttrs: (v) => { const f = v.split(',')[0].replace(/["']/g, '').trim(); return f && !/^(inherit|initial|serif|sans-serif|monospace)$/.test(f) ? { map: { 'w:ascii': f, 'w:hAnsi': f, 'w:eastAsia': f, 'w:cs': f } } : false; } }],
-      toDOM: (m) => ['span', { style: `font-family:${fontFamily(m.attrs.map)}` }],
+      // (with the same fonts after it as the paragraph has: where a font is missing, two
+      // others on one line would make it higher)
+      toDOM: (m) => { const f = fontFamily(m.attrs.map); return ['span', { style: f ? `font-family:${f},var(--doc-fallback)` : null }]; },
     },
     size: {
       attrs: { pt: { default: 11 } },
@@ -447,12 +449,18 @@ function withData(spec, extra) {
   return [tag, extra, attrs, ...rest].filter((x) => x !== undefined);
 }
 const doc = () => ({ 'data-doc': session.id });
+// Other programs do not know our variables.
+const plain = (spec) => {
+  const style = spec[1]?.style;
+  if (style) spec[1].style = style.replace(/calc\(([\d.-]+pt) \+ var\(--rest, 0pt\)\)/g, '$1').replace(/calc\(([\d.]+) \* \(100% - var\(--rest, 0pt\)\)\)/g, (_, k) => `${k * 100}%`);
+  return spec;
+};
 const base = DOMSerializer.fromSchema(schema);
 export const clipboardSerializer = new DOMSerializer(
   {
     ...base.nodes,
-    paragraph: (n) => withData(schema.nodes.paragraph.spec.toDOM(n), { 'data-p': JSON.stringify(n.attrs), ...doc() }),
-    table: (n) => withData(schema.nodes.table.spec.toDOM(n), { 'data-t': JSON.stringify(n.attrs), ...doc() }),
+    paragraph: (n) => withData(plain(schema.nodes.paragraph.spec.toDOM(n)), { 'data-p': JSON.stringify(n.attrs), ...doc() }),
+    table: (n) => withData(plain(schema.nodes.table.spec.toDOM(n)), { 'data-t': JSON.stringify(n.attrs), ...doc() }),
     table_row: (n) => withData(schema.nodes.table_row.spec.toDOM(n), { 'data-t': JSON.stringify(n.attrs), ...doc() }),
     table_cell: (n) => withData(schema.nodes.table_cell.spec.toDOM(n), { 'data-t': JSON.stringify(n.attrs), ...doc() }),
     sdt: (n) => withData(schema.nodes.sdt.spec.toDOM(n), { 'data-t': JSON.stringify(n.attrs), ...doc() }),
@@ -466,7 +474,7 @@ export const clipboardSerializer = new DOMSerializer(
     color: (m) => withData(schema.marks.color.spec.toDOM(m), { 'data-c': JSON.stringify(m.attrs.map) }),
     highlight: (m) => withData(schema.marks.highlight.spec.toDOM(m), { 'data-hl': m.attrs.val }),
     size: (m) => ['span', { style: `font-size:${Number(m.attrs.pt) || 11}pt` }],
-    font: (m) => withData(schema.marks.font.spec.toDOM(m), { 'data-f': JSON.stringify(m.attrs.map) }),
+    font: (m) => withData(['span', { style: `font-family:${fontFamily(m.attrs.map)}` }], { 'data-f': JSON.stringify(m.attrs.map) }),
     link: (m) => withData(schema.marks.link.spec.toDOM(m), { 'data-t': JSON.stringify(m.attrs), ...doc() }),
     rprx: (m) => withData(schema.marks.rprx.spec.toDOM(m), { 'data-rprx': m.attrs.xml, ...doc() }),
   },

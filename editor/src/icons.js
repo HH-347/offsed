@@ -53,11 +53,10 @@ export function icon(name, cls = 'ic') {
   return `<svg class="${cls}" viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 }
 
-// The page-with-a-W mark used on the start screen and for the app.
-export const WORD_MARK = '<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M12 5h17l9 9v29H12z" fill="#fff" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M29 5v9h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="6" y="18" width="22" height="18" rx="2" fill="var(--word)"/><path d="M10 22l2.5 10 2.5-7 2.5 7 2.5-10" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1.5 0)"/></svg>';
-
-// The same page mark for spreadsheets: a green tab with a grid.
-export const EXCEL_MARK = '<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M12 5h17l9 9v29H12z" fill="#fff" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M29 5v9h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M27 22h7M27 28h7M27 34h7" stroke="#1d6f42" stroke-width="2" stroke-linecap="round"/><rect x="6" y="18" width="22" height="18" rx="2" fill="#1d6f42"/><path d="M12 22l10 10M22 22L12 32" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>';
-
-// PowerPoint: an orange tab with a slide.
-export const PPT_MARK = '<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M12 5h17l9 9v29H12z" fill="#fff" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M29 5v9h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><rect x="26" y="22" width="9" height="12" rx="1" fill="none" stroke="#c43e1c" stroke-width="2"/><rect x="6" y="18" width="22" height="18" rx="2" fill="#c43e1c"/><path d="M13 32V22h4.5a3 3 0 0 1 0 6H13" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// What the three kinds of files are made of: lines of text, cells, a slide. The red
+// one is where something is put in, like the proofreader's mark in the name.
+const mark = (inner) => `<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+const CARET = (x, y) => `<path d="M${x - 5} ${y + 5}l5-5 5 5" stroke="var(--red)"/>`;
+export const TEXT_MARK = mark(`<path d="M9 10h30M9 21h9M30 21h9M9 40h18"/>${CARET(24, 26)}`);
+export const SHEET_MARK = mark('<path d="M8 11a3 3 0 0 1 3-3h26a3 3 0 0 1 3 3v26a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3zM8 19h32M19 8v32" stroke-width="3"/><path d="M19 19h13v11H19z" stroke="var(--red)"/>');
+export const SLIDE_MARK = mark(`<path d="M7 11a3 3 0 0 1 3-3h28a3 3 0 0 1 3 3v16a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3zM15 17h10M15 23h6" stroke-width="3"/>${CARET(24, 36)}`);

@@ -51,6 +51,9 @@ const wasm = {
   },
 };
 
+// A release has the number of its tag; other builds say which commit they are from.
+const version = process.env.OFFSED_VERSION || /^version = "(.*)"/m.exec(readFileSync(join(here, '../app/Cargo.toml'), 'utf8'))[1];
+
 const js = await build({
   entryPoints: [join(here, 'src', 'main.js')],
   bundle: true,
@@ -60,11 +63,13 @@ const js = await build({
   write: false,
   outdir: 'out',
   jsx: 'automatic',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', VERSION: JSON.stringify(version) },
   plugins: [ironcalc, wasm],
-  legalComments: 'none',
+  legalComments: 'none', // (the licences are in src/notices.txt)
   logLevel: 'warning',
+  metafile: true,
 });
+if (process.env.INPUTS) writeFileSync(process.env.INPUTS, JSON.stringify(Object.keys(js.metafile.inputs)));
 const output = (ext) => js.outputFiles.find((f) => f.path.endsWith(ext)).text;
 const code = output('.js');
 if (code.toLowerCase().includes('</script')) throw new Error('script contains </script');

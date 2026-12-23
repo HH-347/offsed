@@ -140,6 +140,14 @@ fn result(els: &[El]) -> Option<(usize, usize)> {
     (a < b).then_some((a + 1, b))
 }
 
+/// A name Word gave the field, like "Text12".
+fn given(name: &str) -> bool {
+    ["Text", "Check", "Dropdown"].iter().any(|k| {
+        name.strip_prefix(k)
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
 fn read_field(els: &[&El]) -> Option<Value> {
     let data = els
         .first()?
@@ -147,7 +155,7 @@ fn read_field(els: &[&El]) -> Option<Value> {
         .find(|c| c.name == "w:fldChar")?
         .child("w:ffData")?;
     let mut v = json!({
-        "title": val(data.child("w:statusText")).or_else(|| val(data.child("w:name"))).unwrap_or_default(),
+        "title": val(data.child("w:statusText")).or_else(|| val(data.child("w:name")).filter(|n| !given(n))).unwrap_or_default(),
         "locked": data.child("w:enabled").is_some_and(|e| !on(e)),
     });
     if let Some(c) = data.child("w:checkBox") {
