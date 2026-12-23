@@ -145,7 +145,7 @@ index 43142a5..4d5a045 100644
  [[package]]
  name = "winapi-util"
 diff --git a/base/src/actions.rs b/base/src/actions.rs
-index 5989342..c9a7015 100644
+index 5989342..756264c 100644
 --- a/base/src/actions.rs
 +++ b/base/src/actions.rs
 @@ -4,7 +4,7 @@ use crate::cut_paste::cf_sqref_anchor;
@@ -157,17 +157,95 @@ index 5989342..c9a7015 100644
  use crate::expressions::types::CellReferenceRC;
  use crate::expressions::utils;
  use crate::language::get_default_language;
-@@ -96,137 +96,45 @@ fn displace_interval_for_move(
+@@ -96,153 +96,126 @@ fn displace_interval_for_move(
      }
  }
  
 -/// Returns the new row after displacement, or `None` if the row was deleted.
 -fn displace_cf_row(row: i32, data: &DisplaceData, sheet: u32) -> Option<i32> {
--    match data {
--        DisplaceData::Row {
--            sheet: s,
++/// Displaces a single A1-style sqref part (e.g. "A1" or "A1:B5").
++/// Returns `None` if all its cells were deleted.
++fn displace_cf_sqref_part(part: &str, data: &DisplaceData, sheet: u32) -> Option<String> {
++    let upper = part.to_uppercase();
++    let (first, last) = upper.split_once(':').unwrap_or((&upper, &upper));
++    let (Some(first), Some(last)) = (
++        utils::parse_reference_a1(first),
++        utils::parse_reference_a1(last),
++    ) else {
++        return Some(part.to_string());
++    };
++    let whole = |a: i32, b: i32, max: i32| a == 1 && b == max;
++    let (r1, r2) = if whole(first.row, last.row, LAST_ROW) {
++        (first.row, last.row)
++    } else {
++        data.displace_rows(sheet, first.row, last.row)?
++    };
++    let (c1, c2) = if whole(first.column, last.column, LAST_COLUMN) {
++        (first.column, last.column)
++    } else {
++        data.displace_columns(sheet, first.column, last.column)?
++    };
++    let (n1, n2) = (utils::number_to_column(c1)?, utils::number_to_column(c2)?);
++    Some(if part.contains(':') {
++        format!("{n1}{r1}:{n2}{r2}")
++    } else {
++        format!("{n1}{r1}")
++    })
++}
++
++/// Displaces every part of a space-separated sqref string.
++fn displace_cf_sqref(sqref: &str, data: &DisplaceData, sheet: u32) -> String {
++    sqref
++        .split_whitespace()
++        .filter_map(|p| displace_cf_sqref_part(p, data, sheet))
++        .collect::<Vec<_>>()
++        .join(" ")
++}
++
++/// The formulas of a rule are written for the first cell of its range. When that
++/// one is deleted, or moved away, they have to go on for another one: `old` is the
++/// cell they are read at, `new` the one they are written for, where it was before
++/// the displacement.
++struct CfContext {
++    old: CellReferenceRC,
++    new: CellReferenceRC,
++}
++
++/// Where the row or column that is now at `index` was before `delta` were inserted
++/// at `first`, or deleted there if it is negative.
++fn before_insert(index: i32, first: i32, delta: i32) -> i32 {
++    let moved = if delta < 0 {
++        index >= first
++    } else {
++        index >= first + delta
++    };
++    if moved {
++        index - delta
++    } else {
++        index
++    }
++}
++
++/// The same for `count` of them, starting at `first`, that moved by `delta`.
++fn before_move(index: i32, first: i32, count: i32, delta: i32) -> i32 {
++    if index >= first + delta && index < first + delta + count {
++        index - delta
++    } else if delta > 0 && index >= first && index < first + delta {
++        index + count
++    } else if delta < 0 && index >= first + delta + count && index < first + count {
++        index - count
++    } else {
++        index
++    }
++}
++
++fn cell_before(row: i32, column: i32, data: &DisplaceData, sheet: u32) -> (i32, i32) {
+     match data {
+         DisplaceData::Row {
+             sheet: s,
 -            row: dr,
--            delta,
++            row: first,
+             delta,
 -        } if *s == sheet => {
 -            if row >= *dr {
 -                if *delta < 0 && row < *dr - *delta {
@@ -179,10 +257,13 @@ index 5989342..c9a7015 100644
 -                Some(row)
 -            }
 -        }
--        DisplaceData::RowMove {
--            sheet: s,
++        } if *s == sheet => (before_insert(row, *first, *delta), column),
+         DisplaceData::RowMove {
+             sheet: s,
 -            row: mr,
--            delta,
++            row: first,
++            count,
+             delta,
 -        } if *s == sheet => {
 -            if row == *mr {
 -                Some(row + *delta)
@@ -201,10 +282,12 @@ index 5989342..c9a7015 100644
 -/// Returns the new column after displacement, or `None` if the column was deleted.
 -fn displace_cf_col(col: i32, data: &DisplaceData, sheet: u32) -> Option<i32> {
 -    match data {
--        DisplaceData::Column {
--            sheet: s,
++        } if *s == sheet => (before_move(row, *first, *count, *delta), column),
+         DisplaceData::Column {
+             sheet: s,
 -            column: dc,
--            delta,
++            column: first,
+             delta,
 -        } if *s == sheet => {
 -            if col >= *dc {
 -                if *delta < 0 && col < *dc - *delta {
@@ -216,10 +299,13 @@ index 5989342..c9a7015 100644
 -                Some(col)
 -            }
 -        }
--        DisplaceData::ColumnMove {
--            sheet: s,
++        } if *s == sheet => (row, before_insert(column, *first, *delta)),
+         DisplaceData::ColumnMove {
+             sheet: s,
 -            column: mc,
--            delta,
++            column: first,
++            count,
+             delta,
 -        } if *s == sheet => {
 -            if col == *mc {
 -                Some(col + *delta)
@@ -232,15 +318,15 @@ index 5989342..c9a7015 100644
 -            }
 -        }
 -        _ => Some(col),
--    }
--}
--
- /// Displaces a single A1-style sqref part (e.g. "A1" or "A1:B5").
++        } if *s == sheet => (row, before_move(column, *first, *count, *delta)),
++        _ => (row, column),
+     }
+ }
+ 
+-/// Displaces a single A1-style sqref part (e.g. "A1" or "A1:B5").
 -/// Returns the original string unchanged if any corner would become #REF!.
 -fn displace_cf_sqref_part(part: &str, data: &DisplaceData, sheet: u32) -> String {
-+/// Returns `None` if all its cells were deleted.
-+fn displace_cf_sqref_part(part: &str, data: &DisplaceData, sheet: u32) -> Option<String> {
-     let upper = part.to_uppercase();
+-    let upper = part.to_uppercase();
 -    let segs: Vec<&str> = upper.splitn(2, ':').collect();
 -    match segs.len() {
 -        1 => {
@@ -278,42 +364,17 @@ index 5989342..c9a7015 100644
 -        }
 -        _ => part.to_string(),
 -    }
-+    let (first, last) = upper.split_once(':').unwrap_or((&upper, &upper));
-+    let (Some(first), Some(last)) = (
-+        utils::parse_reference_a1(first),
-+        utils::parse_reference_a1(last),
-+    ) else {
-+        return Some(part.to_string());
-+    };
-+    let whole = |a: i32, b: i32, max: i32| a == 1 && b == max;
-+    let (r1, r2) = if whole(first.row, last.row, LAST_ROW) {
-+        (first.row, last.row)
-+    } else {
-+        data.displace_rows(sheet, first.row, last.row)?
-+    };
-+    let (c1, c2) = if whole(first.column, last.column, LAST_COLUMN) {
-+        (first.column, last.column)
-+    } else {
-+        data.displace_columns(sheet, first.column, last.column)?
-+    };
-+    let (n1, n2) = (utils::number_to_column(c1)?, utils::number_to_column(c2)?);
-+    Some(if part.contains(':') {
-+        format!("{n1}{r1}:{n2}{r2}")
-+    } else {
-+        format!("{n1}{r1}")
-+    })
- }
- 
- /// Displaces every part of a space-separated sqref string.
- fn displace_cf_sqref(sqref: &str, data: &DisplaceData, sheet: u32) -> String {
-     sqref
-         .split_whitespace()
+-}
+-
+-/// Displaces every part of a space-separated sqref string.
+-fn displace_cf_sqref(sqref: &str, data: &DisplaceData, sheet: u32) -> String {
+-    sqref
+-        .split_whitespace()
 -        .map(|p| displace_cf_sqref_part(p, data, sheet))
-+        .filter_map(|p| displace_cf_sqref_part(p, data, sheet))
-         .collect::<Vec<_>>()
-         .join(" ")
- }
- 
+-        .collect::<Vec<_>>()
+-        .join(" ")
+-}
+-
 -// NOTE: There is a difference with Excel behaviour when deleting cells/rows/columns
 -// In Excel if the whole range is deleted then it will substitute for #REF!
 -// In IronCalc, if one of the edges of the range is deleted will replace the edge with #REF!
@@ -322,7 +383,85 @@ index 5989342..c9a7015 100644
  /// Displaces a single formula string (with or without leading `=`) using `to_string_displaced`.
  /// CF formulas are stored in English (see [Model::user_formula_to_internal]),
  /// so the caller must have the parser in the default (English) locale/language.
-@@ -442,8 +350,98 @@ impl<'a> Model<'a> {
+ fn displace_cf_formula_str(
+     parser: &mut ExprParser<'_>,
+     formula: &str,
+-    context: &CellReferenceRC,
++    context: &CfContext,
+     data: &DisplaceData,
+ ) -> String {
+     let trimmed = formula.trim();
+     let has_eq = trimmed.starts_with('=');
+     let body = if has_eq { &trimmed[1..] } else { trimmed };
+-    let node = parser.parse(body, context);
++    let node = parser.parse(body, &context.old);
+     let displaced = to_string_displaced(
+         &node,
+-        context,
++        &context.new,
+         data,
+         get_default_locale(),
+         get_default_language(),
+@@ -257,7 +230,7 @@ fn displace_cf_formula_str(
+ fn displace_cfvo(
+     parser: &mut ExprParser<'_>,
+     cfvo: Cfvo,
+-    context: &CellReferenceRC,
++    context: &CfContext,
+     data: &DisplaceData,
+ ) -> Cfvo {
+     if let Cfvo::Formula(f) = cfvo {
+@@ -271,7 +244,7 @@ fn displace_cfvo(
+ fn displace_cf_rule_formulas(
+     parser: &mut ExprParser<'_>,
+     rule: CfRule,
+-    context: &CellReferenceRC,
++    context: &CfContext,
+     data: &DisplaceData,
+ ) -> CfRule {
+     match rule {
+@@ -413,14 +386,18 @@ impl<'a> Model<'a> {
+ 
+         // Phase 1: collect (index, new_range, old_rule, anchor) without holding a borrow on self.
+         let sheet_name = self.workbook.worksheets[sheet as usize].get_name();
+-        let mut phase1: Vec<(usize, String, CfRule, i32, i32)> = Vec::with_capacity(count);
++        let mut phase1 = Vec::with_capacity(count);
+         for idx in 0..count {
+             let cf = &self.workbook.worksheets[sheet as usize].conditional_formatting[idx];
+             let old_range = cf.range.clone();
+             let new_range = displace_cf_sqref(&old_range, displace_data, sheet);
+             let rule = cf.cf_rule.clone();
+-            if let Some((anchor_row, anchor_col)) = cf_sqref_anchor(&old_range) {
+-                phase1.push((idx, new_range, rule, anchor_row, anchor_col));
++            if let Some(old) = cf_sqref_anchor(&old_range) {
++                let new = match cf_sqref_anchor(&new_range) {
++                    Some((row, column)) => cell_before(row, column, displace_data, sheet),
++                    None => old,
++                };
++                phase1.push((idx, new_range, rule, old, new));
+             }
+         }
+ 
+@@ -431,21 +408,115 @@ impl<'a> Model<'a> {
+         let language = self.language;
+         self.parser.set_locale(get_default_locale());
+         self.parser.set_language(get_default_language());
+-        for (idx, new_range, rule, anchor_row, anchor_col) in phase1 {
+-            let context = CellReferenceRC {
++        for (idx, new_range, rule, old, new) in phase1 {
++            let at = |(row, column)| CellReferenceRC {
+                 sheet: sheet_name.clone(),
+-                row: anchor_row,
+-                column: anchor_col,
++                row,
++                column,
++            };
++            let context = CfContext {
++                old: at(old),
++                new: at(new),
+             };
+             let new_rule =
+                 displace_cf_rule_formulas(&mut self.parser, rule, &context, displace_data);
              self.workbook.worksheets[sheet as usize].conditional_formatting[idx].range = new_range;
              self.workbook.worksheets[sheet as usize].conditional_formatting[idx].cf_rule = new_rule;
          }
@@ -330,10 +469,10 @@ index 5989342..c9a7015 100644
 +        self.workbook.worksheets[sheet as usize]
 +            .conditional_formatting
 +            .retain(|cf| !cf.range.is_empty());
-+        self.parser.set_locale(locale);
-+        self.parser.set_language(language);
-+    }
-+
+         self.parser.set_locale(locale);
+         self.parser.set_language(language);
+     }
+ 
 +    /// The formula cells that undoing a change to rows or columns would not bring
 +    /// back: a reference to a deleted row is lost, and a range that shrank or
 +    /// moved does not always grow back to what it was. `inverse` is the change
@@ -345,8 +484,8 @@ index 5989342..c9a7015 100644
 +    ) -> Vec<(u32, i32, i32, Cell)> {
 +        let (locale, language) = (get_default_locale(), get_default_language());
 +        let (old_locale, old_language) = (self.locale, self.language);
-         self.parser.set_locale(locale);
-         self.parser.set_language(language);
++        self.parser.set_locale(locale);
++        self.parser.set_language(language);
 +        let mut cells = Vec::new();
 +        for index in self.get_all_cells() {
 +            let Ok(worksheet) = self.workbook.worksheet(index.index) else {
@@ -418,10 +557,12 @@ index 5989342..c9a7015 100644
 +        if changed {
 +            self.refresh_defined_names();
 +        }
-     }
- 
++    }
++
      /// Retrieves the column indices for a specific row in a given sheet, sorted in ascending or descending order.
-@@ -553,15 +551,17 @@ impl<'a> Model<'a> {
+     ///
+     /// # Arguments
+@@ -553,15 +624,17 @@ impl<'a> Model<'a> {
                  array = Some(*r);
              }
          }
@@ -448,7 +589,7 @@ index 5989342..c9a7015 100644
  
          if let Some((width, height)) = array {
              // We are moving an array formula, we need to move the whole range.
-@@ -575,16 +575,9 @@ impl<'a> Model<'a> {
+@@ -575,16 +648,9 @@ impl<'a> Model<'a> {
                      }
                  }
              }
@@ -467,7 +608,7 @@ index 5989342..c9a7015 100644
          }
  
          let worksheet = self.workbook.worksheet_mut(sheet)?;
-@@ -689,6 +682,8 @@ impl<'a> Model<'a> {
+@@ -689,6 +755,8 @@ impl<'a> Model<'a> {
          };
          self.displace_cells(&disp)?;
          self.displace_cf_ranges(sheet, &disp);
@@ -476,7 +617,7 @@ index 5989342..c9a7015 100644
  
          // In the list of columns:
          // * Keep all the columns to the left
-@@ -818,6 +813,8 @@ impl<'a> Model<'a> {
+@@ -818,6 +886,8 @@ impl<'a> Model<'a> {
          };
          self.displace_cells(&disp)?;
          self.displace_cf_ranges(sheet, &disp);
@@ -485,7 +626,7 @@ index 5989342..c9a7015 100644
          let worksheet = &mut self.workbook.worksheet_mut(sheet)?;
  
          // deletes all the column styles
-@@ -1094,6 +1091,8 @@ impl<'a> Model<'a> {
+@@ -1094,6 +1164,8 @@ impl<'a> Model<'a> {
          };
          self.displace_cells(&disp)?;
          self.displace_cf_ranges(sheet, &disp);
@@ -494,7 +635,7 @@ index 5989342..c9a7015 100644
  
          Ok(())
      }
-@@ -1203,6 +1202,8 @@ impl<'a> Model<'a> {
+@@ -1203,6 +1275,8 @@ impl<'a> Model<'a> {
          };
          self.displace_cells(&disp)?;
          self.displace_cf_ranges(sheet, &disp);
@@ -503,7 +644,7 @@ index 5989342..c9a7015 100644
          Ok(())
      }
  
-@@ -1247,15 +1248,7 @@ impl<'a> Model<'a> {
+@@ -1247,15 +1321,7 @@ impl<'a> Model<'a> {
                  .ok_or("Expected Cell to exist")?
                  .into_owned();
              let style_idx = cell.get_style();
@@ -520,7 +661,7 @@ index 5989342..c9a7015 100644
  
              let mut array = None;
  
-@@ -1295,7 +1288,7 @@ impl<'a> Model<'a> {
+@@ -1295,7 +1361,7 @@ impl<'a> Model<'a> {
                  }
              }
  
@@ -529,7 +670,7 @@ index 5989342..c9a7015 100644
              let ws = self.workbook.worksheet_mut(sheet)?;
              ws.remove_cell(r.row, column)?;
          }
-@@ -1332,11 +1325,18 @@ impl<'a> Model<'a> {
+@@ -1332,11 +1398,18 @@ impl<'a> Model<'a> {
                      .set_column_width_and_style(c + 1, w, h, s)?;
              }
          }
@@ -551,7 +692,7 @@ index 5989342..c9a7015 100644
              }
              self.workbook
                  .worksheet_mut(sheet)?
-@@ -1352,14 +1352,6 @@ impl<'a> Model<'a> {
+@@ -1352,14 +1425,6 @@ impl<'a> Model<'a> {
          for (r, link) in moved_links {
              worksheet.links.insert((r, target_column), link);
          }
@@ -566,7 +707,7 @@ index 5989342..c9a7015 100644
          Ok(())
      }
  
-@@ -1400,9 +1392,7 @@ impl<'a> Model<'a> {
+@@ -1400,9 +1465,7 @@ impl<'a> Model<'a> {
                  .ok_or("Expected Cell to exist")?
                  .into_owned();
              let style_idx = cell.get_style();
@@ -577,7 +718,7 @@ index 5989342..c9a7015 100644
              let mut array = None;
  
              match &cell {
-@@ -1440,7 +1430,7 @@ impl<'a> Model<'a> {
+@@ -1440,7 +1503,7 @@ impl<'a> Model<'a> {
                      array = Some(*r);
                  }
              }
@@ -586,7 +727,7 @@ index 5989342..c9a7015 100644
              let ws = self.workbook.worksheet_mut(sheet)?;
              ws.remove_cell(row, *c)?;
          }
-@@ -1459,7 +1449,14 @@ impl<'a> Model<'a> {
+@@ -1459,7 +1522,14 @@ impl<'a> Model<'a> {
                  }
              }
          }
@@ -602,7 +743,7 @@ index 5989342..c9a7015 100644
              if let Some(array_range) = array {
                  self.set_user_array_formula(
                      sheet,
-@@ -1467,10 +1464,10 @@ impl<'a> Model<'a> {
+@@ -1467,10 +1537,10 @@ impl<'a> Model<'a> {
                      c,
                      array_range.0,
                      array_range.1,
@@ -615,7 +756,7 @@ index 5989342..c9a7015 100644
              }
              self.workbook
                  .worksheet_mut(sheet)?
-@@ -1495,6 +1492,7 @@ impl<'a> Model<'a> {
+@@ -1495,6 +1565,7 @@ impl<'a> Model<'a> {
                  new_rows.push(r.clone());
              }
          }
@@ -623,7 +764,7 @@ index 5989342..c9a7015 100644
          worksheet.rows = new_rows;
  
          // Re-attach the moved links, discarding any link the rebuild auto-created
-@@ -1503,10 +1501,6 @@ impl<'a> Model<'a> {
+@@ -1503,10 +1574,6 @@ impl<'a> Model<'a> {
          for (c, link) in moved_links {
              worksheet.links.insert((target_row, c), link);
          }
@@ -634,7 +775,7 @@ index 5989342..c9a7015 100644
          Ok(())
      }
  
-@@ -1730,6 +1724,17 @@ impl<'a> Model<'a> {
+@@ -1730,6 +1797,17 @@ impl<'a> Model<'a> {
                  self.move_column_unchecked(sheet, col, delta)?;
              }
          }
@@ -652,7 +793,7 @@ index 5989342..c9a7015 100644
  
          self.workbook.worksheet_mut(sheet)?.merged_cells = merged_cells
              .into_iter()
-@@ -1805,6 +1810,17 @@ impl<'a> Model<'a> {
+@@ -1805,6 +1883,17 @@ impl<'a> Model<'a> {
                  self.move_row_unchecked(sheet, r, delta)?;
              }
          }
@@ -3053,6 +3194,67 @@ index a0847df..57ec400 100644
  mod test_undo_redo;
  mod test_user_input_dates_quote;
  mod test_view;
+diff --git a/base/src/test/user_model/test_conditional_formatting.rs b/base/src/test/user_model/test_conditional_formatting.rs
+index 16d725a..d1952d0 100644
+--- a/base/src/test/user_model/test_conditional_formatting.rs
++++ b/base/src/test/user_model/test_conditional_formatting.rs
+@@ -1220,3 +1220,56 @@ fn test_undo_redo_lower_priority() {
+     model.redo().unwrap();
+     assert_eq!(priorities(&model), vec![2, 1]);
+ }
++
++/// A formula is written for the first cell of the range. It has to stay right when
++/// that one is deleted or moved away.
++#[test]
++fn formulas_follow_when_the_first_cell_goes() {
++    let new = || {
++        let mut model = new_empty_user_model();
++        for (row, name) in [(2, "Ann"), (3, "Bob"), (4, "Eve"), (5, "Bob")] {
++            model.set_user_input(0, row, 7, name).unwrap();
++        }
++        let rule = CfRuleInput::Formula {
++            formula: "=$G2=\"Bob\"".to_string(),
++            format: Dxf::default(),
++            stop_if_true: false,
++        };
++        model
++            .add_conditional_formatting(0, "A2:G9", rule)
++            .unwrap();
++        model
++    };
++    let now = |model: &crate::UserModel| {
++        let list = model.get_conditional_formatting_list(0).unwrap();
++        let CfRule::Formula { formula, .. } = &list[0].cf_rule else {
++            panic!("another rule");
++        };
++        (list[0].range.clone(), formula.trim_start_matches('=').to_string())
++    };
++    let is = |range: &str, formula: &str| (range.to_string(), formula.to_string());
++
++    let mut model = new();
++    model.delete_rows(0, 2, 1).unwrap();
++    assert_eq!(now(&model), is("A2:G8", "$G2=\"Bob\""));
++    model.undo().unwrap();
++    assert_eq!(now(&model), is("A2:G9", "$G2=\"Bob\""));
++
++    let mut model = new();
++    model.delete_rows(0, 1, 3).unwrap();
++    assert_eq!(now(&model), is("A1:G6", "$G1=\"Bob\""));
++
++    let mut model = new();
++    model.delete_columns(0, 1, 2).unwrap();
++    assert_eq!(now(&model), is("A2:E9", "$E2=\"Bob\""));
++
++    // the first two rows of the range move down
++    let mut model = new();
++    model.move_rows_action(0, 2, 2, 3).unwrap();
++    assert_eq!(now(&model), is("A2:G9", "$G2=\"Bob\""));
++
++    // rows above it come and go
++    let mut model = new();
++    model.insert_rows(0, 1, 2).unwrap();
++    assert_eq!(now(&model), is("A4:G11", "$G4=\"Bob\""));
++}
 diff --git a/base/src/test/user_model/test_keep_data.rs b/base/src/test/user_model/test_keep_data.rs
 new file mode 100644
 index 0000000..1ff6e03

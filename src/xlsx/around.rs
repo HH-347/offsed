@@ -10,6 +10,41 @@ fn local(e: &El) -> &str {
     split_prefix(&e.name).1
 }
 
+/// The formulas of a rule are written for the first cell of its range. That can be
+/// another one after the edits, because the first was deleted or moved away: how far
+/// from it that one was before.
+fn new_first_cell(ranges: &str, edits: &[Edit]) -> Option<(i64, i64)> {
+    let first = |list: &str| {
+        let a = refs::Area::parse(list.split_whitespace().next()?)?;
+        Some((a.r1.n, a.c1.n))
+    };
+    let was = first(ranges)?;
+    let now = first(&refs::adjust_ranges(ranges, edits))?;
+    let row = refs::unmap(Axis::Row, now.0, edits)?;
+    let col = refs::unmap(Axis::Col, now.1, edits)?;
+    let by = (row as i64 - was.0 as i64, col as i64 - was.1 as i64);
+    (by != (0, 0)).then_some(by)
+}
+
+/// Writes the formulas of a rule for another cell.
+fn for_cell(e: &mut El, dr: i64, dc: i64) {
+    for c in &mut e.children {
+        let Node::El(c) = c else { continue };
+        match local(c) {
+            "formula" | "formula1" | "formula2" | "f" if c.elements().next().is_none() => {
+                c.children = vec![Node::Text(refs::translate(&c.text(), dr, dc))];
+            }
+            "cfvo" if c.attr("type") == Some("formula") => {
+                if let Some(v) = c.attr("val").map(|v| refs::translate(v, dr, dc)) {
+                    c.set_attr("val", &v);
+                }
+                for_cell(c, dr, dc);
+            }
+            _ => for_cell(c, dr, dc),
+        }
+    }
+}
+
 /// Moves every reference in an element and what is in it. False if what it is
 /// about is gone (all its cells were deleted).
 pub fn move_refs(e: &mut El, mv: &Moves) -> bool {
@@ -34,6 +69,13 @@ pub fn move_refs(e: &mut El, mv: &Moves) -> bool {
         }
     };
     if !edits.is_empty() {
+        let ranges = match e.attr("sqref") {
+            Some(v) => Some(v.to_string()),
+            None => e.elements().find(|c| local(c) == "sqref").map(El::text),
+        };
+        if let Some((dr, dc)) = ranges.and_then(|r| new_first_cell(&r, edits)) {
+            for_cell(e, dr, dc);
+        }
         match name.as_str() {
             "selection" | "sheetView" | "pane" | "customSheetView" => {
                 for k in ["activeCell", "topLeftCell"] {
@@ -118,7 +160,8 @@ pub fn move_refs(e: &mut El, mv: &Moves) -> bool {
         formula(e, "val");
     }
     match name.as_str() {
-        "formula" | "formula1" | "formula2" | "f" => {
+        // (in extensions the formula is in an element of its own within it)
+        "formula" | "formula1" | "formula2" | "f" if e.elements().next().is_none() => {
             if let Some(n) = mv.formula(&e.text()) {
                 e.children = vec![Node::Text(n)];
             }
@@ -467,6 +510,42 @@ mod tests {
                 .contains("<xm:f>Data!A5:C5</xm:f><xm:sqref>D5</xm:sqref>")
         );
         assert!(!go(s, &[DEL]).0);
+    }
+
+    #[test]
+    fn rules_stay_right_when_their_first_cell_goes() {
+        let del = |axis, at, count| Edit::Delete { axis, at, count };
+        let v = r#"<conditionalFormatting sqref="A2:G21"><cfRule type="expression"><formula>AND($G2="Bob",C2&gt;$C$9)</formula></cfRule><cfRule type="dataBar"><dataBar><cfvo type="formula" val="B2"/></dataBar></cfRule></conditionalFormatting>"#;
+        let (_, x) = go(v, &[del(Axis::Row, 2, 1)]);
+        assert_eq!(x, v.replace("G21", "G20").replace("$C$9", "$C$8"));
+        // the first column, and rows above
+        let (_, x) = go(v, &[del(Axis::Col, 1, 1), del(Axis::Row, 1, 2)]);
+        assert!(
+            x.contains(
+                r#"sqref="A1:F19"><cfRule type="expression"><formula>AND($F1="Bob",C1&gt;$B$7)"#
+            ),
+            "{x}"
+        );
+        // the first row is moved down
+        let mv = Edit::Move {
+            axis: Axis::Row,
+            at: 2,
+            count: 1,
+            delta: 3,
+        };
+        let (_, x) = go(v, &[mv]);
+        assert!(
+            x.contains(
+                r#"sqref="A2:G21"><cfRule type="expression"><formula>AND($G2="Bob",C2&gt;$C$9)"#
+            ),
+            "{x}"
+        );
+        let v = r#"<x14:dataValidation><x14:formula1><xm:f>Data!B2&gt;0</xm:f></x14:formula1><xm:sqref>C2:C9</xm:sqref></x14:dataValidation>"#;
+        let (_, x) = go(v, &[del(Axis::Row, 2, 2)]);
+        assert!(
+            x.contains("<xm:f>Data!B2&gt;0</xm:f></x14:formula1><xm:sqref>C2:C7</xm:sqref>"),
+            "{x}"
+        );
     }
 
     #[test]

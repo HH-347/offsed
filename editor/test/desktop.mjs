@@ -24,6 +24,20 @@ const PORT = 9333;
 const kept = join(process.env.LOCALAPPDATA || '', 'io.github.hh-347.offsed', 'recovery');
 const say = (title, text) => console.log(`${title}: ${text}`, process.env.GITHUB_ACTIONS ? `\n::notice title=${title}::${text}` : '');
 
+// What went wrong, where it can be read without opening the log.
+process.on('uncaughtException', (e) => {
+  const more = [];
+  const run = (what, ...cmd) => { try { more.push(`${what}: ${execFileSync(cmd[0], cmd.slice(1), { encoding: 'utf8' }).trim().slice(0, 1500)}`); } catch (x) { more.push(`${what}: ${x.message}`); } };
+  if (process.platform === 'win32') {
+    run('programs', 'powershell', '-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'offsed|msedgewebview2' } | ForEach-Object { $_.Name + ' ' + $_.CommandLine.Substring(0, [Math]::Min(700, $_.CommandLine.Length)) } | Select-Object -First 3");
+    run('port', 'cmd', '/c', `netstat -ano | findstr ${PORT} || echo nobody listens`);
+  }
+  const text = [e.stack, ...more].join('\n');
+  console.error(text);
+  if (process.env.GITHUB_ACTIONS) console.log(`::error title=Windows run::${text.slice(0, 6000).replaceAll('%', '%25').replaceAll('\n', '%0A').replaceAll('\r', '')}`);
+  process.exit(1);
+});
+
 async function until(what, test, ms = 20000) {
   const end = Date.now() + ms;
   for (;;) {
@@ -40,7 +54,11 @@ async function start(...args) {
   const child = spawn(exe, args, { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: 'inherit' });
   let ended = null;
   child.on('exit', (code) => { ended = code ?? -1; });
-  const browser = await until('the window', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60000);
+  let why = '';
+  const browser = await until('the window', () => {
+    if (ended != null) throw new Error(`the program ended with ${ended}`);
+    return chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch((e) => { why = e.message; return null; });
+  }, 60000).catch((e) => { throw new Error(`${e.message} (${why})`); });
   const page = await until('the page', () => browser.contexts()[0]?.pages().find((p) => /tauri/.test(p.url())));
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));

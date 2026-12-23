@@ -66,6 +66,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app -> target
+          cache-on-failure: true
       - uses: actions/download-artifact@v4
         with:
           name: offsed-web
