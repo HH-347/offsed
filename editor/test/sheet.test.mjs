@@ -244,6 +244,21 @@ test('a filter hides rows, is saved the way Excel does it, and comes back', asyn
   await app.close();
 });
 
+test('the traces of a filter that was taken off before stay as they are', async () => {
+  const app = await newPage();
+  // Excel leaves the order of the last sorting, and the hidden name
+  const sort = '<sortState ref="A2:G21"><sortCondition ref="C2:C21"/></sortState>';
+  const bytes = patch(file('workbook.xlsx'), 'xl/worksheets/sheet1.xml', (x) => x.replace('<autoFilter ref="A1:G21"/>', sort));
+  await app.open('book.xlsx', bytes);
+  await select(app, 40, 1);
+  await app.page.keyboard.type('x');
+  const now = unzip(await app.save('book.xlsx'));
+  assert.ok(now['xl/worksheets/sheet1.xml'].includes(sort));
+  assert.match(now['xl/workbook.xml'], /<definedName name="_xlnm\._FilterDatabase" localSheetId="0" hidden="1">Sales!\$A\$1:\$G\$21</);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
 test('text is found and replaced on the sheet', async () => {
   const app = await newPage();
   await list(app);

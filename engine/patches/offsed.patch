@@ -2094,10 +2094,46 @@ index 2864e79..253e208 100644
  mod math_and_trigonometry;
  mod spill_functions;
 diff --git a/base/src/functions/statistical/if_ifs.rs b/base/src/functions/statistical/if_ifs.rs
-index dbdac30..1f6c3b3 100644
+index dbdac30..29da689 100644
 --- a/base/src/functions/statistical/if_ifs.rs
 +++ b/base/src/functions/statistical/if_ifs.rs
-@@ -136,6 +136,32 @@ impl<'a> Model<'a> {
+@@ -99,8 +99,21 @@ impl<'a> Model<'a> {
+         let right_row = first_range.right.row;
+         let right_column = first_range.right.column;
+ 
+-        let dimension = match self.workbook.worksheet(first_range.left.sheet) {
+-            Ok(s) => s.dimension(),
++        let open_row = left_row == 1 && right_row == LAST_ROW;
++        let open_column = left_column == 1 && right_column == LAST_COLUMN;
++
++        // Only where the used area ends, and only if it is needed: a sheet can
++        // have thousands of these formulas.
++        let (max_row, max_column) = match self.workbook.worksheet(first_range.left.sheet) {
++            Ok(s) => {
++                let cells = &s.sheet_data;
++                let last_column = if open_column {
++                    cells.last_column()
++                } else {
++                    None
++                };
++                (cells.last_row().unwrap_or(1), last_column.unwrap_or(1))
++            }
+             Err(_) => {
+                 return CalcResult::new_error(
+                     Error::ERROR,
+@@ -109,11 +122,6 @@ impl<'a> Model<'a> {
+                 )
+             }
+         };
+-        let max_row = dimension.max_row;
+-        let max_column = dimension.max_column;
+-
+-        let open_row = left_row == 1 && right_row == LAST_ROW;
+-        let open_column = left_column == 1 && right_column == LAST_COLUMN;
+ 
+         // The cells beyond the used area are taken as empty without being
+         // read; every range depends on them, so they go on record first.
+@@ -136,6 +144,32 @@ impl<'a> Model<'a> {
              }
          }
  
@@ -2130,7 +2166,7 @@ index dbdac30..1f6c3b3 100644
          for row in left_row..right_row + 1 {
              if open_row && row > max_row {
                  // If the row is larger than the max row in the sheet then all cells are empty.
-@@ -264,18 +290,27 @@ impl<'a> Model<'a> {
+@@ -264,18 +298,27 @@ impl<'a> Model<'a> {
              fn_criteria.push(build_criteria(criterion, self.locale));
          }
  
@@ -2161,7 +2197,7 @@ index dbdac30..1f6c3b3 100644
          fn_criteria: &[Criterion<'_>],
          cell: CellReferenceIndex,
          mut apply: F,
-@@ -302,7 +337,17 @@ impl<'a> Model<'a> {
+@@ -302,7 +345,17 @@ impl<'a> Model<'a> {
              Err(message) => return Err(CalcResult::new_error(Error::ERROR, cell, message)),
          }
  
@@ -2180,7 +2216,7 @@ index dbdac30..1f6c3b3 100644
              for column in left_column..right_column + 1 {
                  let mut is_true = true;
                  for (range, fn_criterion) in ranges.iter().zip(fn_criteria.iter()) {
-@@ -434,6 +479,7 @@ impl<'a> Model<'a> {
+@@ -434,6 +487,7 @@ impl<'a> Model<'a> {
                  let node = match self.run_ifs(
                      &sum_range,
                      std::slice::from_ref(&criteria_range),
@@ -2680,10 +2716,10 @@ index d0a08ec..524a867 100644
              parsed_defined_names: HashMap::new(),
              parser,
 diff --git a/base/src/sheet_data/chunks.rs b/base/src/sheet_data/chunks.rs
-index deb7049..f5aa645 100644
+index deb7049..e7e6369 100644
 --- a/base/src/sheet_data/chunks.rs
 +++ b/base/src/sheet_data/chunks.rs
-@@ -148,6 +148,26 @@ impl SheetData {
+@@ -148,6 +148,41 @@ impl SheetData {
          })
      }
  
@@ -2705,6 +2741,21 @@ index deb7049..f5aa645 100644
 +        self.rows_in_order()
 +            .filter_map(|(_, row)| row.last_column())
 +            .max()
++    }
++
++    /// The first row and column with a cell, and the last ones.
++    pub fn used_area(&self) -> Option<(i32, i32, i32, i32)> {
++        let mut area: Option<(i32, i32, i32, i32)> = None;
++        for (row, data) in self.rows_in_order() {
++            let (Some((first, _)), Some(last)) = (data.iter().next(), data.last_column()) else {
++                continue;
++            };
++            area = Some(match area {
++                Some((top, left, _, right)) => (top, left.min(first), row, right.max(last)),
++                None => (row, first, row, last),
++            });
++        }
++        area
 +    }
 +
      /// The rows that exist, in ascending order.
@@ -4691,7 +4742,7 @@ index ba069fd..9b53d48 100644
          }
  
 diff --git a/base/src/worksheet.rs b/base/src/worksheet.rs
-index 7e15e68..a1b8164 100644
+index 7e15e68..01631c3 100644
 --- a/base/src/worksheet.rs
 +++ b/base/src/worksheet.rs
 @@ -61,15 +61,44 @@ impl Worksheet {
@@ -4858,7 +4909,7 @@ index 7e15e68..a1b8164 100644
      }
  
      /// Returns the column style index if present
-@@ -667,16 +641,11 @@ impl Worksheet {
+@@ -667,67 +641,23 @@ impl Worksheet {
              return Err(format!("Row number '{row}' is not valid."));
          }
  
@@ -4879,7 +4930,66 @@ index 7e15e68..a1b8164 100644
 +        })
      }
  
-     /// Calculates dimension of the sheet. This function isn't cheap to calculate.
+-    /// Calculates dimension of the sheet. This function isn't cheap to calculate.
++    /// The area of the sheet that has cells. This looks at every row.
+     pub fn dimension(&self) -> WorksheetDimension {
+-        // FIXME: It's probably better to just track the size as operations happen.
+-        if self.sheet_data.is_empty() {
+-            return WorksheetDimension {
+-                min_row: 1,
+-                max_row: 1,
+-                min_column: 1,
+-                max_column: 1,
+-            };
++        let (min_row, min_column, max_row, max_column) =
++            self.sheet_data.used_area().unwrap_or((1, 1, 1, 1));
++        WorksheetDimension {
++            min_row,
++            max_row,
++            min_column,
++            max_column,
+         }
+-
+-        let mut row_range: Option<(i32, i32)> = None;
+-        let mut column_range: Option<(i32, i32)> = None;
+-
+-        for (row_index, column_index, _) in self.sheet_data.cells() {
+-            row_range = if let Some((current_min, current_max)) = row_range {
+-                Some((current_min.min(row_index), current_max.max(row_index)))
+-            } else {
+-                Some((row_index, row_index))
+-            };
+-            column_range = if let Some((current_min, current_max)) = column_range {
+-                Some((current_min.min(column_index), current_max.max(column_index)))
+-            } else {
+-                Some((column_index, column_index))
+-            };
+-        }
+-
+-        let dimension = if let Some((min_row, max_row)) = row_range {
+-            if let Some((min_column, max_column)) = column_range {
+-                Some(WorksheetDimension {
+-                    min_row,
+-                    min_column,
+-                    max_row,
+-                    max_column,
+-                })
+-            } else {
+-                None
+-            }
+-        } else {
+-            None
+-        };
+-
+-        dimension.unwrap_or(WorksheetDimension {
+-            min_row: 1,
+-            max_row: 1,
+-            min_column: 1,
+-            max_column: 1,
+-        })
+     }
+ 
+     /// Returns true if cell is completely empty.
 diff --git a/bindings/wasm/src/lib.rs b/bindings/wasm/src/lib.rs
 index 143bbf9..4848ee6 100644
 --- a/bindings/wasm/src/lib.rs
