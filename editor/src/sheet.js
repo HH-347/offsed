@@ -90,9 +90,6 @@ export class Workbook {
     this.changed = false;
   }
 
-  // Dates in some old files from a Mac count from 1904, which the engine does not know.
-  get oldDates() { return !!this.original.info.from1904; }
-
   show(el, lang, onNotice) {
     this.el = el;
     this.root = createRoot(el);

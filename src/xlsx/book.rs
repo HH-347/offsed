@@ -2036,9 +2036,33 @@ fn names(
             })
             .unwrap_or_default()
     };
-    let (b, mut a) = (read(bb), read(ab));
-    // Excel keeps the area of a sheet's filter in a hidden name
+    let (mut b, mut a) = (read(bb), read(ab));
+    let sheet_now = |f: usize| tabs.iter().position(|t| t.from == Some(f) && !t.copy);
+    let own =
+        |s: Option<usize>| -> HashSet<usize> { s.map(|t| tabs[t].own.clone()).unwrap_or_default() };
+    // which of the engine's sheets a sheet of the file is
+    let engine_of = |o: usize| origin.iter().position(|x| *x == Some(o));
+    // Excel keeps the area of a sheet's filter in a hidden name. The engine leaves
+    // it out.
     const FILTER: &str = "_xlnm._FilterDatabase";
+    let in_file = child(&book.doc.root, "definedNames");
+    for e in in_file.iter().flat_map(|d| d.elements()) {
+        if e.attr("name") != Some(FILTER) {
+            continue;
+        }
+        let scope = e.attr("localSheetId").and_then(|v| v.parse::<usize>().ok());
+        let Some(t) = scope.and_then(engine_of) else {
+            continue;
+        };
+        let text = e.text();
+        if let Some(now) = sheet_now(t) {
+            let o = own(Some(now));
+            let moved = refs::adjust(&text, shifts, &|i| o.contains(&i));
+            let moved = moved.unwrap_or_else(|| text.clone());
+            a.push((FILTER.to_string(), Some(now), moved));
+        }
+        b.push((FILTER.to_string(), Some(t), text));
+    }
     for (t, s) in ab.sheets.iter().enumerate() {
         let Some(list) = filtered(t) else { continue };
         let own = list.iter().find(|f| f.table.is_none());
@@ -2053,11 +2077,8 @@ fn names(
             a.push((FILTER.to_string(), Some(t), text));
         }
     }
-    let sheet_now = |f: usize| tabs.iter().position(|t| t.from == Some(f) && !t.copy);
     let mut edited: Vec<Named> = Vec::new(); // names the person changed or added
     let mut dropped: Vec<Named> = Vec::new();
-    let own =
-        |s: Option<usize>| -> HashSet<usize> { s.map(|t| tabs[t].own.clone()).unwrap_or_default() };
     let key = |n: &str| n.to_lowercase();
     let mut left: Vec<Named> = a.clone();
     for (n, s, f) in &b {
@@ -2100,8 +2121,6 @@ fn names(
             &BOOK_ORDER,
         );
     }
-    // which of the engine's sheets a sheet of the file is
-    let engine_of = |o: usize| origin.iter().position(|x| *x == Some(o));
     let d = child_mut(&mut book.doc.root, "definedNames").unwrap();
     let had_names = d.elements().next().is_some();
     d.children.retain_mut(|e| {
@@ -2391,8 +2410,6 @@ fn orphans(parts: &mut Parts, pkg: &Package) -> Result<()> {
 pub struct Info {
     /// the sheet to show, among those with cells
     pub active: usize,
-    /// dates count from 1904 (old Excel for Mac), which the engine does not know
-    pub from_1904: bool,
     /// the filters on the sheets, and where the tables are
     pub filters: Vec<Filter>,
     /// how the sheets are to be printed
@@ -2498,10 +2515,11 @@ pub fn info(bytes: &[u8]) -> Result<Info> {
         filters,
         pages,
         active: active.min(cells.saturating_sub(1)),
-        from_1904: child(&book.doc.root, "workbookPr")
-            .and_then(|p| p.attr("date1904"))
-            .is_some_and(|v| matches!(v, "1" | "true")),
     })
+}
+
+fn is_on(value: Option<&str>) -> bool {
+    matches!(value, Some("1" | "true"))
 }
 
 /// The workbook as the engine can read it. The engine is picky: it wants every
@@ -2525,6 +2543,11 @@ pub fn for_engine(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut wb = El::new("workbook")
         .with_attr("xmlns", NS)
         .with_attr("xmlns:r", REL.trim_end_matches('/'));
+    // dates count from 1904 (old Excel for Mac)
+    if child(&book.doc.root, "workbookPr").is_some_and(|p| is_on(p.attr("date1904"))) {
+        wb.children
+            .push(Node::El(El::new("workbookPr").with_attr("date1904", "1")));
+    }
     let mut rels = Rels::parse(None)?;
     let mut list = El::new("sheets");
     for (n, (_, s)) in sheets.iter().enumerate() {
@@ -2563,6 +2586,12 @@ pub fn for_engine(bytes: &[u8]) -> Result<Vec<u8>> {
         }
         wb.children.push(Node::El(names));
     }
+    // Excel is to work everything out when it opens the file: what it says now may
+    // mean nothing. The engine only needs to know this of formulas it cannot do.
+    if child(&book.doc.root, "calcPr").is_some_and(|c| is_on(c.attr("fullCalcOnLoad"))) {
+        wb.children
+            .push(Node::El(El::new("calcPr").with_attr("fullCalcOnLoad", "1")));
+    }
 
     // styles
     let styles = match book.part("/styles").and_then(|p| parts.doc(&p).ok()) {
@@ -2594,7 +2623,7 @@ pub fn for_engine(bytes: &[u8]) -> Result<Vec<u8>> {
     for (n, (_, s)) in sheets.iter().enumerate() {
         let xml = parts.text(&s.path)?;
         let part = format!("xl/worksheets/sheet{}.xml", n + 1);
-        out.add(&part, plain_sheet(&xml)?.as_bytes())?;
+        out.add(&part, without_filter(plain_sheet(&xml)?).as_bytes())?;
         let mut own = Rels::parse(None)?;
         for r in parts.rels(&s.path)?.list {
             if r.external && r.typ.ends_with("/hyperlink") {
@@ -2614,6 +2643,8 @@ pub fn for_engine(bytes: &[u8]) -> Result<Vec<u8>> {
                         .map_or(format!("Table{tables}"), str::to_string);
                     d.root.set_attr("name", &name);
                 }
+                // filters are ours to do
+                drop_children(&mut d.root, "autoFilter");
                 out.add(&format!("xl/tables/table{tables}.xml"), &d.to_bytes())?;
                 own.list.push(Rel {
                     typ: format!("{REL}table"),
@@ -2747,6 +2778,32 @@ fn without_hints(xml: &str) -> String {
     out
 }
 
+/// A sheet without its filter: which rows are hidden is in the rows.
+fn without_filter(mut xml: String) -> String {
+    let Some(name) = xml.rfind("autoFilter") else {
+        return xml;
+    };
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == ':';
+    let end = name + xml[name..].find('>').map_or(0, |e| e + 1);
+    let start = |to: usize| {
+        xml[..to]
+            .trim_end_matches(is_name)
+            .trim_end_matches('/')
+            .len()
+            - 1
+    };
+    let from = if xml[..name].trim_end_matches(is_name).ends_with('/') {
+        // the end of <autoFilter>...</autoFilter>
+        xml[..start(name)].rfind("autoFilter").map(start)
+    } else {
+        Some(start(name))
+    };
+    if let Some(from) = from.filter(|from| xml[*from..].starts_with('<')) {
+        xml.replace_range(from..end, "");
+    }
+    xml
+}
+
 /// A sheet the engine can read.
 fn plain_sheet(xml: &str) -> Result<String> {
     let mut xml = std::borrow::Cow::Borrowed(xml);
@@ -2843,4 +2900,27 @@ fn serial(s: &str) -> Option<f64> {
         t += x.parse::<f64>().ok()? / unit;
     }
     Some(days as f64 + 25569.0 + t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_filter;
+
+    #[test]
+    fn filters_are_left_out() {
+        for (xml, without) in [
+            (
+                "<a><sheetData/><autoFilter ref=\"A1:B2\"/><b/></a>",
+                "<a><sheetData/><b/></a>",
+            ),
+            (
+                "<a><x:autoFilter ref=\"A1\"><x:filterColumn colId=\"0\"/></x:autoFilter><b/></a>",
+                "<a><b/></a>",
+            ),
+            ("<a><t>autoFilter</t></a>", "<a><t>autoFilter</t></a>"),
+            ("<a/>", "<a/>"),
+        ] {
+            assert_eq!(without_filter(xml.to_string()), without);
+        }
+    }
 }

@@ -1312,9 +1312,6 @@ async function openSheet(f, isNew) {
   sheet = book;
   sheet.show(document.getElementById('sheet'), lang, toast);
   ui.sheetFind.el.hidden = true;
-  const note = document.getElementById('sheet-note');
-  note.hidden = !sheet.oldDates;
-  note.textContent = sheet.oldDates ? t('oldDates') : '';
   updateTitle();
   if (!isNew) remember(f);
 }
@@ -1365,7 +1362,6 @@ function showSheetShell() {
     sheetShell = h('div', { class: 'shell sheet-shell' },
       topBar(newSheet),
       ui.sheetFind.el,
-      h('div', { class: 'sheet-note', id: 'sheet-note', role: 'note', hidden: true }),
       h('div', { class: 'sheet', id: 'sheet' }));
   }
   if (sheetShell.parentNode !== app) app.replaceChildren(sheetShell);
@@ -1680,9 +1676,7 @@ function switchLang() {
   } else if (mode === 'sheet' && sheet) {
     // the workbook stays open; only the frame around it is rebuilt
     const el = document.getElementById('sheet');
-    const note = document.getElementById('sheet-note');
     showSheetShell();
-    sheetShell.replaceChild(note, document.getElementById('sheet-note'));
     sheetShell.replaceChild(el, document.getElementById('sheet'));
     sheet.setLanguage(lang);
     updateTitle();

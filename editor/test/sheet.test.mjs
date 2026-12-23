@@ -39,6 +39,59 @@ test('an edit changes its cell and nothing else in the file', async () => {
   await app.close();
 });
 
+// A small workbook with these cells on its first sheet
+function workbook(cells, { props = '', styles = '', second = '' } = {}) {
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const pkg = 'http://schemas.openxmlformats.org/package/2006';
+  const sheet = (rows) => `<worksheet xmlns="${main}"><sheetData>${rows}</sheetData></worksheet>`;
+  return zip({
+    '[Content_Types].xml': `<Types xmlns="${pkg}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    '_rels/.rels': `<Relationships xmlns="${pkg}/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml': `<workbook xmlns="${main}" xmlns:r="${rel}">${props}<sheets><sheet name="Jan" sheetId="1" r:id="rId1"/><sheet name="Feb" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${pkg}/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml': `<styleSheet xmlns="${main}"><numFmts count="1"><numFmt numFmtId="170" formatCode="yyyy&quot;年&quot;m&quot;月&quot;d&quot;日&quot;"/></numFmts><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf numFmtId="170" applyNumberFormat="1"/></cellXfs>${styles}</styleSheet>`,
+    'xl/worksheets/sheet1.xml': sheet(cells),
+    'xl/worksheets/sheet2.xml': sheet(second),
+  });
+}
+
+test('results are those of Excel, also where only the file has them', async () => {
+  const app = await newPage();
+  const bytes = workbook(
+    '<row r="1"><c r="A1" s="1"><v>44918</v></c><c r="B1"><f>[1]Prices!B2</f><v>10</v></c><c r="C1"><f>B1*3</f><v>30</v></c><c r="D1"><f>IFERROR(MYTAX(A2),0)</f><v>7.5</v></c></row><row r="2"><c r="A2"><v>2</v></c><c r="B2"><v>5</v></c></row><row r="3"><c r="A3"><v>2</v></c><c r="B3"><v>6</v></c></row>',
+    { props: '<workbookPr date1904="1"/>', second: '<row r="2"><c r="B2"><v>100</v></c></row>' },
+  );
+  await app.open('book.xlsx', bytes);
+  assert.equal(await show(app, 1, 1), '2026年12月24日');
+  assert.deepEqual([await show(app, 1, 2), await show(app, 1, 3), await show(app, 1, 4)], ['10', '30', '7.5']);
+  for (const [row, formula] of [[5, '=SUM((A2:A3=2)*B2:B3)'], [6, '=SUM(Jan:Feb!B2)'], [7, '=TEXT(A1,"m/d")'], [8, '=B1+1']]) {
+    await select(app, row, 1);
+    await app.page.keyboard.type(formula);
+    await app.page.keyboard.press('Enter');
+  }
+  assert.deepEqual([await show(app, 5, 1), await show(app, 6, 1), await show(app, 7, 1), await show(app, 8, 1)], ['11', '105', '12/24', '11']);
+  const saved = await app.save('book.xlsx');
+  const now = unzip(saved);
+  const sheet = now['xl/worksheets/sheet1.xml'];
+  assert.equal(cell(sheet, 'B1'), '<c r="B1"><f>[1]Prices!B2</f><v>10</v></c>');
+  assert.equal(cell(sheet, 'D1'), '<c r="D1"><f>IFERROR(MYTAX(A2),0)</f><v>7.5</v></c>');
+  // without the mark Excel would only look at one row
+  assert.match(cell(sheet, 'A5'), /^<c r="A5" cm="1"><f t="array" ref="A5">SUM\(\(A2:A3=2\)\*B2:B3\)<\/f><v>11<\/v><\/c>$/);
+  assert.match(now['xl/metadata.xml'], /XLDAPR/);
+  assert.equal(cell(sheet, 'A6'), '<c r="A6"><f>SUM(Jan:Feb!B2)</f><v>105</v></c>');
+  // it is still so when the file is opened again
+  await app.open('again.xlsx', saved);
+  assert.deepEqual([await show(app, 1, 2), await show(app, 1, 3), await show(app, 1, 4)], ['10', '30', '7.5']);
+  // what the file has is only right for what it was worked out from
+  await select(app, 2, 1);
+  await app.page.keyboard.type('3');
+  await app.page.keyboard.press('Enter');
+  assert.deepEqual([await show(app, 1, 2), await show(app, 1, 4)], ['10', '0']);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
 test('Ctrl+S takes the cell that is being typed in', async () => {
   const app = await newPage();
   await app.open('book.xlsx', file('workbook.xlsx'));

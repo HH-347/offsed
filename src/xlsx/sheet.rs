@@ -158,7 +158,8 @@ impl Extra<'_> {
         self.sheets
             .filter(|_| f.contains('!'))
             .and_then(|s| {
-                let known = |n: &str| s.contains(&n.to_lowercase());
+                // (a sheet of another file: [1]Sheet1)
+                let known = |n: &str| n.starts_with('[') || s.contains(&n.to_lowercase());
                 refs::drop_unknown_sheets(&unescape(f), &known)
             })
             .map_or_else(|| f.to_string(), |f| esc(&f))

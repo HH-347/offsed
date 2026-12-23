@@ -120,7 +120,6 @@ body.dragging .home-drop { border-color: var(--accent); color: var(--accent); ba
 .sheet-shell { display: flex; flex-direction: column; }
 .sheet { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--paper); }
 .sheet > * { height: 100%; }
-.sheet-note { padding: 7px 12px; background: light-dark(#fff4d6, #3a2f12); border-bottom: 1px solid var(--rule); color: var(--ink); }
 .big.wide { grid-column: 1 / -1; }
 .dialog-text { margin: 0; color: var(--ink); line-height: 1.5; }
 
