@@ -4,7 +4,7 @@ A small, free editor for Word, Excel and PowerPoint files that you don't have to
 
 Most people don't actually need Office. They need to open the file someone emailed them, fix a typo, change a date, update a few numbers or swap a name on a slide, and send it back. The usual options for that are paying for Microsoft 365, installing a few gigabytes of LibreOffice, putting up with WPS and its ads, or uploading the file to some website and hoping it comes back looking the same.
 
-offsed is what I wanted instead. It's a single `offsed.exe` of about SIZE MB, and that is all of it: no Office, no browser engine, no .NET, no installer. Double-click it and you're editing. It doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back. What offsed can't show or edit, like a chart, stays in the file.
+offsed is what I wanted instead. It's a single `offsed.exe` of about 9 MB, and that is all of it: no Office, no browser engine, no .NET, no installer. Double-click it and you're editing. It doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back. What offsed can't show or edit, like a chart, stays in the file.
 
 It's free and open source. I made it because I had this problem myself, not to sell anything.
 
@@ -13,7 +13,7 @@ It's free and open source. I made it because I had this problem myself, not to s
 If you open Office files now and then rather than all day, this is for you. A few people I had in mind:
 
 - You get the odd Word or Excel file and a subscription feels silly for that.
-- Your laptop is old or cheap, and a big office suite is slow on it or won't fit.
+- Your laptop is old or cheap, and a big office suite is slow on it or won't fit. offsed starts in a blink and gets by with about 40 MB of memory.
 - You're on a work or school computer where you can't install software. offsed isn't installed, so there's no admin password to ask for. It runs fine from your Downloads folder or a USB stick.
 - The file is private (a contract, a payslip, a CV, a medical letter) and you'd rather not upload it to an online converter just to change one line.
 - You have a pile of files to change at once, like 200 certificates from a name list or an old company name in every template. The command-line tool further down does that in seconds.

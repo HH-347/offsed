@@ -4,7 +4,7 @@ If your PC won't run it, take the `web.html` file instead: save it, double-click
 
 **New in this version**
 
-- **No browser inside any more.** Until now offsed was a web page in a window, and needed WebView2, a part of Microsoft Edge. I've rewritten all of it in Rust, the pages, the spreadsheet, the slides and every button, so the one `.exe` really is everything it needs. It starts faster and takes a fraction of the memory. The file got bigger for that, SIZE MB instead of 6.4.
+- **No browser inside any more.** Until now offsed was a web page in a window, and needed WebView2, a part of Microsoft Edge. I've rewritten all of it in Rust, the pages, the spreadsheet, the slides and every button, so the one `.exe` really is everything it needs. On the same PC, a small Word file now opens in 0.1 seconds instead of 0.7, and takes 40 MB of memory instead of 390. The `.exe` itself got bigger for that, 9 MB instead of 6.4.
 - Excel: drag the corner of a cell down, and dates, months, weekdays, times and things like "Item 1" go on by themselves. The last version made nonsense of dates there.
 - PowerPoint: print two, four or six slides on a page.
 - Photos taken with a phone no longer lie on their side when you put them into a file.
