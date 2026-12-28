@@ -24061,10 +24061,53 @@ index 3a2ca53..faa727f 100644
          worksheet: tree.finish()?,
          sheet_data: state.sheet_data,
 diff --git a/xlsx/src/import/worksheets.rs b/xlsx/src/import/worksheets.rs
-index be19559..d4f8d6b 100644
+index be19559..75568be 100644
 --- a/xlsx/src/import/worksheets.rs
 +++ b/xlsx/src/import/worksheets.rs
-@@ -620,6 +620,11 @@ pub(super) fn get_cell_from_excel(
+@@ -285,6 +285,8 @@ fn load_merge_cells(ws: &XmlNode) -> Result<Vec<MergedCell>, XlsxError> {
+     // invariants are that merged ranges span more than one cell and never
+     // intersect each other.
+     let mut merged_cells: Vec<MergedCell> = Vec::new();
++    let mut near: HashMap<i32, Vec<usize>> = HashMap::new();
++    let mut tall: Vec<usize> = Vec::new();
+     let merge_cells_nodes = ws
+         .children()
+         .filter(|n| n.has_tag_name("mergeCells"))
+@@ -303,12 +305,30 @@ fn load_merge_cells(ws: &XmlNode) -> Result<Vec<MergedCell>, XlsxError> {
+             if width < 1 || height < 1 || (width == 1 && height == 1) {
+                 continue;
+             }
+-            if merged_cells
+-                .iter()
+-                .any(|m| m.intersects(row, column, width, height))
++            // (there can be tens of thousands: only those near have to be looked at)
++            let blocks = (row >> 6)..=(last_row >> 6);
++            let index = merged_cells.len();
++            let is_tall = last_row - row > 6400;
++            let clashes = |i: &usize| {
++                let m: &MergedCell = &merged_cells[*i];
++                m.intersects(row, column, width, height)
++            };
++            if tall.iter().any(clashes)
++                || if is_tall {
++                    (0..index).any(|i| clashes(&i))
++                } else {
++                    blocks
++                        .clone()
++                        .any(|b| near.get(&b).is_some_and(|list| list.iter().any(clashes)))
++                }
+             {
+                 continue;
+             }
++            if is_tall {
++                tall.push(index);
++            } else {
++                blocks.for_each(|b| near.entry(b).or_default().push(index));
++            }
+             merged_cells.push(MergedCell {
+                 row,
+                 column,
+@@ -620,6 +640,11 @@ pub(super) fn get_cell_from_excel(
          };
          match cell_type {
              "b" => make_cell(FormulaValue::Boolean(cell_value == Some("1"))),

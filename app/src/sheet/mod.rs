@@ -632,14 +632,17 @@ impl Workbook {
     fn fit_columns(&mut self, first: i32, last: i32, text: &mut crate::text::TextEngine) {
         let (sheet, sizes) = (self.sheet(), &self.sizes());
         let (rows, columns) = self.used(sheet);
-        let merged = self.merged();
+        let mut merged = self.merged();
+        merged.retain(|x| x.width > 1);
+        merged.sort_by_key(|x| x.row);
         let mut widths = Vec::new();
         for c in first..=last.min(columns) {
             let mut widest = 0.0f32;
+            let mut merged = grid::MergedRows::new(&merged);
             let Ok(cells) = self.m.cells_in(&Area { sheet, row: 1, column: c, width: 1, height: rows }) else { continue };
             let shown = |(row, _)| self.m.get_formatted_cell_value(sheet, row, c).ok().filter(|text| !text.is_empty()).map(|text| (row, text));
             for (row, shown) in cells.into_iter().filter_map(shown).take(20_000) {
-                if merged.iter().any(|x| x.width > 1 && (x.row..x.row + x.height).contains(&row) && (x.column..x.column + x.width).contains(&c)) {
+                if merged.at(row, c).is_some() {
                     continue;
                 }
                 let Ok(style) = self.m.get_cell_style(sheet, row, c) else { continue };

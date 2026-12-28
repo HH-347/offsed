@@ -328,6 +328,31 @@ pub fn shorter_number(text: &str, general: bool, fits: &mut dyn FnMut(&str) -> b
     marks
 }
 
+/// Goes down the rows of a sheet with the merged cells that reach into each of them. (There
+/// can be tens of thousands: too many to look through for every cell.)
+pub struct MergedRows<'a> {
+    list: Vec<&'a MergedCell>,
+    next: usize,
+    here: Vec<&'a MergedCell>,
+}
+
+impl<'a> MergedRows<'a> {
+    pub fn new(merged: &'a [MergedCell]) -> Self {
+        let mut list: Vec<_> = merged.iter().collect();
+        list.sort_by_key(|x| x.row);
+        MergedRows { list, next: 0, here: Vec::new() }
+    }
+    /// The one a cell belongs to. The rows have to be asked for from top to bottom.
+    pub fn at(&mut self, row: i32, column: i32) -> Option<&'a MergedCell> {
+        while let Some(x) = self.list.get(self.next).filter(|x| x.row <= row) {
+            self.here.push(x);
+            self.next += 1;
+        }
+        self.here.retain(|x| row < x.row + x.height);
+        self.here.iter().find(|x| (x.column..x.column + x.width).contains(&column)).copied()
+    }
+}
+
 /// How high rows without a height of their own have to be. They are looked at when they
 /// come near.
 #[derive(Default)]
@@ -361,30 +386,30 @@ impl Heights {
         let new = |r: &i32| !self.known.contains(r);
         let (Some(first), Some(last)) = ((rows.0..=rows.1.min(last_row)).find(new), (rows.0..=rows.1.min(last_row)).rev().find(new)) else { return };
         self.known.extend(first..=last);
-        let Ok(block) = m.get_cells_block(sheet, first, 1, last_column.clamp(1, 200), last - first + 1) else { return };
         // only texts on several lines or in a large font need more room
         let line = |s: &Style| s.font.sz as f32 * 4.0 / 3.0 * 1.2;
         let wraps = |s: &Style| s.alignment.as_ref().is_some_and(|a| a.wrap_text);
-        let needy: Vec<bool> = block.styles.iter().map(|s| wraps(&s.style) || line(&s.style) > sizes.default_height).collect();
-        if !needy.contains(&true) {
-            return;
-        }
-        let high = Rc::make_mut(&mut self.high);
-        for t in &block.texts {
-            let i = block.style_indices[((t.row - block.row) * block.width + t.column - block.column) as usize] as usize;
-            if !needy[i] || m.get_row_height(sheet, t.row).unwrap_or(0.0) != ironcalc_base::DEFAULT_ROW_HEIGHT {
-                continue;
-            }
-            if merged.iter().any(|x| (x.row..x.row + x.height).contains(&t.row) && (x.column..x.column + x.width).contains(&t.column)) {
-                continue;
-            }
-            let style = &block.styles[i].style;
-            let width = column_width(m, sizes, sheet, t.column) - 2.0 * PAD;
-            let lines = Lines { width: wraps(style).then_some(width.max(4.0)), ..Lines::default() };
-            let laid = texts.get(engine, &t.text, &cell_look(m, style, 1.0), lines);
-            let height = (laid.size().y + 1.0).ceil().min(546.0);
-            if height > sizes.default_height.max(high.get(&t.row).copied().unwrap_or(0.0)) {
-                high.insert(t.row, height);
+        let Ok(worksheet) = m.get_model().workbook.worksheet(sheet) else { return };
+        let mut merged = MergedRows::new(merged);
+        let mut needy: HashMap<i32, Option<Style>> = HashMap::new();
+        for row in worksheet.sheet_data.rows_between(first, last) {
+            for (column, cell) in worksheet.sheet_data.cells_in_row_between(row, 1, last_column.clamp(1, 200)) {
+                let style = needy.entry(cell.get_style()).or_insert_with(|| m.get_cell_style(sheet, row, column).ok().filter(|s| wraps(s) || line(s) > sizes.default_height));
+                let Some(style) = style else { continue };
+                if m.get_row_height(sheet, row).unwrap_or(0.0) != ironcalc_base::DEFAULT_ROW_HEIGHT {
+                    break;
+                }
+                let text = m.get_formatted_cell_value(sheet, row, column).unwrap_or_default();
+                if text.is_empty() || merged.at(row, column).is_some() {
+                    continue;
+                }
+                let width = column_width(m, sizes, sheet, column) - 2.0 * PAD;
+                let lines = Lines { width: wraps(style).then_some(width.max(4.0)), ..Lines::default() };
+                let laid = texts.get(engine, &text, &cell_look(m, style, 1.0), lines);
+                let height = (laid.size().y + 1.0).ceil().min(546.0);
+                if height > sizes.default_height.max(self.high.get(&row).copied().unwrap_or(0.0)) {
+                    Rc::make_mut(&mut self.high).insert(row, height);
+                }
             }
         }
     }

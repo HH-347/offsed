@@ -242,7 +242,8 @@ impl Workbook {
         let area = self.area();
         let sizes = &self.sizes();
         let Ok((rows, columns)) = self.m.get_used_area(area.sheet) else { return };
-        let merged = self.merged();
+        let merged = &self.merged();
+        let mut merged = grid::MergedRows::new(merged);
         let mut heights = Vec::new();
         for row in area.row..(area.row + area.height).min(rows + 1).min(area.row + 2000) {
             if self.m.get_row_height(area.sheet, row).is_ok_and(|h| h == ironcalc_base::DEFAULT_ROW_HEIGHT) {
@@ -251,7 +252,7 @@ impl Workbook {
             let mut highest = sizes.default_height;
             for column in 1..=columns.min(200) {
                 let Ok(value) = self.m.get_formatted_cell_value(area.sheet, row, column) else { continue };
-                if value.is_empty() || merged.iter().any(|x| (x.row..x.row + x.height).contains(&row) && (x.column..x.column + x.width).contains(&column)) {
+                if value.is_empty() || merged.at(row, column).is_some() {
                     continue;
                 }
                 let Ok(style) = self.m.get_cell_style(area.sheet, row, column) else { continue };
