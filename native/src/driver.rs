@@ -57,6 +57,18 @@ impl Host for Pretend {
     }
 }
 
+/// A file that is let go over the window
+#[derive(Debug)]
+struct Dropped(PathBuf);
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
 pub struct Driver {
     pub shell: Shell,
     pub computer: Rc<RefCell<Computer>>,
@@ -64,6 +76,8 @@ pub struct Driver {
     pub scale: f32,
     pub dark: bool,
     pub pixels: Vec<u32>,
+    /// Files that are let go over the window next
+    pub dropped: Vec<PathBuf>,
     events: Vec<Event>,
     modifiers: Modifiers,
     time: f64,
@@ -81,6 +95,7 @@ impl Driver {
             scale: 1.0,
             dark: false,
             pixels: Vec::new(),
+            dropped: Vec::new(),
             events: Vec::new(),
             modifiers: Modifiers::NONE,
             time: 0.0,
@@ -100,6 +115,7 @@ impl Driver {
             focused: true,
             system_theme: Some(if self.dark { egui::Theme::Dark } else { egui::Theme::Light }),
             max_texture_side: Some(8192),
+            dropped_files: self.dropped.drain(..).map(|p| std::sync::Arc::new(Dropped(p)) as egui::DroppedFileHandle).collect(),
             ..Default::default()
         };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(self.scale);
@@ -109,7 +125,7 @@ impl Driver {
                 self.computer.borrow_mut().clip = Clip { text, ..Default::default() };
             }
         }
-        self.shell.app.work();
+        self.shell.work();
         self
     }
     /// Paints until nothing is left to do.

@@ -50,11 +50,15 @@ winit = { version = "0.30.13", default-features = false, features = ["x11", "way
 softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
+[build-dependencies]
+# the icon and version of the program on Windows
+winresource = { version = "0.1.34", default-features = false }
+
+# (A mistake in the program must not end it, see Shell::frame: so no panic = "abort".)
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
 strip = true
 
 # What draws and works things out is worth some more space.

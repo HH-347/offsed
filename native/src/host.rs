@@ -68,6 +68,22 @@ pub struct Clip {
     pub image: Option<Vec<u8>>,
 }
 
+/// Says that the program cannot go on.
+pub fn tell(problem: &str) {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MessageBoxW(window: isize, text: *const u16, title: *const u16, kind: u32) -> i32;
+        }
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        // SAFETY: both texts end with a zero and live as long as the call
+        unsafe { MessageBoxW(0, wide(problem).as_ptr(), wide("offsed").as_ptr(), 0x10) };
+    }
+    #[cfg(not(windows))]
+    eprintln!("offsed: {problem}");
+}
+
 /// Draws a sheet, by its number
 pub type Paint<'a> = &'a mut dyn FnMut(usize, &mut dyn crate::canvas::Paper);
 

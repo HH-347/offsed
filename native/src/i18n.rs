@@ -201,6 +201,7 @@ words! {
     on_each_page: "每页放", "On each page";
     one_slide: "1 张", "1 slide";
     several_slides: "{} 张（A4 讲义）", "{} slides (A4 handout)";
+    went_wrong: "刚才出了点问题，那一步可能没做完。没保存的内容已经留了副本。", "Something went wrong, and that step may not be complete. A copy of what is unsaved was kept.";
     no_printer: "没有找到打印机", "No printer was found";
     print_failed: "打印失败：{}", "Could not print: {}";
     sent_to_printer: "已发送到打印机", "Sent to the printer";

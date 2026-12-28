@@ -21,6 +21,11 @@ struct Program {
 }
 
 impl Program {
+    fn give_up(&mut self, el: &ActiveEventLoop, problem: &str) {
+        offsed_app::host::tell(problem);
+        el.exit();
+    }
+
     fn frame(&mut self, el: &ActiveEventLoop) {
         let Some((window, surface, state)) = &mut self.window else { return };
         let size = window.inner_size();
@@ -31,6 +36,11 @@ impl Program {
         }
         let Ok(mut buffer) = surface.buffer_mut() else { return };
         let frame = self.shell.frame(input, &mut buffer, w.get() as usize, h.get() as usize);
+        if frame.broken {
+            *state = events(&self.shell, el, window);
+            window.request_redraw();
+            return;
+        }
         window.pre_present_notify();
         let _ = buffer.present();
         state.handle_platform_output(window, frame.output);
@@ -43,9 +53,12 @@ impl Program {
         if full != window.fullscreen().is_some() {
             window.set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
         }
-        let window = window.clone();
         // dialogs of the system and the like, now that the picture is shown
-        if self.shell.app.work() {
+        let (again, broken) = self.shell.work();
+        if broken {
+            *state = events(&self.shell, el, window);
+        }
+        if again {
             window.request_redraw();
         }
         if self.shell.app.quit {
@@ -67,16 +80,27 @@ impl ApplicationHandler for Program {
         if self.window.is_some() {
             return;
         }
-        let attributes = Window::default_attributes()
-            .with_title("offsed")
-            .with_window_icon(icon())
-            .with_min_inner_size(winit::dpi::LogicalSize::new(420.0, 320.0))
-            .with_inner_size(winit::dpi::LogicalSize::new(1180.0, 800.0));
-        let window = Rc::new(el.create_window(attributes).expect("no window"));
+        // in the middle of the screen, and not larger than it
+        let screen = el.primary_monitor().or_else(|| el.available_monitors().next());
+        let screen = screen.map(|m| (m.position(), m.size(), m.scale_factor())).filter(|m| m.1.width > 0);
+        let mut size = winit::dpi::LogicalSize::<f64>::new(1280.0, 860.0);
+        let mut attributes = Window::default_attributes().with_title("offsed").with_window_icon(icon()).with_min_inner_size(winit::dpi::LogicalSize::new(420.0, 320.0));
+        if let Some((at, all, scale)) = screen {
+            let all = all.to_logical::<f64>(scale);
+            size = winit::dpi::LogicalSize::new(size.width.min(all.width * 0.92), size.height.min(all.height * 0.84));
+            let (x, y) = ((all.width - size.width) / 2.0 * scale, (all.height * 0.96 - size.height) / 2.0 * scale);
+            attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(f64::from(at.x) + x, f64::from(at.y) + (y - 20.0 * scale).max(0.0)));
+        }
+        let window = match el.create_window(attributes.with_inner_size(size)) {
+            Ok(w) => Rc::new(w),
+            Err(e) => return self.give_up(el, &e.to_string()),
+        };
         window.set_ime_allowed(true);
-        let context = softbuffer::Context::new(window.clone()).expect("no picture");
-        let surface = softbuffer::Surface::new(&context, window.clone()).expect("no picture");
-        let state = egui_winit::State::new(self.shell.ctx.clone(), egui::ViewportId::ROOT, el, Some(window.scale_factor() as f32), window.theme(), Some(8192));
+        let surface = match softbuffer::Context::new(window.clone()).and_then(|c| softbuffer::Surface::new(&c, window.clone())) {
+            Ok(s) => s,
+            Err(e) => return self.give_up(el, &e.to_string()),
+        };
+        let state = events(&self.shell, el, &window);
         let mut host = Desktop::new();
         host.window = Some(window.clone());
         self.shell.app.host = Box::new(host);
@@ -111,6 +135,11 @@ impl ApplicationHandler for Program {
     }
 }
 
+/// What turns the events of the window into those of egui
+fn events(shell: &Shell, el: &ActiveEventLoop, window: &Window) -> egui_winit::State {
+    egui_winit::State::new(shell.ctx.clone(), egui::ViewportId::ROOT, el, Some(window.scale_factor() as f32), window.theme(), Some(8192))
+}
+
 fn icon() -> Option<winit::window::Icon> {
     let image = image::load_from_memory(include_bytes!("../icon.png")).ok()?.into_rgba8();
     let (w, h) = image.dimensions();
@@ -121,6 +150,7 @@ fn main() {
     let first = std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.is_file());
     let shell = Shell::new(Box::new(Desktop::new()));
     let mut program = Program { shell, window: None, first, title: String::new() };
-    let el = EventLoop::new().expect("no window system");
-    el.run_app(&mut program).expect("the window stopped");
+    if let Err(e) = EventLoop::new().and_then(|el| el.run_app(&mut program)) {
+        offsed_app::host::tell(&e.to_string());
+    }
 }

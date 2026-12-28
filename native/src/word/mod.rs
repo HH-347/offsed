@@ -1387,6 +1387,15 @@ impl Document for Word {
         let (origin, scale) = (self.origin(), self.scale());
         Some(Rect::from_min_max(origin + whole.min.to_vec2() * scale, origin + whole.max.to_vec2() * scale))
     }
+    fn add_pictures(&mut self, files: &[std::path::PathBuf], notes: &mut crate::app::Notes) -> bool {
+        for path in files {
+            let name = crate::host::base_name(path);
+            if !std::fs::read(path).is_ok_and(|bytes| self.add_picture(&bytes, &name)) {
+                notes.warn(fill(t().bad_picture, &[&name]));
+            }
+        }
+        true
+    }
     fn work(&mut self, tools: &mut Tools) -> bool {
         if let Some(clip) = self.to_clipboard.take() {
             tools.host.set_clip(&clip);
@@ -1397,12 +1406,8 @@ impl Document for Word {
                 self.paste(&clip, plain);
             }
             Some(Todo::PickPicture) => {
-                for path in tools.host.pick_pictures() {
-                    let name = crate::host::base_name(&path);
-                    if !std::fs::read(&path).is_ok_and(|bytes| self.add_picture(&bytes, &name)) {
-                        tools.notes.warn(fill(t().bad_picture, &[&name]));
-                    }
-                }
+                let files = tools.host.pick_pictures();
+                self.add_pictures(&files, tools.notes);
             }
             Some(Todo::OpenLink(link)) => tools.host.open_link(&link),
             None => return false,

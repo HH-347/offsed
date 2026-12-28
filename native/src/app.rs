@@ -71,6 +71,10 @@ pub trait Document {
     fn full_screen(&self) -> bool {
         false
     }
+    /// Takes in pictures from files; tells whether it can do that.
+    fn add_pictures(&mut self, _files: &[PathBuf], _notes: &mut Notes) -> bool {
+        false
+    }
     /// Where a text is in the window, for tests
     fn place_of(&mut self, _text: &str, _engine: &mut TextEngine) -> Option<Rect> {
         None
@@ -214,6 +218,25 @@ impl App {
         if let Some(folder) = self.recovery_folder() {
             self.recovery.close(&folder);
         }
+    }
+    /// Something has gone wrong within the program, for the `times`th time in a row. What
+    /// is unsaved is kept, and if it happens again and again the document is closed.
+    pub fn start_over(&mut self, times: usize) {
+        self.icons = Icons::default();
+        self.marks.clear();
+        (self.dialog, self.todo, self.after) = (None, None, None);
+        if self.doc.as_ref().is_some_and(|d| d.dirty()) {
+            self.keep_copy();
+        }
+        if times > 2 {
+            self.doc = None;
+            self.path = None;
+            if let Some(folder) = self.recovery_folder() {
+                self.recovery.leave_behind();
+                self.copies = self.recovery.list(&folder);
+            }
+        }
+        self.notes.warn(t().went_wrong);
     }
     pub fn title(&self) -> String {
         match &self.doc {
@@ -439,7 +462,7 @@ impl App {
             self.recovery.clear(&folder);
         }
     }
-    fn keep_copy(&mut self) {
+    pub fn keep_copy(&mut self) {
         let (Some(folder), Some(doc)) = (self.recovery_folder(), &mut self.doc) else { return };
         self.copied = (Instant::now(), doc.version());
         let own = ending(&self.name);
@@ -495,9 +518,12 @@ impl App {
         let theme = Theme::of(ui.ctx());
         let asked = self.dialog.is_some();
         self.shortcuts(ui);
-        if let Some(path) = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
-            if kind_of(&ending(&base_name(&path))).is_some() || self.doc.is_none() {
-                self.request(Action::Open(path));
+        let dropped: Vec<PathBuf> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if let Some(first) = dropped.first().filter(|_| self.dialog.is_none()) {
+            // a document is opened, a picture goes into the one that is open
+            let document = kind_of(&ending(&base_name(first))).is_some();
+            if document || !self.doc.as_mut().is_some_and(|d| d.add_pictures(&dropped, &mut self.notes)) {
+                self.request(Action::Open(first.clone()));
             }
         }
         let full = self.full_screen();
@@ -567,7 +593,7 @@ impl App {
             right.spacing_mut().item_spacing.x = 2.0;
             let icons = &mut self.icons;
             let print = tool("print", t().print).keys("Ctrl+P").show(&mut right, icons).clicked();
-            let find = kind != Kind::Deck && tool("find", t().find).keys("Ctrl+F").show(&mut right, icons).clicked();
+            let find = tool("find", t().find).keys("Ctrl+F").show(&mut right, icons).clicked();
             let save_as = tool("saveAs", t().save_as).keys("Ctrl+Shift+S").show(&mut right, icons).clicked();
             let save = tool("save", t().save).keys("Ctrl+S").show(&mut right, icons).clicked();
             let open = tool("open", t().open).keys("Ctrl+O").show(&mut right, icons).clicked();
@@ -619,7 +645,12 @@ impl App {
                     ui.set_width(width);
                     self.home_parts(ui, canvas, theme, width);
                 });
-                self.home_height = inner.response.rect.height() + 8.0;
+                let height = inner.response.rect.height() + 8.0;
+                if (height - self.home_height).abs() > 0.5 {
+                    // (now that it is known, once more: it would jump otherwise)
+                    ui.ctx().request_discard("the height of the home screen");
+                }
+                self.home_height = height;
             });
             ui.add_space(24.0);
         });
@@ -698,6 +729,7 @@ impl App {
                 let folder = cut(path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(), FontId::proportional(12.0), theme.mute);
                 ui.painter().galley(row.min + vec2(10.0, 7.0), name, theme.ink);
                 ui.painter().galley(row.min + vec2(10.0, 26.0), folder, theme.mute);
+                crate::tools::known(ui, &base_name(path), row);
                 if response.on_hover_text(path.to_string_lossy()).clicked() {
                     action = Some(Action::Open(path.clone()));
                 }
@@ -706,7 +738,9 @@ impl App {
         ui.add_space(22.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 20.0;
-            if ui.link(t().language).clicked() {
+            let language = ui.link(t().language);
+            crate::tools::known(ui, t().language, language.rect);
+            if language.clicked() {
                 i18n::set_chinese(!i18n::chinese());
                 self.settings.language = if i18n::chinese() { "zh" } else { "en" }.into();
                 self.settings.write(self.host.folder().as_deref());
@@ -750,6 +784,7 @@ impl App {
             }
         }
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        crate::tools::known(ui, label, rect);
         response.clicked()
     }
 

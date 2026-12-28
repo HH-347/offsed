@@ -1317,13 +1317,18 @@ impl Document for Deck {
                 self.paste(&clip, plain);
             }
             Some(Todo::PickPicture) => {
-                for path in tools.host.pick_pictures() {
-                    if !std::fs::read(&path).is_ok_and(|bytes| self.add_picture(bytes)) {
-                        tools.notes.warn(fill(t().bad_picture, &[&crate::host::base_name(&path)]));
-                    }
-                }
+                let files = tools.host.pick_pictures();
+                self.add_pictures(&files, tools.notes);
             }
             None => return false,
+        }
+        true
+    }
+    fn add_pictures(&mut self, files: &[std::path::PathBuf], notes: &mut crate::app::Notes) -> bool {
+        for path in files {
+            if !std::fs::read(path).is_ok_and(|bytes| self.add_picture(bytes)) {
+                notes.warn(fill(t().bad_picture, &[&crate::host::base_name(path)]));
+            }
         }
         true
     }
