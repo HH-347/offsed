@@ -1,11 +1,13 @@
-# The spreadsheet engine
+# The spreadsheet engine, and the painter
 
-offsed's spreadsheets run on [IronCalc](https://github.com/ironcalc/IronCalc), an open-source engine written in Rust, and use its view. This folder says which version, and how offsed changes it:
+offsed's spreadsheets run on [IronCalc](https://github.com/ironcalc/IronCalc), an open-source engine written in Rust, and the web version uses its view, too. The program paints its documents with [vello_cpu](https://github.com/linebender/vello). offsed changes both of them a little, and this folder says how:
 
-- `ironcalc.rev` has the two commits it starts from: a recent one for the engine, and an older one for the view (`webapp/`), which is smaller and has all we need.
-- `patches/offsed.patch` is what offsed changes, in one patch.
-- `fetch.sh` fetches those commits, puts them together and applies the patch: the result is in `build/ironcalc`, and the program in `../app` is built with it.
+- `ironcalc.rev` has the two commits of IronCalc it starts from: a recent one for the engine, and an older one for the view (`webapp/`), which is smaller and has all we need.
+- `patches/` is what offsed changes, one patch for each.
+- `fetch.sh` gets them and applies the patches: the results are in `build/ironcalc` and `build/vello_cpu`, and the program in `../app` is built with them.
 - `build.sh` does the same and then builds the engine and its view for the web page, into `editor/engine/`.
+
+## IronCalc
 
 What the patch does, roughly:
 
@@ -20,3 +22,7 @@ What the patch does, roughly:
 Loading and saving files is done by offsed itself ([`src/xlsx`](../src/xlsx)): only the cells you changed go into the file, everything else in it stays as it was.
 
 To work on the engine, run `engine/fetch.sh` once: `engine/build/ironcalc` is then a copy with the patch applied, and stays as it is until the patch changes. Change it there; `IRONCALC=/path/to/it engine/build.sh` builds a copy somewhere else for the web page.
+
+## vello_cpu
+
+It keeps the letters it has painted in large pictures, to use them again. One of these took 64 MB of memory, and was gone through again with each new letter. In offsed one takes 4 MB, there are more of them if needed, and the first picture of the window is there in a third of the time.

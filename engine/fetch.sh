@@ -1,25 +1,52 @@
 #!/usr/bin/env bash
-# Put the spreadsheet engine into engine/build/ironcalc: IronCalc, at the commits named
-# in ironcalc.rev, with the changes in patches/ (see README.md). The first one is for the
-# engine, and the second for its view on web pages: an older one, that is smaller and has
-# all we need.
+# Put the two libraries that offsed changes into engine/build, with these changes (see
+# README.md):
 #
-# Needs git. What is there already stays, until the commits or the patch change.
+#   ironcalc    the spreadsheet engine, at the commits named in ironcalc.rev: the first one
+#               is for the engine, and the second for its view on web pages, an older one
+#               that is smaller and has all we need
+#   vello_cpu   what paints the documents of the program
+#
+# Needs git and curl. What is there already stays, until its version or its patch changes;
+# a link to a copy you are working on stays, too.
 set -euo pipefail
 cd "$(dirname "$0")"
-src=$PWD/build/ironcalc
-version=$(cat ironcalc.rev patches/*.patch | git hash-object --stdin)
-if [ "$(cat build/ironcalc.version 2>/dev/null || true)" = "$version" ]; then exit; fi
+here=$PWD
+mkdir -p build
 
-mkdir -p "$src"
-{ read -r engine; read -r view; } < ironcalc.rev
-git -C "$src" init -q
-# (Windows would change the ends of lines, and the patch would not fit)
-git -C "$src" config core.autocrlf false
-git -C "$src" fetch -q --depth 1 https://github.com/ironcalc/IronCalc "$engine" "$view"
-git -C "$src" checkout -q -f "$engine"
-git -C "$src" clean -fdq -e target
-git -C "$src" rm -rq webapp
-git -C "$src" checkout -q "$view" -- webapp
-for patch in "$PWD"/patches/*.patch; do git -C "$src" apply --whitespace=nowarn "$patch"; done
-echo "$version" > build/ironcalc.version
+# made name version: whether this version is there already
+made() { [ -L "build/$1" ] || [ "$(cat "build/$1.version" 2>/dev/null || true)" = "$2" ]; }
+sum256() { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi | cut -d' ' -f1; }
+
+version=$(cat ironcalc.rev patches/ironcalc.patch | git hash-object --stdin)
+if ! made ironcalc "$version"; then
+  src=$here/build/ironcalc
+  mkdir -p "$src"
+  { read -r engine; read -r view; } < ironcalc.rev
+  git -C "$src" init -q
+  # (Windows would change the ends of lines, and the patch would not fit)
+  git -C "$src" config core.autocrlf false
+  git -C "$src" fetch -q --depth 1 https://github.com/ironcalc/IronCalc "$engine" "$view"
+  git -C "$src" checkout -q -f "$engine"
+  git -C "$src" clean -fdq -e target
+  git -C "$src" rm -rq webapp
+  git -C "$src" checkout -q "$view" -- webapp
+  git -C "$src" apply --whitespace=nowarn "$here/patches/ironcalc.patch"
+  echo "$version" > build/ironcalc.version
+fi
+
+crate=vello_cpu-0.4.0
+sum=5d6b3db720c5d3aa8783cb1c042d8a77142df70bd0f742dc9005f6d6efe33ebf
+version=$({ echo "$crate"; cat patches/vello_cpu.patch; } | git hash-object --stdin)
+if ! made vello_cpu "$version"; then
+  rm -rf build/vello_cpu "build/$crate"
+  curl -fsSL -o "build/$crate.crate" "https://static.crates.io/crates/vello_cpu/$crate.crate"
+  [ "$(sum256 < "build/$crate.crate")" = "$sum" ] || { echo "this is not $crate: engine/build/$crate.crate" >&2; exit 1; }
+  tar xzf "build/$crate.crate" -C build
+  mv "build/$crate" build/vello_cpu
+  # (git applies a patch only where it is not told to ignore the files)
+  git -C build/vello_cpu init -q
+  git -C build/vello_cpu config core.autocrlf false
+  git -C build/vello_cpu apply "$here/patches/vello_cpu.patch"
+  echo "$version" > build/vello_cpu.version
+fi

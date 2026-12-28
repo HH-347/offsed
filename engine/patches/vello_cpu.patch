@@ -1,0 +1,30 @@
+diff --git a/src/render.rs b/src/render.rs
+index 3dd6868..25ff4af 100644
+--- a/src/render.rs
++++ b/src/render.rs
+@@ -36,7 +36,8 @@ use vello_common::transforms::{RootTransforms, Transforms};
+ use vello_common::util::into_fast_path_rect;
+ 
+ #[cfg(feature = "text")]
+-pub(crate) const DEFAULT_GLYPH_ATLAS_SIZE: u16 = 4096;
++// (offsed: 4 MB at a time instead of 64 MB)
++pub(crate) const DEFAULT_GLYPH_ATLAS_SIZE: u16 = 1024;
+ 
+ /// Persistent resources required by Vello CPU for rendering.
+ ///
+diff --git a/src/text.rs b/src/text.rs
+index 7205efd..3e71270 100644
+--- a/src/text.rs
++++ b/src/text.rs
+@@ -63,7 +63,10 @@ impl GlyphAtlasResources {
+     ) -> Self {
+         Self {
+             glyph_atlas: GlyphAtlas::with_config(eviction_config),
+-            image_cache: ImageCache::new_with_config(AtlasConfig::default()),
++            image_cache: ImageCache::new_with_config(AtlasConfig {
++                atlas_size: (page_width, page_height),
++                ..AtlasConfig::default()
++            }),
+             glyph_renderer: Box::new(RenderContext::new_with(
+                 page_width,
+                 page_height,
