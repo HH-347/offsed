@@ -7543,10 +7543,10 @@ index 89488a2..e112f88 100644
          if n < 0 {
              // In Excel this ins #NUM!
 diff --git a/base/src/functions/financial/financial_depreciation.rs b/base/src/functions/financial/financial_depreciation.rs
-index 61f7288..1f61456 100644
+index 61f7288..a7c7054 100644
 --- a/base/src/functions/financial/financial_depreciation.rs
 +++ b/base/src/functions/financial/financial_depreciation.rs
-@@ -97,7 +97,12 @@ pub(super) fn db_depreciation(cost: f64, salvage: f64, life: f64, period: f64, m
+@@ -97,9 +97,14 @@ pub(super) fn db_depreciation(cost: f64, salvage: f64, life: f64, period: f64, m
      }
      // Accumulate the declining balance through the period before the one asked.
      for _ in 2..int_period {
@@ -7558,13 +7558,52 @@ index 61f7288..1f61456 100644
 +        }
 +        accumulated = next;
      }
-     if int_period == int_life + 1 {
+-    if int_period == int_life + 1 {
++    if int_period - 1 == int_life {
          (cost - accumulated) * rate * (12.0 - month) / 12.0
+     } else {
+         (cost - accumulated) * rate
 diff --git a/base/src/functions/financial/mod.rs b/base/src/functions/financial/mod.rs
-index dec981a..551d3d3 100644
+index dec981a..724f083 100644
 --- a/base/src/functions/financial/mod.rs
 +++ b/base/src/functions/financial/mod.rs
-@@ -851,19 +851,9 @@ impl<'a> Model<'a> {
+@@ -7,6 +7,7 @@ use crate::{
+         types::CellReferenceIndex,
+     },
+     formatter::dates::{maximum_serial, serial_to_ymd, DateError},
++    functions::math_and_trigonometry::array_size::is_too_large,
+     model::Model,
+     types::DateSystem,
+ };
+@@ -285,7 +286,27 @@ impl<'a> Model<'a> {
+                         .map_err(|message| CalcResult::new_error(Error::ERROR, *cell, message))?
+                         .1;
+                 }
++                // In a large range most rows are likely to have no cell at all
++                let width = (column2 - column1 + 1).max(0) as usize;
++                let is_large = (row2 - row1 + 1).max(0) as usize * width > 10_000;
++                if is_large {
++                    self.record_seen_empty_range(sheet, row1, column1, row2, column2);
++                }
+                 for row in row1..=row2 {
++                    if is_large {
++                        let sheet_data = &self.workbook.worksheets[sheet as usize].sheet_data;
++                        let mut cells = sheet_data.cells_in_row_between(row, column1, column2);
++                        if cells.next().is_none() {
++                            if let Some(value) = handle_empty_cell()? {
++                                values.resize(values.len() + width, value);
++                            }
++                            if is_too_large(values.len(), 1) {
++                                let message = "The range is too large".to_string();
++                                return Err(CalcResult::new_error(Error::NUM, *cell, message));
++                            }
++                            continue;
++                        }
++                    }
+                     for column in column1..=column2 {
+                         let cell_ref = CellReferenceIndex { sheet, row, column };
+                         match self.evaluate_cell(cell_ref) {
+@@ -851,19 +872,9 @@ impl<'a> Model<'a> {
                              "Ranges are in different sheets".to_string(),
                          );
                      }
@@ -7587,7 +7626,7 @@ index dec981a..551d3d3 100644
                              match self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
                                  row,
-@@ -880,6 +870,22 @@ impl<'a> Model<'a> {
+@@ -880,6 +891,22 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -9160,7 +9199,7 @@ index ef286bf..25edf85 100644
              Function::Year => self.fn_year(args, cell),
              Function::Day => self.fn_day(args, cell),
 diff --git a/base/src/functions/statistical/chisq.rs b/base/src/functions/statistical/chisq.rs
-index 0a650c2..8f8f6ba 100644
+index 0a650c2..6d725ea 100644
 --- a/base/src/functions/statistical/chisq.rs
 +++ b/base/src/functions/statistical/chisq.rs
 @@ -5,6 +5,7 @@ use crate::{
@@ -9223,6 +9262,45 @@ index 0a650c2..8f8f6ba 100644
                  }
              }
          }
+@@ -261,23 +278,26 @@ impl<'a> Model<'a> {
+     }
+ 
+     /// `values_from_range` for a function that skips empty cells (LARGE,
+-    /// SMALL): a whole column or row is read only as far as the sheet's used
+-    /// area, since the cells past it are all empty (`clip_to_used_area`).
++    /// SMALL): it is only read where there are cells (`area_to_walk`).
+     pub(crate) fn values_from_used_range(
+         &mut self,
+         left: CellReferenceIndex,
+         right: CellReferenceIndex,
+-        cell: CellReferenceIndex,
++        _cell: CellReferenceIndex,
+     ) -> Result<Vec<Option<f64>>, CalcResult> {
+-        let (row, column) = self
+-            .clip_to_used_area(left.sheet, left.row, left.column, right.row, right.column)
+-            .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
+-        let right = CellReferenceIndex {
+-            sheet: left.sheet,
+-            row,
+-            column,
+-        };
+-        self.values_from_range(left, right)
++        let (rows, last_column) = self.area_to_walk(left, right);
++        let mut values = Vec::new();
++        for row in rows {
++            for column in left.column..=last_column {
++                let sheet = left.sheet;
++                match self.evaluate_cell(CellReferenceIndex { sheet, row, column }) {
++                    CalcResult::Number(v) => values.push(Some(v)),
++                    error @ CalcResult::Error { .. } => return Err(error),
++                    _ => values.push(None),
++                }
++            }
++        }
++        Ok(values)
+     }
+ 
+     /// `values_from_range` for a function that pairs the values of a range with
 diff --git a/base/src/functions/statistical/count_and_average.rs b/base/src/functions/statistical/count_and_average.rs
 index fd5a5c9..222a79a 100644
 --- a/base/src/functions/statistical/count_and_average.rs
@@ -12781,7 +12859,7 @@ index 3140838..da604fa 100644
 +pub use user_model::{CellContent, ContentKind, SearchOptions, Summary};
  pub use utils::get_all_timezones;
 diff --git a/base/src/model.rs b/base/src/model.rs
-index bf01650..58ca1a9 100644
+index bf01650..b508b37 100644
 --- a/base/src/model.rs
 +++ b/base/src/model.rs
 @@ -11,7 +11,7 @@ use crate::{
@@ -13486,7 +13564,21 @@ index bf01650..58ca1a9 100644
          } else {
              Err("Invalid sheet".to_string())
          }
-@@ -4284,3 +4520,28 @@ mod tests {
+@@ -4257,11 +4493,8 @@ mod tests {
+             Some(&Cell::NumberCell { v: 35.0, s: 0 })
+         );
+ 
+-        // Clears the content of A2 but not the style
+-        assert_eq!(
+-            worksheet.cell(2, 1).as_deref(),
+-            Some(&Cell::EmptyCell { s: 0 })
+-        );
++        // A2 has neither contents nor a style: it is not kept
++        assert_eq!(worksheet.cell(2, 1), None);
+         assert_eq!(worksheet.cell(3, 1), None)
+     }
+ 
+@@ -4284,3 +4517,28 @@ mod tests {
          assert_eq!(model._get_formula("A1"), *"=-A2*2");
      }
  }
@@ -14699,6 +14791,36 @@ index 0000000..82dc6c1
 +        assert_eq!(model._get_text(&format!("D{row}")), *expected, "{formula}");
 +    }
 +}
+diff --git a/base/src/test/test_cell.rs b/base/src/test/test_cell.rs
+index e686d68..7264312 100644
+--- a/base/src/test/test_cell.rs
++++ b/base/src/test/test_cell.rs
+@@ -19,14 +19,14 @@ fn test_cell_get_type() {
+     model._set("A10", "=\"foo\"");
+     model._set("A11", "=1/0");
+     model._set("A12", "=1>0");
+-    model._set("A13", "=42"); // an Cell::EmptyCell, considered to be a CellType::Number
++    model._set("A13", "=42"); // goes when it is cleared
+     model._set("A15", "'"); // an empty string
+     model.evaluate();
+ 
+     model._cell_clear_contents(0, 13, 1).unwrap(); // A13
+     model._set("A14", "=42"); // a CellFormula
+ 
+-    assert_eq!(model._get_cell("A1").get_type(), CellType::Number);
++    assert!(model.is_empty_cell(0, 1, 1).unwrap());
+     assert_eq!(model._get_cell("A2").get_type(), CellType::Number);
+     assert_eq!(model._get_cell("A3").get_type(), CellType::Number);
+     assert_eq!(model._get_cell("A4").get_type(), CellType::Text);
+@@ -38,7 +38,7 @@ fn test_cell_get_type() {
+     assert_eq!(model._get_cell("A10").get_type(), CellType::Text);
+     assert_eq!(model._get_cell("A11").get_type(), CellType::ErrorValue);
+     assert_eq!(model._get_cell("A12").get_type(), CellType::LogicalValue);
+-    assert_eq!(model._get_cell("A13").get_type(), CellType::Number);
++    assert!(model.is_empty_cell(0, 13, 1).unwrap());
+     assert_eq!(model._get_cell("A14").get_type(), CellType::Number);
+     assert_eq!(model._get_cell("A15").get_type(), CellType::Text);
+ }
 diff --git a/base/src/test/test_cell_info_n_sheets.rs b/base/src/test/test_cell_info_n_sheets.rs
 index 9115d79..38c99c7 100644
 --- a/base/src/test/test_cell_info_n_sheets.rs
@@ -15846,6 +15968,25 @@ index 4c17414..cb4beae 100644
  #[test]
  fn today_with_invalid_timezone() {
      mock_time::set_mock_time(TIMESTAMP_2023);
+diff --git a/base/src/test/test_worksheet.rs b/base/src/test/test_worksheet.rs
+index 48b4b13..b11d6ad 100644
+--- a/base/src/test/test_worksheet.rs
++++ b/base/src/test/test_worksheet.rs
+@@ -44,10 +44,10 @@ fn test_worksheet_dimension_single_cell_set_empty() {
+     assert_eq!(
+         model.workbook.worksheet(0).unwrap().dimension(),
+         WorksheetDimension {
+-            min_row: 11,
+-            min_column: 23,
+-            max_row: 11,
+-            max_column: 23
++            min_row: 1,
++            min_column: 1,
++            max_row: 1,
++            max_column: 1
+         }
+     );
+ }
 diff --git a/base/src/test/text_functions/byte_variants.rs b/base/src/test/text_functions/byte_variants.rs
 index 1fc1d5e..98f5396 100644
 --- a/base/src/test/text_functions/byte_variants.rs
@@ -15982,10 +16123,10 @@ index d60d88a..8cd7d8c 100644
  
  #[test]
 diff --git a/base/src/test/user_model/mod.rs b/base/src/test/user_model/mod.rs
-index 1fc0523..7ba29e5 100644
+index 1fc0523..80c9734 100644
 --- a/base/src/test/user_model/mod.rs
 +++ b/base/src/test/user_model/mod.rs
-@@ -25,6 +25,7 @@ mod test_general;
+@@ -25,10 +25,12 @@ mod test_general;
  mod test_grid_lines;
  mod test_hidden_columns;
  mod test_hidden_selection;
@@ -15993,7 +16134,12 @@ index 1fc0523..7ba29e5 100644
  mod test_keyboard_navigation;
  mod test_keyboard_to_edge;
  mod test_language_switch;
-@@ -47,10 +48,12 @@ mod test_sheet_state;
+ mod test_last_empty_cell;
++mod test_left_overs;
+ mod test_links;
+ mod test_merged_cells;
+ mod test_move_sheet;
+@@ -47,10 +49,12 @@ mod test_sheet_state;
  mod test_sheets_undo_redo;
  mod test_styles;
  mod test_to_from_bytes;
@@ -16478,6 +16624,79 @@ index 0000000..a0985d2
 +    assert_eq!(text(1, 1), "\"Yes\" he said");
 +    assert_eq!((text(2, 1), text(2, 2)), ("\"open".into(), "x".into()));
 +}
+diff --git a/base/src/test/user_model/test_left_overs.rs b/base/src/test/user_model/test_left_overs.rs
+new file mode 100644
+index 0000000..06280a8
+--- /dev/null
++++ b/base/src/test/user_model/test_left_overs.rs
+@@ -0,0 +1,67 @@
++#![allow(clippy::unwrap_used)]
++//! Cells that lose their contents are only kept for a look of their own.
++
++use crate::{
++    expressions::types::Area, test::user_model::util::new_empty_user_model, types::Cell, UserModel,
++};
++
++fn count(model: &UserModel) -> usize {
++    model.model.workbook.worksheets[0]
++        .sheet_data
++        .cells()
++        .count()
++}
++const A1: Area = Area {
++    sheet: 0,
++    row: 1,
++    column: 1,
++    width: 1,
++    height: 1,
++};
++
++#[test]
++fn a_long_result_leaves_nothing_behind() {
++    let mut model = new_empty_user_model();
++    model.set_user_input(0, 1, 1, "=SEQUENCE(1000)").unwrap();
++    assert_eq!(count(&model), 1000);
++    model.set_user_input(0, 1, 1, "=SEQUENCE(5)").unwrap();
++    assert_eq!(count(&model), 5);
++    model.undo().unwrap();
++    assert_eq!(count(&model), 1000);
++    model.range_clear_contents(&A1).unwrap();
++    assert_eq!(count(&model), 0);
++    model.undo().unwrap();
++    assert_eq!(count(&model), 1000);
++    assert_eq!(model.get_formatted_cell_value(0, 777, 1).unwrap(), "777");
++    model.undo().unwrap();
++    assert_eq!(count(&model), 0);
++}
++
++#[test]
++fn a_look_of_its_own_stays() {
++    let mut model = new_empty_user_model();
++    let column = Area {
++        height: crate::constants::LAST_ROW,
++        ..A1
++    };
++    model.set_user_input(0, 1, 1, "x").unwrap();
++    model.update_range_style(&A1, "font.b", "true").unwrap();
++    model.range_clear_contents(&A1).unwrap();
++    assert!(matches!(
++        model.model.workbook.worksheets[0].cell(1, 1).as_deref(),
++        Some(Cell::EmptyCell { s }) if *s != 0
++    ));
++    // the one of its column does not have to be kept
++    model.update_range_style(&column, "font.b", "true").unwrap();
++    model.set_user_input(0, 1, 1, "y").unwrap();
++    model.set_user_input(0, 2, 1, "z").unwrap();
++    model.range_clear_contents(&column).unwrap();
++    assert_eq!(count(&model), 0);
++    assert!(model.get_cell_style(0, 2, 1).unwrap().font.b);
++    // an ordinary look in a column with another is one of its own
++    model.update_range_style(&A1, "font.b", "false").unwrap();
++    model.set_user_input(0, 1, 1, "y").unwrap();
++    model.range_clear_contents(&A1).unwrap();
++    assert_eq!(count(&model), 1);
++    assert!(!model.get_cell_style(0, 1, 1).unwrap().font.b);
++}
 diff --git a/base/src/test/user_model/test_paste_csv.rs b/base/src/test/user_model/test_paste_csv.rs
 index ebf7f96..76f5f8e 100644
 --- a/base/src/test/user_model/test_paste_csv.rs
@@ -16835,10 +17054,10 @@ index 0000000..e5dbdae
 +}
 diff --git a/base/src/test/user_model/test_whole_sheet.rs b/base/src/test/user_model/test_whole_sheet.rs
 new file mode 100644
-index 0000000..bd608cb
+index 0000000..4c2655d
 --- /dev/null
 +++ b/base/src/test/user_model/test_whole_sheet.rs
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,306 @@
 +#![allow(clippy::unwrap_used)]
 +//! What is done to whole columns, rows and sheets must not touch each of their cells.
 +
@@ -16987,7 +17206,9 @@ index 0000000..bd608cb
 +    let before = count(&model);
 +    model.range_clear_contents(&ALL).unwrap();
 +    assert_eq!(model.get_formatted_cell_value(0, 5, 2).unwrap(), "");
-+    assert!(bold(&model, 5, 2) && count(&model) == before);
++    // (only cells that look different from their columns and rows are still there)
++    assert!(bold(&model, 5, 2));
++    assert_eq!((before, count(&model)), (203, 3));
 +    model.undo().unwrap();
 +    assert_eq!(model.get_formatted_cell_value(0, 300, 300).unwrap(), "x");
 +    // the formats
@@ -21644,7 +21865,7 @@ index fa29b30..7f53253 100644
                      sheet,
                      old_value: _,
 diff --git a/base/src/worksheet.rs b/base/src/worksheet.rs
-index 7e15e68..8df64eb 100644
+index 7e15e68..eb82ba1 100644
 --- a/base/src/worksheet.rs
 +++ b/base/src/worksheet.rs
 @@ -61,15 +61,44 @@ impl Worksheet {
@@ -21764,7 +21985,23 @@ index 7e15e68..8df64eb 100644
          }
          Ok(())
      }
-@@ -396,21 +423,7 @@ impl Worksheet {
+@@ -332,6 +359,15 @@ impl Worksheet {
+ 
+     pub fn cell_clear_contents(&mut self, row: i32, column: i32) -> Result<(), String> {
+         let s = self.get_style(row, column);
++        // Without contents it is only there for its style. (An array formula can have had
++        // a million cells.)
++        if is_valid_row(row)
++            && is_valid_column_number(column)
++            && s == self.get_row_column_style(row, column)
++        {
++            self.sheet_data.remove_cell(row, column);
++            return Ok(());
++        }
+         let cell = Cell::EmptyCell { s };
+         self.update_cell(row, column, cell)
+     }
+@@ -396,21 +432,7 @@ impl Worksheet {
              return Err(format!("Row number '{row}' is not valid."));
          }
  
@@ -21787,7 +22024,7 @@ index 7e15e68..8df64eb 100644
          Ok(())
      }
  
-@@ -426,23 +439,9 @@ impl Worksheet {
+@@ -426,23 +448,9 @@ impl Worksheet {
          if height < 0.0 {
              return Err(format!("Can not set a negative height: {height}"));
          }
@@ -21814,7 +22051,7 @@ index 7e15e68..8df64eb 100644
          Ok(())
      }
  
-@@ -608,13 +607,7 @@ impl Worksheet {
+@@ -608,13 +616,7 @@ impl Worksheet {
          if !is_valid_row(row) {
              return Err(format!("Row number '{row}' is not valid."));
          }
@@ -21829,7 +22066,7 @@ index 7e15e68..8df64eb 100644
      }
  
      /// Returns the column style index if present
-@@ -667,67 +660,23 @@ impl Worksheet {
+@@ -667,67 +669,23 @@ impl Worksheet {
              return Err(format!("Row number '{row}' is not valid."));
          }
  
@@ -21861,7 +22098,14 @@ index 7e15e68..8df64eb 100644
 -                min_column: 1,
 -                max_column: 1,
 -            };
--        }
++        let (min_row, min_column, max_row, max_column) =
++            self.sheet_data.used_area().unwrap_or((1, 1, 1, 1));
++        WorksheetDimension {
++            min_row,
++            max_row,
++            min_column,
++            max_column,
+         }
 -
 -        let mut row_range: Option<(i32, i32)> = None;
 -        let mut column_range: Option<(i32, i32)> = None;
@@ -21877,14 +22121,7 @@ index 7e15e68..8df64eb 100644
 -            } else {
 -                Some((column_index, column_index))
 -            };
-+        let (min_row, min_column, max_row, max_column) =
-+            self.sheet_data.used_area().unwrap_or((1, 1, 1, 1));
-+        WorksheetDimension {
-+            min_row,
-+            max_row,
-+            min_column,
-+            max_column,
-         }
+-        }
 -
 -        let dimension = if let Some((min_row, max_row)) = row_range {
 -            if let Some((min_column, max_column)) = column_range {
