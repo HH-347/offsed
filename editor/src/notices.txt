@@ -1,4 +1,4 @@
-offsed is free software under the MIT licence. It is made with the work of many others: the programs and libraries below, and the standard library of Rust (MIT or Apache-2.0, the Rust Project contributors). The names of languages, months and currencies in spreadsheets come from the Unicode CLDR (Copyright © 1991-present Unicode, Inc.). IronCalc and vello_cpu have been changed for offsed; the changes are in engine/patches of the source.
+offsed is free software under the MIT licence. It is made with the work of many others: the programs and libraries below, and the standard library of Rust (MIT or Apache-2.0, the Rust Project contributors). The names of languages, months and currencies in spreadsheets come from the Unicode CLDR (Copyright © 1991-present Unicode, Inc.). IronCalc, vello_cpu and epaint have been changed for offsed; the changes are in engine/patches of the source.
 
 ========================================================================
 MIT
@@ -120,8 +120,6 @@ is_terminal_polyfill 1.70.2
     Copyright (c) Individual contributors
 itertools 0.15.0
     Copyright (c) 2015
-itoa 1.0.18
-    David Tolnay
 itoa 1.0.19
     David Tolnay
 js-sys 0.3.107
