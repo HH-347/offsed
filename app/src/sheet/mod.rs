@@ -21,7 +21,7 @@ use grid::{Blocks, LAST_COLUMN, LAST_ROW, Painter, Scroll, Sizes, Texts, View, c
 use ironcalc_base::expressions::types::Area;
 use ironcalc_base::types::{MergedCell, Style};
 use ironcalc_base::worksheet::NavigationDirection;
-use ironcalc_base::{ClipboardData, ContentKind, SearchOptions, UserModel};
+use ironcalc_base::{ClipboardData, ContentKind, SearchOptions, Summary, UserModel};
 use std::collections::HashMap;
 
 /// Cells that were copied here, with everything they have
@@ -65,13 +65,17 @@ struct FilterMenu {
     fresh: bool,
 }
 
-#[derive(Default, Clone, PartialEq)]
-struct Stats {
-    count: usize,
-    numbers: usize,
-    sum: f64,
-    min: f64,
-    max: f64,
+/// What the engine finds wrong, in words for people
+fn explain(problem: &str) -> String {
+    let known = [
+        ("merged cell", t().merged_in_the_way),
+        ("array formula", t().part_of_array),
+        ("not enough room", t().no_room),
+        ("would delete cells at the end", t().no_room),
+        ("Sheet already exists", t().sheet_exists),
+        ("Invalid name for a sheet", t().bad_sheet_name),
+    ];
+    known.iter().find(|(words, _)| problem.contains(words)).map_or(problem, |(_, said)| said).to_string()
 }
 
 pub struct Workbook {
@@ -107,7 +111,7 @@ pub struct Workbook {
     text_color: Ink,
     fill_color: Ink,
     renaming: Option<(u32, String, bool)>,
-    stats: Option<((u64, u32, [i32; 4]), Stats)>,
+    stats: Option<((u64, u32, [i32; 4]), Option<Summary>)>,
     /// The cell has to be seen in the next picture
     reveal: bool,
     show_tab: bool,
@@ -270,13 +274,13 @@ impl Workbook {
     /// Does something with the engine; what goes wrong is told.
     fn act(&mut self, act: impl FnOnce(&mut Workbook) -> Result<(), String>) {
         if let Err(problem) = self.finish_editing() {
-            self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&problem])));
+            self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&explain(&problem)])));
             return;
         }
         // (it is undone in one go, whatever it consists of)
         let before = self.m.count_changes();
         if let Err(problem) = act(self) {
-            self.dialog = Some(Dialog::Problem(problem));
+            self.dialog = Some(Dialog::Problem(explain(&problem)));
         }
         self.m.join_changes(before);
         self.poll();
@@ -319,7 +323,7 @@ impl Workbook {
     fn finish_and(&mut self, go: Key, shift: bool) {
         match self.finish_editing() {
             Ok(()) => self.go(go, shift),
-            Err(problem) => self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&problem]))),
+            Err(problem) => self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&explain(&problem)]))),
         }
     }
 
@@ -521,7 +525,7 @@ impl Workbook {
         // (a formula can refer to cells on other sheets)
         if !self.editing.as_ref().is_some_and(|e| edit::is_formula(&e.text)) {
             if let Err(problem) = self.finish_editing() {
-                self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&problem])));
+                self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&explain(&problem)])));
                 return;
             }
         }
@@ -632,9 +636,9 @@ impl Workbook {
         let mut widths = Vec::new();
         for c in first..=last.min(columns) {
             let mut widest = 0.0f32;
-            let Ok(cells) = self.m.get_column_contents(sheet, c, 1, rows) else { continue };
-            for (i, cell) in cells.iter().enumerate().filter(|(_, c)| !c.text.is_empty()).take(20_000) {
-                let row = i as i32 + 1;
+            let Ok(cells) = self.m.cells_in(&Area { sheet, row: 1, column: c, width: 1, height: rows }) else { continue };
+            let shown = |(row, _)| self.m.get_formatted_cell_value(sheet, row, c).ok().filter(|text| !text.is_empty()).map(|text| (row, text));
+            for (row, shown) in cells.into_iter().filter_map(shown).take(20_000) {
                 if merged.iter().any(|x| x.width > 1 && (x.row..x.row + x.height).contains(&row) && (x.column..x.column + x.width).contains(&c)) {
                     continue;
                 }
@@ -643,7 +647,7 @@ impl Workbook {
                     continue;
                 }
                 let look = grid::cell_look(&self.m, &style, 1.0);
-                let laid = self.texts.get(text, &cell.text, &look, crate::text::Lines::default());
+                let laid = self.texts.get(text, &shown, &look, crate::text::Lines::default());
                 widest = widest.max(laid.layout.full_width());
             }
             if widest > 0.0 {
@@ -664,15 +668,18 @@ impl Workbook {
         self.copied = Some(Copied { text: c.csv, sheet: c.sheet, range: c.range, data: c.data, cut });
     }
 
-    /// The cells as a table, for other programs
+    /// The cells as a table, for other programs. They take the text if there is none, as
+    /// for very many cells.
     fn html_of(&self, (r1, c1, r2, c2): (i32, i32, i32, i32)) -> String {
+        if i64::from(r2 - r1 + 1) * i64::from(c2 - c1 + 1) > 100_000 {
+            return String::new();
+        }
         let sheet = self.sheet();
-        let (rows, columns) = self.used(sheet);
         let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\n', "<br>");
         let mut html = String::from("<table>");
-        for r in r1..=r2.min(rows.max(r1)).min(r1 + 5000) {
+        for r in r1..=r2 {
             html.push_str("<tr>");
-            for c in c1..=c2.min(columns.max(c1)) {
+            for c in c1..=c2 {
                 let text = self.m.get_formatted_cell_value(sheet, r, c).unwrap_or_default();
                 let mut css = String::new();
                 if let Ok(s) = self.m.get_cell_style(sheet, r, c) {
@@ -707,7 +714,14 @@ impl Workbook {
             let (rows, columns) = (to[2] - to[0] + 1, to[3] - to[1] + 1);
             // cells that are selected and that it fits into several times are filled with it
             let several = !own.cut && (rows, columns) != (height, width) && rows % height == 0 && columns % width == 0 && i64::from(rows) * i64::from(columns) <= 200_000;
-            self.act(|b| if several { b.tile(own.sheet, own.range, &own.data, to) } else { b.m.paste_from_clipboard(own.sheet, own.range, &own.data, own.cut) });
+            self.act(|b| {
+                if several {
+                    return b.tile(own.sheet, own.range, &own.data, to);
+                }
+                // (into the first of the cells that are selected, wherever that began)
+                b.m.set_selected_cell(to[0], to[1])?;
+                b.m.paste_from_clipboard(own.sheet, own.range, &own.data, own.cut)
+            });
             if !own.cut {
                 self.copied = Some(own);
             }
@@ -1207,7 +1221,7 @@ impl Workbook {
                 }
             }
             if let Err(problem) = self.finish_editing() {
-                self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&problem])));
+                self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&explain(&problem)])));
                 return;
             }
             if self.sheet() != view.sheet {
@@ -1494,6 +1508,8 @@ impl Workbook {
             .desired_rows(1)
             .return_key(Some(egui::KeyboardShortcut::new(Modifiers::ALT, Key::Enter)))
             .lock_focus(true)
+            // (more does not fit into a cell of Excel)
+            .char_limit(32_767)
             .layouter(&mut colored);
         let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(place).id_salt(("field", in_bar)));
         if !in_bar {

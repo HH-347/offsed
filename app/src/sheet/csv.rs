@@ -156,22 +156,28 @@ pub fn parse(text: &str, sep: char) -> Vec<Vec<String>> {
 pub fn write(rows: &[Vec<String>], sep: char, newline: &str) -> String {
     let mut out = String::new();
     for row in rows {
-        for (i, v) in row.iter().enumerate() {
-            if i > 0 {
-                out.push(sep);
-            }
-            let special = v.contains(['"', '\r', '\n', sep]) || v.starts_with(char::is_whitespace) || v.ends_with(char::is_whitespace);
-            if special {
-                out.push('"');
-                out.push_str(&v.replace('"', "\"\""));
-                out.push('"');
-            } else {
-                out.push_str(v);
-            }
-        }
-        out.push_str(newline);
+        write_row(&mut out, row, 0, sep, newline);
     }
     out
+}
+
+/// Adds a row; empty values follow if it has fewer than `width`.
+pub fn write_row(out: &mut String, row: &[String], width: usize, sep: char, newline: &str) {
+    for (i, v) in row.iter().enumerate() {
+        if i > 0 {
+            out.push(sep);
+        }
+        let special = v.contains(['"', '\r', '\n', sep]) || v.starts_with(char::is_whitespace) || v.ends_with(char::is_whitespace);
+        if special {
+            out.push('"');
+            out.push_str(&v.replace('"', "\"\""));
+            out.push('"');
+        } else {
+            out.push_str(v);
+        }
+    }
+    out.extend((row.len().max(1)..width).map(|_| sep));
+    out.push_str(newline);
 }
 
 /// The bytes of a text, encoded as it was. Characters that the old encoding does

@@ -1,6 +1,6 @@
 //! The bars around the cells, their menus and dialogs.
 
-use super::{Dialog, FilterMenu, Stats, Todo, Workbook, edit, grid, rules};
+use super::{Dialog, FilterMenu, Todo, Workbook, edit, grid, rules};
 use crate::app::{Cx, ask, heading, window};
 use crate::canvas::Ink;
 use crate::i18n::{chinese, fill, t};
@@ -9,7 +9,8 @@ use crate::tools::{Pick, buttons, link_fields, color_tool, combo, draw_icon, gap
 use egui::{Align, FontId, Key, Layout, Popup, PopupCloseBehavior, Rect, Sense, Ui, Vec2, pos2, vec2};
 use grid::{LAST_COLUMN, LAST_ROW, View};
 use ironcalc_base::types::{BorderItem, BorderStyle, Color, HorizontalAlignment, Link, VerticalAlignment};
-use ironcalc_base::{BorderArea, BorderType, ContentKind};
+use ironcalc_base::expressions::types::Area;
+use ironcalc_base::{BorderArea, BorderType, Summary};
 
 pub const FONTS_ZH: [&str; 6] = ["宋体", "黑体", "微软雅黑", "楷体", "仿宋", "等线"];
 pub const FONTS_LATIN: [&str; 10] = ["Calibri", "Cambria", "Times New Roman", "Arial", "Georgia", "Verdana", "Tahoma", "Segoe UI", "Consolas", "Courier New"];
@@ -425,36 +426,18 @@ impl Workbook {
 
     // ------------------------------------------------------------ under the cells
 
-    fn stats(&mut self) -> Stats {
+    /// What the cells that are selected come to, if they are several
+    fn stats(&mut self) -> Option<Summary> {
         let key = (self.version, self.sheet(), self.range());
         if let Some((k, s)) = &self.stats {
             if *k == key {
-                return s.clone();
+                return *s;
             }
         }
         let [r1, c1, r2, c2] = key.2;
-        let mut s = Stats { min: f64::INFINITY, max: f64::NEG_INFINITY, ..Stats::default() };
-        if (r1, c1) != (r2, c2) {
-            let (rows, columns) = self.used(key.1);
-            for c in c1..=c2.min(columns) {
-                if r1 > rows {
-                    break;
-                }
-                for (i, cell) in self.m.get_column_contents(key.1, c, r1, r2.min(rows)).unwrap_or_default().iter().enumerate() {
-                    if cell.kind == ContentKind::Empty || self.m.get_row_height(key.1, r1 + i as i32).is_ok_and(|h| h == 0.0) {
-                        continue;
-                    }
-                    s.count += 1;
-                    if matches!(cell.kind, ContentKind::Number | ContentKind::Date) {
-                        s.numbers += 1;
-                        s.sum += cell.number;
-                        s.min = s.min.min(cell.number);
-                        s.max = s.max.max(cell.number);
-                    }
-                }
-            }
-        }
-        self.stats = Some((key, s.clone()));
+        let area = Area { sheet: key.1, row: r1, column: c1, width: c2 - c1 + 1, height: r2 - r1 + 1 };
+        let s = if (r1, c1) == (r2, c2) { None } else { self.m.get_summary(&area).ok() };
+        self.stats = Some((key, s));
         s
     }
 
@@ -469,8 +452,7 @@ impl Workbook {
                 self.zoom = z.clamp(0.4, 3.0);
             }
             right.add_space(8.0);
-            let s = self.stats();
-            if s.numbers > 1 {
+            if let Some(s) = self.stats().filter(|s| s.numbers > 1) {
                 let show = |v: f64| {
                     let text = format!("{:.6}", v);
                     let text = text.trim_end_matches('0').trim_end_matches('.').to_string();
@@ -480,7 +462,7 @@ impl Workbook {
                 let words = format!("{} {}   {} {}   {} {}", t().average, show(average), t().count, s.count, t().sum, show(s.sum));
                 let more = format!("{} {}\n{} {}", t().maximum, show(s.max), t().minimum, show(s.min));
                 right.label(egui::RichText::new(words).size(12.0).color(theme.mute)).on_hover_text(more);
-            } else if s.count > 1 {
+            } else if let Some(s) = self.stats().filter(|s| s.count > 1) {
                 right.label(egui::RichText::new(format!("{} {}", t().count, s.count)).size(12.0).color(theme.mute));
             }
             let room = Rect::from_min_max(row.min, pos2(right.min_rect().min.x - 10.0, row.max.y));

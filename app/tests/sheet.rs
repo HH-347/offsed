@@ -239,6 +239,38 @@ fn copy_and_paste() {
 }
 
 #[test]
+fn a_copy_is_exact() {
+    let mut d = with(&["\tB\tC", "a\t5\" pipe\t"]);
+    // empty places are not left out, and quotes are as they are
+    select(&mut d, "A1", "C2");
+    d.key("Ctrl+C").settle();
+    assert_eq!(d.computer.borrow().clip.text, "\tB\tC\na\t5\" pipe\t");
+    // it goes to the first of the cells that are selected, wherever that began
+    select(&mut d, "F8", "E5");
+    d.key("Ctrl+V").settle();
+    assert_eq!(shown(&mut d, "E5 F5 G5 E6 F6 E7"), ["", "B", "C", "a", "5\" pipe", ""]);
+    d.computer.borrow_mut().clip = Clip { text: "1\t2".into(), ..Clip::default() };
+    select(&mut d, "F12", "E10");
+    d.key("Ctrl+V").settle();
+    assert_eq!(shown(&mut d, "E10 F10 E11"), ["1", "2", ""]);
+    // where there is no room for all of it nothing changes
+    d.key("Ctrl+ArrowRight").key("Ctrl+ArrowRight").key("Ctrl+V").settle();
+    d.press("OK");
+    assert_eq!(shown(&mut d, "XFD10"), [""]);
+    // very many cells go as text only: other programs would take the table instead
+    d.key("Ctrl+Home").settle();
+    select(&mut d, "A1", "B1");
+    d.key("Ctrl+C").settle();
+    assert!(d.computer.borrow().clip.html.contains("<td>B</td>"));
+    d.click_on("A1");
+    d.key("Ctrl+ArrowDown").key("Ctrl+ArrowDown").text("end").key("Enter").key("Ctrl+Home").settle();
+    d.click_on("A:");
+    d.key("Ctrl+C").settle();
+    let clip = d.computer.borrow().clip.clone();
+    assert!(clip.html.is_empty() && clip.text.len() > 1_000_000 && clip.text.ends_with("\nend"));
+}
+
+#[test]
 fn filling() {
     let mut d = with(&["1\tMon\t2027-01-30\tx", "2\tTue\t2027-01-31\ty"]);
     select(&mut d, "A1", "D2");
@@ -481,6 +513,12 @@ fn text_files() {
     d.key("Ctrl+S").settle();
     assert_eq!(String::from_utf8(std::fs::read(&path).unwrap()).unwrap().trim_start_matches('\u{feff}'), "名字;金额\r\n小明;1,5\r\n小红;007\r\n小刚;3\r\n");
     assert!(!d.shell.app.doc.as_ref().unwrap().dirty());
+    // what is new is as wide as the rest, what was there is as it was
+    let (mut d, path) = open("csv", "few.csv", b"a,b,c\nd\n,,\n\"e\",3.10\n");
+    d.click_on("A6");
+    d.text("x").key("Enter").settle();
+    d.key("Ctrl+S").settle();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "a,b,c\nd\n,,\ne,3.10\n,,\nx,,\n");
 }
 
 #[test]

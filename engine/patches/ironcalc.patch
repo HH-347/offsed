@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 0a695dd..e469652 100644
+index 0a695dd..f9f6d94 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -26,17 +26,6 @@ version = "0.7.8"
@@ -20,7 +20,43 @@ index 0a695dd..e469652 100644
  [[package]]
  name = "autocfg"
  version = "1.5.1"
-@@ -450,9 +439,9 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
+@@ -180,27 +169,6 @@ dependencies = [
+  "cfg-if",
+ ]
+ 
+-[[package]]
+-name = "csv"
+-version = "1.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "52cd9d68cf7efc6ddfaaee42e7288d3a99d613d4b50f76ce9827ae0c6e14f938"
+-dependencies = [
+- "csv-core",
+- "itoa",
+- "ryu",
+- "serde_core",
+-]
+-
+-[[package]]
+-name = "csv-core"
+-version = "0.1.13"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "704a3c26996a80471189265814dbc2c257598b96b8a7feae2d31ace646bb9782"
+-dependencies = [
+- "memchr",
+-]
+-
+ [[package]]
+ name = "ctor"
+ version = "1.0.13"
+@@ -409,7 +377,6 @@ dependencies = [
+  "bitcode",
+  "chrono",
+  "chrono-tz",
+- "csv",
+  "js-sys",
+  "libm",
+  "rand",
+@@ -450,9 +417,9 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
  
  [[package]]
  name = "js-sys"
@@ -32,7 +68,7 @@ index 0a695dd..e469652 100644
  dependencies = [
   "cfg-if",
   "futures-util",
-@@ -732,9 +721,9 @@ dependencies = [
+@@ -732,9 +699,9 @@ dependencies = [
  
  [[package]]
  name = "quick-xml"
@@ -44,7 +80,7 @@ index 0a695dd..e469652 100644
  dependencies = [
   "memchr",
  ]
-@@ -882,9 +871,9 @@ dependencies = [
+@@ -882,9 +849,9 @@ dependencies = [
  
  [[package]]
  name = "serde_json"
@@ -56,7 +92,7 @@ index 0a695dd..e469652 100644
  dependencies = [
   "itoa",
   "memchr",
-@@ -899,12 +888,6 @@ version = "2.0.1"
+@@ -899,12 +866,6 @@ version = "2.0.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
  
@@ -69,7 +105,7 @@ index 0a695dd..e469652 100644
  [[package]]
  name = "siphasher"
  version = "1.0.4"
-@@ -1034,12 +1017,11 @@ dependencies = [
+@@ -1034,12 +995,11 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen"
@@ -84,7 +120,7 @@ index 0a695dd..e469652 100644
   "rustversion",
   "wasm-bindgen-macro",
   "wasm-bindgen-shared",
-@@ -1047,9 +1029,9 @@ dependencies = [
+@@ -1047,9 +1007,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-futures"
@@ -96,7 +132,7 @@ index 0a695dd..e469652 100644
  dependencies = [
   "js-sys",
   "tokio",
-@@ -1058,9 +1040,9 @@ dependencies = [
+@@ -1058,9 +1018,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-macro"
@@ -108,7 +144,7 @@ index 0a695dd..e469652 100644
  dependencies = [
   "quote",
   "wasm-bindgen-macro-support",
-@@ -1068,9 +1050,9 @@ dependencies = [
+@@ -1068,9 +1028,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-macro-support"
@@ -120,7 +156,7 @@ index 0a695dd..e469652 100644
  dependencies = [
   "bumpalo",
   "proc-macro2",
-@@ -1081,20 +1063,19 @@ dependencies = [
+@@ -1081,20 +1041,19 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-shared"
@@ -145,7 +181,7 @@ index 0a695dd..e469652 100644
   "cast",
   "js-sys",
   "libm",
-@@ -1112,9 +1093,9 @@ dependencies = [
+@@ -1112,9 +1071,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-test-macro"
@@ -157,7 +193,7 @@ index 0a695dd..e469652 100644
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -1123,9 +1104,9 @@ dependencies = [
+@@ -1123,9 +1082,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-test-shared"
@@ -169,7 +205,7 @@ index 0a695dd..e469652 100644
  
  [[package]]
  name = "winapi-util"
-@@ -1216,7 +1197,6 @@ dependencies = [
+@@ -1216,7 +1175,6 @@ dependencies = [
   "memchr",
   "nix",
   "typed-path",
@@ -177,7 +213,7 @@ index 0a695dd..e469652 100644
  ]
  
  [[package]]
-@@ -1230,15 +1210,3 @@ name = "zmij"
+@@ -1230,15 +1188,3 @@ name = "zmij"
  version = "1.0.23"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
@@ -194,7 +230,7 @@ index 0a695dd..e469652 100644
 - "simd-adler32",
 -]
 diff --git a/base/Cargo.toml b/base/Cargo.toml
-index 62cc23e..9593fd0 100644
+index 62cc23e..5b8b9e6 100644
 --- a/base/Cargo.toml
 +++ b/base/Cargo.toml
 @@ -11,6 +11,11 @@ readme = "README.md"
@@ -209,15 +245,17 @@ index 62cc23e..9593fd0 100644
  # Replaces the system clock with the mock in `mock_time.rs` so dependent
  # crates can test volatile functions (NOW, TODAY, ...) deterministically.
  mock_time = []
-@@ -22,6 +27,7 @@ chrono = "0.4"
+@@ -20,8 +25,8 @@ serde = { version = "1.0", features = ["derive"] }
+ ryu = "1.0"
+ chrono = "0.4"
  bitcode = "0.6.9"
- csv = "1.3.0"
+-csv = "1.3.0"
  libm = "0.2"
 +regex-lite = "0.1.6"
  
  [dev-dependencies]
  serde_json = "1.0"
-@@ -35,11 +41,10 @@ harness = false
+@@ -35,11 +40,10 @@ harness = false
  [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
  js-sys = { version = "0.3.69" }
  wasm-bindgen = { version = "0.2" }
@@ -1000,12 +1038,15 @@ index 7e030ae..80ff5f1 100644
                  for ri in 0..rows {
                      let lrow = bcast_idx(n1, ri).and_then(|i| la.get(i));
 diff --git a/base/src/autofilters/matcher.rs b/base/src/autofilters/matcher.rs
-index 81b5d77..febdcb5 100644
+index 81b5d77..da4d490 100644
 --- a/base/src/autofilters/matcher.rs
 +++ b/base/src/autofilters/matcher.rs
-@@ -1,4 +1,4 @@
+@@ -1,4 +1,7 @@
 -#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-+#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(any(
++    not(feature = "full"),
++    all(target_arch = "wasm32", target_os = "unknown")
++))]
  use regex_lite as regex;
  
  use std::cmp::Ordering;
@@ -1042,7 +1083,7 @@ index 2936ec0..85f0f62 100644
  pub(crate) const DEFAULT_WINDOW_HEIGHT: i64 = 600;
  
 diff --git a/base/src/evaluation.rs b/base/src/evaluation.rs
-index 1e4a2f9..6db60bb 100644
+index 1e4a2f9..2300d37 100644
 --- a/base/src/evaluation.rs
 +++ b/base/src/evaluation.rs
 @@ -46,7 +46,10 @@ use crate::calc_result::CalcResult;
@@ -1136,6 +1177,39 @@ index 1e4a2f9..6db60bb 100644
          let stored = if self.evaluation.restart.is_some() {
              // Abandoned pass: store nothing.
              Ok(())
+@@ -1120,6 +1146,32 @@ impl<'a> Model<'a> {
+         Ok((last_row, last_column))
+     }
+ 
++    /// The rows of an area to walk over for a function to which empty cells
++    /// mean nothing. In a large area rows without any cell are left out: one
++    /// cell far below, and `SUM(A1:Z1048576)` visited millions of empty ones.
++    /// The area is then put on record as read empty before the walk. What is
++    /// there is no place for a spill, so that says no more than what is read.
++    pub(crate) fn rows_to_walk(
++        &mut self,
++        sheet: u32,
++        row1: i32,
++        column1: i32,
++        row2: i32,
++        column2: i32,
++    ) -> Vec<i32> {
++        const LARGE: i32 = 1000;
++        if row2 - row1 >= LARGE {
++            if let Ok(worksheet) = self.workbook.worksheet(sheet) {
++                let rows = worksheet.sheet_data.rows_between(row1, row2);
++                if rows.len() < (row2 - row1 + 1) as usize {
++                    self.record_seen_empty_range(sheet, row1, column1, row2, column2);
++                    return rows;
++                }
++            }
++        }
++        (row1..=row2).collect()
++    }
++
+     /// The last row and the last column of the sheet's used area. Finding it
+     /// walks every cell of the sheet. Inside a pass it is found once and kept,
+     /// and every cell the pass writes, an array formula's or a spill's, is
 diff --git a/base/src/expressions/lexer/mod.rs b/base/src/expressions/lexer/mod.rs
 index 0e61054..da27230 100644
 --- a/base/src/expressions/lexer/mod.rs
@@ -1450,21 +1524,24 @@ index e24fa80..aeef7bc 100644
              let separator = if locale.numbers.symbols.decimal == "." {
                  ","
 diff --git a/base/src/expressions/parser/static_analysis.rs b/base/src/expressions/parser/static_analysis.rs
-index 684d9ed..8d7c9a2 100644
+index 684d9ed..545f7be 100644
 --- a/base/src/expressions/parser/static_analysis.rs
 +++ b/base/src/expressions/parser/static_analysis.rs
-@@ -1,8 +1,9 @@
+@@ -1,8 +1,12 @@
 +use crate::expressions::utils::parse_reference_a1;
  use crate::functions::Function;
  
  use super::Node;
  
 -#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-+#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(any(
++    not(feature = "full"),
++    all(target_arch = "wasm32", target_os = "unknown")
++))]
  use regex_lite as regex;
  
  use regex::Regex;
-@@ -20,6 +21,30 @@ fn is_range_reference(s: &str) -> bool {
+@@ -20,6 +24,30 @@ fn is_range_reference(s: &str) -> bool {
      get_re().is_match(s)
  }
  
@@ -1495,7 +1572,7 @@ index 684d9ed..8d7c9a2 100644
  /*
  
  # NOTES on the Implicit Intersection operator: @
-@@ -56,8 +81,137 @@ fn is_range_reference(s: &str) -> bool {
+@@ -56,8 +84,137 @@ fn is_range_reference(s: &str) -> bool {
   This formulas will not be compatible with old versions of the engine. The FG will stringify this as `=SUM(_xlfn.SIMPLE(A1:A7))`.
   */
  
@@ -1635,7 +1712,7 @@ index 684d9ed..8d7c9a2 100644
  ///  * A:A => @A:A
  ///  * SIN(A1:D1) => SIN(@A1:D1)
  ///
-@@ -70,12 +224,81 @@ fn is_range_reference(s: &str) -> bool {
+@@ -70,12 +227,81 @@ fn is_range_reference(s: &str) -> bool {
  /// Arrays in the scalar arguments of a function are left alone: legacy Excel
  /// evaluates the function element by element (`SUM(ABS({-1,-2}))` is 3).
  ///
@@ -1720,7 +1797,7 @@ index 684d9ed..8d7c9a2 100644
          return;
      }
      // Like ranges, LET and LAMBDA never get an automatic intersection.
-@@ -90,15 +313,12 @@ pub fn add_implicit_intersection(node: &mut Node, add: bool) {
+@@ -90,15 +316,12 @@ pub fn add_implicit_intersection(node: &mut Node, add: bool) {
      }
      if let StaticResult::Array(rows, columns) = run_static_analysis_on_node(node) {
          if rows * columns > 1 {
@@ -1738,7 +1815,7 @@ index 684d9ed..8d7c9a2 100644
      match node {
          Node::BooleanKind(_)
          | Node::NumberKind(_)
-@@ -116,137 +336,69 @@ fn add_implicit_intersection_to_ranges(node: &mut Node, add: bool) {
+@@ -116,137 +339,69 @@ fn add_implicit_intersection_to_ranges(node: &mut Node, add: bool) {
          Node::ImplicitIntersection { child, .. } => {
              // We need to check whether the II can be automatic or not
              let mut new_node = child.as_ref().clone();
@@ -1901,7 +1978,7 @@ index 684d9ed..8d7c9a2 100644
              }
          }
      };
-@@ -261,7 +413,7 @@ fn add_implicit_intersection_to_ranges(node: &mut Node, add: bool) {
+@@ -261,7 +416,7 @@ fn add_implicit_intersection_to_ranges(node: &mut Node, add: bool) {
  ///
  /// That decision depends on the *context* of the operator, exactly like
  /// `add_implicit_intersection`: an `@` is redundant only in a position that
@@ -1910,7 +1987,7 @@ index 684d9ed..8d7c9a2 100644
  /// argument of a function such as `SUM` is **not** redundant: on import no
  /// automatic intersection is added there, so dropping it would change the result
  /// (e.g. `SUM(A1,B1,@J:J)` would become `SUM(A1,B1,J:J)`, scanning the whole
-@@ -271,6 +423,15 @@ fn add_implicit_intersection_to_ranges(node: &mut Node, add: bool) {
+@@ -271,6 +426,15 @@ fn add_implicit_intersection_to_ranges(node: &mut Node, add: bool) {
  /// `add` mirrors the flag in `add_implicit_intersection` and must start `true`
  /// (a formula is evaluated in a scalar context).
  pub fn remove_redundant_implicit_intersection(node: &mut Node, add: bool) {
@@ -1926,7 +2003,7 @@ index 684d9ed..8d7c9a2 100644
      match node {
          // Leaves and nodes that never contain a nested implicit intersection.
          Node::BooleanKind(_)
-@@ -288,58 +449,46 @@ pub fn remove_redundant_implicit_intersection(node: &mut Node, add: bool) {
+@@ -288,58 +452,46 @@ pub fn remove_redundant_implicit_intersection(node: &mut Node, add: bool) {
          | Node::OpRangeKind { .. }
          | Node::OpIntersectKind { .. }
          | Node::OpUnionKind(_)
@@ -1999,7 +2076,7 @@ index 684d9ed..8d7c9a2 100644
              }
          }
      };
-@@ -441,7 +590,7 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
+@@ -441,7 +593,7 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
              // TODO: We could do a bit better here
              StaticResult::Unknown
          }
@@ -2008,7 +2085,7 @@ index 684d9ed..8d7c9a2 100644
  
          // binary operations
          Node::OpConcatenateKind { left, right }
-@@ -451,9 +600,14 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
+@@ -451,9 +603,14 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
          | Node::CompareKind { left, right, .. } => static_analysis_op_nodes(left, right),
  
          // defined names
@@ -2026,7 +2103,7 @@ index 684d9ed..8d7c9a2 100644
          }
          Node::NamedVariableKind { .. } => StaticResult::Scalar,
          Node::TableNameKind(_) => StaticResult::Unknown,
-@@ -468,6 +622,10 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
+@@ -468,6 +625,10 @@ pub(crate) fn run_static_analysis_on_node(node: &Node) -> StaticResult {
  // If all the arguments are scalars the function will return a scalar
  // If any of the arguments is a range or an array it will return an array
  fn scalar_arguments(args: &[Node]) -> StaticResult {
@@ -2037,7 +2114,7 @@ index 684d9ed..8d7c9a2 100644
      let mut n = 0;
      let mut m = 0;
      for arg in args {
-@@ -488,6 +646,340 @@ fn scalar_arguments(args: &[Node]) -> StaticResult {
+@@ -488,6 +649,340 @@ fn scalar_arguments(args: &[Node]) -> StaticResult {
      StaticResult::Array(n, m)
  }
  
@@ -2378,7 +2455,7 @@ index 684d9ed..8d7c9a2 100644
  // We only care if the function can return a range or not
  fn not_implemented(_args: &[Node]) -> StaticResult {
      StaticResult::Scalar
-@@ -535,21 +1027,6 @@ fn static_analysis_row_column(args: &[Node], is_row: bool) -> StaticResult {
+@@ -535,21 +1030,6 @@ fn static_analysis_row_column(args: &[Node], is_row: bool) -> StaticResult {
      }
  }
  
@@ -2400,7 +2477,7 @@ index 684d9ed..8d7c9a2 100644
  fn static_analysis_offset(args: &[Node]) -> StaticResult {
      // If first argument is a single cell reference and there are no4th and 5th argument,
      // or they are 1, then it is a scalar
-@@ -611,9 +1088,15 @@ fn static_analysis_index(args: &[Node]) -> StaticResult {
+@@ -611,9 +1091,15 @@ fn static_analysis_index(args: &[Node]) -> StaticResult {
      StaticResult::Unknown
  }
  
@@ -2417,7 +2494,7 @@ index 684d9ed..8d7c9a2 100644
      Vector,
      // A reference is intersected, like in a `Scalar`. Any other array is left
      // alone, like in a `Vector`: the function works it out element by element.
-@@ -698,23 +1181,11 @@ fn args_signature_one_vector(arg_count: usize) -> Vec<Signature> {
+@@ -698,23 +1184,11 @@ fn args_signature_one_vector(arg_count: usize) -> Vec<Signature> {
      }
  }
  
@@ -2445,7 +2522,7 @@ index 684d9ed..8d7c9a2 100644
      if arg_count == 2 {
          vec![Signature::Vector, Signature::ScalarReference]
      } else if arg_count == 3 {
-@@ -741,13 +1212,17 @@ fn args_signature_sheet(arg_count: usize) -> Vec<Signature> {
+@@ -741,13 +1215,17 @@ fn args_signature_sheet(arg_count: usize) -> Vec<Signature> {
  
  fn args_signature_hlookup(arg_count: usize) -> Vec<Signature> {
      if arg_count == 3 {
@@ -2467,7 +2544,7 @@ index 684d9ed..8d7c9a2 100644
          ]
      } else {
          vec![Signature::Error; arg_count]
-@@ -755,27 +1230,54 @@ fn args_signature_hlookup(arg_count: usize) -> Vec<Signature> {
+@@ -755,27 +1233,54 @@ fn args_signature_hlookup(arg_count: usize) -> Vec<Signature> {
  }
  
  fn args_signature_index(arg_count: usize) -> Vec<Signature> {
@@ -2534,7 +2611,7 @@ index 684d9ed..8d7c9a2 100644
      } else {
          vec![Signature::Error; arg_count]
      }
-@@ -783,9 +1285,9 @@ fn args_signature_lookup(arg_count: usize) -> Vec<Signature> {
+@@ -783,9 +1288,9 @@ fn args_signature_lookup(arg_count: usize) -> Vec<Signature> {
  
  fn args_signature_match(arg_count: usize) -> Vec<Signature> {
      if arg_count == 2 {
@@ -2546,7 +2623,7 @@ index 684d9ed..8d7c9a2 100644
      } else {
          vec![Signature::Error; arg_count]
      }
-@@ -829,7 +1331,6 @@ fn args_signature_xlookup(arg_count: usize) -> Vec<Signature> {
+@@ -829,7 +1334,6 @@ fn args_signature_xlookup(arg_count: usize) -> Vec<Signature> {
          return vec![Signature::Error; arg_count];
      }
      let mut result = vec![Signature::Scalar; arg_count];
@@ -2554,7 +2631,7 @@ index 684d9ed..8d7c9a2 100644
      result[1] = Signature::Vector;
      result[2] = Signature::Vector;
      result
-@@ -968,7 +1469,7 @@ fn args_signature_textsplit(arg_count: usize) -> Vec<Signature> {
+@@ -968,7 +1472,7 @@ fn args_signature_textsplit(arg_count: usize) -> Vec<Signature> {
  }
  
  fn args_signature_textafter(arg_count: usize) -> Vec<Signature> {
@@ -2563,7 +2640,7 @@ index 684d9ed..8d7c9a2 100644
          vec![Signature::Scalar; arg_count]
      } else {
          vec![Signature::Error; arg_count]
-@@ -1155,9 +1656,9 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1155,9 +1659,9 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
      match kind {
          Function::And => vec![Signature::Vector; arg_count],
          Function::False => args_signature_no_args(arg_count),
@@ -2576,7 +2653,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Ifs => vec![Signature::Scalar; arg_count],
          Function::Lambda => args_signature_lambda(arg_count),
          Function::Let => args_signature_let(arg_count),
-@@ -1195,8 +1696,8 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1195,8 +1699,8 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Sqrt => args_signature_scalars(arg_count, 1, 0),
          Function::Sqrtpi => args_signature_scalars(arg_count, 1, 0),
          Function::Sum => vec![Signature::Vector; arg_count],
@@ -2587,7 +2664,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Tan => args_signature_scalars(arg_count, 1, 0),
          Function::Tanh => args_signature_scalars(arg_count, 1, 0),
          Function::ErrorType => args_signature_scalars(arg_count, 1, 0),
-@@ -1204,7 +1705,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1204,7 +1708,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Iserr => args_signature_scalars(arg_count, 1, 0),
          Function::Iserror => args_signature_scalars(arg_count, 1, 0),
          Function::Iseven => args_signature_scalars(arg_count, 1, 0),
@@ -2596,7 +2673,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Islogical => args_signature_scalars(arg_count, 1, 0),
          Function::Isna => args_signature_scalars(arg_count, 1, 0),
          Function::Isnontext => args_signature_scalars(arg_count, 1, 0),
-@@ -1272,7 +1773,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1272,7 +1776,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Lower => args_signature_scalars(arg_count, 1, 0),
          Function::Mid => args_signature_scalars(arg_count, 3, 0),
          Function::Rept => args_signature_scalars(arg_count, 2, 0),
@@ -2605,7 +2682,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Search => args_signature_scalars(arg_count, 2, 1),
          Function::Substitute => args_signature_scalars(arg_count, 3, 1),
          Function::Regexextract => args_signature_scalars(arg_count, 2, 1),
-@@ -1291,14 +1792,14 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1291,14 +1795,14 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Avedev => vec![Signature::Vector; arg_count],
          Function::Averagea => vec![Signature::Vector; arg_count],
          Function::Averageif => args_signature_sumif(arg_count),
@@ -2624,7 +2701,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Date => args_signature_scalars(arg_count, 3, 0),
          Function::Datedif => args_signature_scalars(arg_count, 3, 0),
          Function::Datevalue => args_signature_scalars(arg_count, 1, 0),
-@@ -1318,8 +1819,8 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1318,8 +1822,8 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Days360 => args_signature_scalars(arg_count, 2, 1),
          Function::Weekday => args_signature_scalars(arg_count, 1, 1),
          Function::Weeknum => args_signature_scalars(arg_count, 1, 1),
@@ -2635,7 +2712,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Yearfrac => args_signature_scalars(arg_count, 2, 1),
          Function::Isoweeknum => args_signature_scalars(arg_count, 1, 0),
          Function::Accrint => args_signature_scalars(arg_count, 6, 2),
-@@ -1386,17 +1887,17 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1386,17 +1890,17 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::ErfcPrecise => args_signature_scalars(arg_count, 1, 0),
          Function::ErfPrecise => args_signature_scalars(arg_count, 1, 0),
          Function::Bin2dec => args_signature_scalars(arg_count, 1, 0),
@@ -2662,7 +2739,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Bitand => args_signature_scalars(arg_count, 2, 0),
          Function::Bitlshift => args_signature_scalars(arg_count, 2, 0),
          Function::Bitor => args_signature_scalars(arg_count, 2, 0),
-@@ -1418,7 +1919,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1418,7 +1922,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Imlog10 => args_signature_scalars(arg_count, 1, 0),
          Function::Imlog2 => args_signature_scalars(arg_count, 1, 0),
          Function::Impower => args_signature_scalars(arg_count, 2, 0),
@@ -2671,7 +2748,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Imreal => args_signature_scalars(arg_count, 1, 0),
          Function::Imsec => args_signature_scalars(arg_count, 1, 0),
          Function::Imsech => args_signature_scalars(arg_count, 1, 0),
-@@ -1426,7 +1927,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1426,7 +1930,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Imsinh => args_signature_scalars(arg_count, 1, 0),
          Function::Imsqrt => args_signature_scalars(arg_count, 1, 0),
          Function::Imsub => args_signature_scalars(arg_count, 2, 0),
@@ -2680,7 +2757,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Imtan => args_signature_scalars(arg_count, 1, 0),
          Function::Convert => args_signature_scalars(arg_count, 3, 0),
          Function::Delta => args_signature_scalars(arg_count, 1, 1),
-@@ -1435,7 +1936,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1435,7 +1939,7 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::Aggregate => args_signature_aggregate(arg_count),
          Function::Rand => args_signature_no_args(arg_count),
          Function::Randbetween => args_signature_scalars(arg_count, 2, 0),
@@ -2689,7 +2766,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Unicode => args_signature_scalars(arg_count, 1, 0),
          Function::Unichar => args_signature_scalars(arg_count, 1, 0),
          Function::Char => args_signature_scalars(arg_count, 1, 0),
-@@ -1523,7 +2024,11 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1523,7 +2027,11 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          }
          Function::N => args_signature_scalars(arg_count, 1, 0),
          Function::Sheets => args_signature_scalars(arg_count, 0, 1),
@@ -2702,7 +2779,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Info => args_signature_scalars(arg_count, 1, 1),
          Function::Daverage => vec![Signature::Vector, Signature::Scalar, Signature::Vector],
          Function::Dcount => vec![Signature::Vector, Signature::Scalar, Signature::Vector],
-@@ -1542,9 +2047,9 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1542,9 +2050,9 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
          Function::BinomDist => args_signature_scalars(arg_count, 4, 0),
          Function::BinomDistRange => args_signature_scalars(arg_count, 3, 1),
          Function::BinomInv => args_signature_scalars(arg_count, 3, 0),
@@ -2715,7 +2792,7 @@ index 684d9ed..8d7c9a2 100644
          Function::ChisqInvRT => args_signature_scalars(arg_count, 2, 0),
          Function::ChisqTest => {
              if arg_count == 2 {
-@@ -1806,6 +2311,14 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
+@@ -1806,6 +2314,14 @@ fn get_function_args_signature(kind: &Function, arg_count: usize) -> Vec<Signatu
  
  // Returns the type of the result (Scalar, Array or Range) depending on the arguments
  fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
@@ -2730,7 +2807,7 @@ index 684d9ed..8d7c9a2 100644
      match kind {
          Function::And => StaticResult::Scalar,
          Function::False => StaticResult::Scalar,
-@@ -1855,8 +2368,8 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
+@@ -1855,8 +2371,8 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
          Function::Sqrt => scalar_arguments(args),
          Function::Sqrtpi => StaticResult::Scalar,
          Function::Sum => StaticResult::Scalar,
@@ -2741,7 +2818,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Tan => scalar_arguments(args),
          Function::Tanh => scalar_arguments(args),
          Function::ErrorType => not_implemented(args),
-@@ -1895,7 +2408,10 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
+@@ -1895,7 +2411,10 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
          Function::Vstack => StaticResult::Unknown,
          Function::Wrapcols => StaticResult::Unknown,
          Function::Wraprows => StaticResult::Unknown,
@@ -2753,7 +2830,7 @@ index 684d9ed..8d7c9a2 100644
          Function::Xmatch => not_implemented(args),
          Function::Trimrange => StaticResult::Unknown,
          Function::Sort => StaticResult::Unknown,
-@@ -1932,10 +2448,11 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
+@@ -1932,10 +2451,11 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
          Function::Search => scalar_arguments(args),
          Function::Substitute => scalar_arguments(args),
          Function::Regexextract => {
@@ -2766,7 +2843,7 @@ index 684d9ed..8d7c9a2 100644
              }
          }
          Function::Regexreplace => not_implemented(args),
-@@ -1977,15 +2494,15 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
+@@ -1977,15 +2497,15 @@ fn static_analysis_on_function(kind: &Function, args: &[Node]) -> StaticResult {
          Function::Average => not_implemented(args),
          Function::Averagea => not_implemented(args),
          Function::Avedev => not_implemented(args),
@@ -7943,15 +8020,21 @@ index f83dcb4..8a6060b 100644
          for val in flat {
              chunk.push(val);
 diff --git a/base/src/functions/lookup_and_reference/xmatch.rs b/base/src/functions/lookup_and_reference/xmatch.rs
-index 1313ece..7ed7d89 100644
+index 1313ece..3ee76bd 100644
 --- a/base/src/functions/lookup_and_reference/xmatch.rs
 +++ b/base/src/functions/lookup_and_reference/xmatch.rs
-@@ -1,8 +1,10 @@
+@@ -1,8 +1,16 @@
 -#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-+#[cfg(all(feature = "full", not(all(target_arch = "wasm32", target_os = "unknown"))))]
++#[cfg(all(
++    feature = "full",
++    not(all(target_arch = "wasm32", target_os = "unknown"))
++))]
  use regex::Regex;
 -#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-+#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(any(
++    not(feature = "full"),
++    all(target_arch = "wasm32", target_os = "unknown")
++))]
  use regex_lite::Regex;
  
 +use std::sync::Arc;
@@ -7959,7 +8042,7 @@ index 1313ece..7ed7d89 100644
  use crate::expressions::types::CellReferenceIndex;
  use crate::{
      calc_result::CalcResult, expressions::parser::Node, expressions::token::Error, model::Model,
-@@ -11,7 +13,7 @@ use crate::{
+@@ -11,7 +19,7 @@ use crate::{
  use crate::functions::{
      binary_search::{
          binary_search_descending_or_greater, binary_search_descending_or_smaller,
@@ -7968,7 +8051,7 @@ index 1313ece..7ed7d89 100644
      },
      util::{compare_values_blanks_last, from_wildcard_to_regex, result_matches_regex},
  };
-@@ -37,10 +39,11 @@ enum MatchMode {
+@@ -37,10 +45,11 @@ enum MatchMode {
  /// or `None` if not found.
  fn linear_search(
      lookup_value: &CalcResult,
@@ -7981,7 +8064,7 @@ index 1313ece..7ed7d89 100644
      let len = array.len();
  
      let item = |i: usize| -> usize {
-@@ -51,7 +54,12 @@ fn linear_search(
+@@ -51,7 +60,12 @@ fn linear_search(
          }
      };
  
@@ -7994,7 +8077,7 @@ index 1313ece..7ed7d89 100644
          MatchMode::Exact => {
              for i in 0..len {
                  let idx = item(i);
-@@ -205,7 +213,7 @@ impl<'a> Model<'a> {
+@@ -205,7 +219,7 @@ impl<'a> Model<'a> {
          // Materialise `lookup_array` into a one-dimensional vector of values.
          // It may be a range reference or an in-formula array constant `{…}`;
          // either way it must be a single row or single column.
@@ -8003,7 +8086,7 @@ index 1313ece..7ed7d89 100644
              CalcResult::Range { left, right } => {
                  let is_col_vec = left.column == right.column;
                  let is_row_vec = left.row == right.row;
-@@ -232,7 +240,10 @@ impl<'a> Model<'a> {
+@@ -232,7 +246,10 @@ impl<'a> Model<'a> {
                      row: row2,
                      column: col2,
                  };
@@ -8015,7 +8098,7 @@ index 1313ece..7ed7d89 100644
              }
              CalcResult::Array(rows) => {
                  // An array constant must be a single row or single column.
-@@ -247,10 +258,12 @@ impl<'a> Model<'a> {
+@@ -247,10 +264,12 @@ impl<'a> Model<'a> {
                          "lookup_array must be a single row or column".to_string(),
                      );
                  }
@@ -8030,7 +8113,7 @@ index 1313ece..7ed7d89 100644
              }
              error @ CalcResult::Error { .. } => return error,
              _ => {
-@@ -262,6 +275,7 @@ impl<'a> Model<'a> {
+@@ -262,6 +281,7 @@ impl<'a> Model<'a> {
              }
          };
  
@@ -8038,7 +8121,7 @@ index 1313ece..7ed7d89 100644
          match search_mode {
              SearchMode::FirstToLast | SearchMode::LastToFirst => {
                  if match_mode == MatchMode::Regex {
-@@ -275,7 +289,7 @@ impl<'a> Model<'a> {
+@@ -275,7 +295,7 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -8047,7 +8130,7 @@ index 1313ece..7ed7d89 100644
                      Some(idx) => CalcResult::Number(idx as f64 + 1.0),
                      None => CalcResult::new_error(Error::NA, cell, "Not found".to_string()),
                  }
-@@ -290,14 +304,14 @@ impl<'a> Model<'a> {
+@@ -290,14 +310,14 @@ impl<'a> Model<'a> {
                  }
                  let idx_opt = if match_mode == MatchMode::ExactMatchLarger {
                      if search_mode == SearchMode::BinaryAscending {
@@ -8081,10 +8164,30 @@ index 8eb0eb4..db08d73 100644
 +    rows.saturating_mul(columns) > 16 * LAST_ROW as usize
 +}
 diff --git a/base/src/functions/math_and_trigonometry/mathematical.rs b/base/src/functions/math_and_trigonometry/mathematical.rs
-index 93b5997..bb88ac9 100644
+index 93b5997..155a400 100644
 --- a/base/src/functions/math_and_trigonometry/mathematical.rs
 +++ b/base/src/functions/math_and_trigonometry/mathematical.rs
-@@ -423,79 +423,11 @@ impl<'a> Model<'a> {
+@@ -73,7 +73,9 @@ impl<'a> Model<'a> {
+                         Ok(corner) => corner,
+                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+                     };
+-                    for row in left.row..(last_row + 1) {
++                    for row in
++                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
++                    {
+                         for column in left.column..(last_column + 1) {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -307,7 +309,7 @@ impl<'a> Model<'a> {
+             }
+             Err(message) => return Err(CalcResult::new_error(Error::ERROR, cell, message)),
+         }
+-        for row in row1..row2 + 1 {
++        for row in self.rows_to_walk(left.sheet, row1, column1, row2, column2) {
+             for column in column1..(column2 + 1) {
+                 match self.evaluate_cell(CellReferenceIndex {
+                     sheet: left.sheet,
+@@ -423,79 +425,11 @@ impl<'a> Model<'a> {
          if args.is_empty() {
              return CalcResult::new_args_number_error(cell);
          }
@@ -8167,7 +8270,16 @@ index 93b5997..bb88ac9 100644
      }
  
      /// PRODUCT(number1, [number2], ...)
-@@ -589,6 +521,25 @@ impl<'a> Model<'a> {
+@@ -568,7 +502,7 @@ impl<'a> Model<'a> {
+                         }
+                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+                     }
+-                    for row in row1..row2 + 1 {
++                    for row in self.rows_to_walk(left.sheet, row1, column1, row2, column2) {
+                         for column in column1..(column2 + 1) {
+                             let cell_value = self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -589,6 +523,25 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -8193,7 +8305,7 @@ index 93b5997..bb88ac9 100644
                  error @ CalcResult::Error { .. } => return error,
                  calc_result => {
                      seen_value = true;
-@@ -606,31 +557,6 @@ impl<'a> Model<'a> {
+@@ -606,31 +559,6 @@ impl<'a> Model<'a> {
          CalcResult::Number(result)
      }
  
@@ -8225,7 +8337,7 @@ index 93b5997..bb88ac9 100644
      pub(crate) fn fn_round(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
          if args.len() != 2 {
              // Incorrect number of arguments
-@@ -1383,6 +1309,11 @@ fn round_to_digits(value: f64, digits: f64, mode: Rounding) -> Option<f64> {
+@@ -1383,6 +1311,11 @@ fn round_to_digits(value: f64, digits: f64, mode: Rounding) -> Option<f64> {
      result.is_finite().then_some(result)
  }
  
@@ -8615,7 +8727,7 @@ index ef286bf..25edf85 100644
              Function::Year => self.fn_year(args, cell),
              Function::Day => self.fn_day(args, cell),
 diff --git a/base/src/functions/statistical/count_and_average.rs b/base/src/functions/statistical/count_and_average.rs
-index fd5a5c9..70b8b45 100644
+index fd5a5c9..7a36eb9 100644
 --- a/base/src/functions/statistical/count_and_average.rs
 +++ b/base/src/functions/statistical/count_and_average.rs
 @@ -43,9 +43,6 @@ impl<'a> Model<'a> {
@@ -8641,7 +8753,18 @@ index fd5a5c9..70b8b45 100644
                              }
                          }
                      }
-@@ -111,7 +108,7 @@ impl<'a> Model<'a> {
+@@ -79,7 +76,9 @@ impl<'a> Model<'a> {
+                             right.column,
+                         )
+                         .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
+-                    for row in left.row..=last_row {
++                    for row in
++                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
++                    {
+                         for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -111,7 +110,7 @@ impl<'a> Model<'a> {
          Ok(())
      }
  
@@ -8650,7 +8773,7 @@ index fd5a5c9..70b8b45 100644
          &mut self,
          args: &[Node],
          cell: CellReferenceIndex,
-@@ -125,10 +122,12 @@ impl<'a> Model<'a> {
+@@ -125,10 +124,12 @@ impl<'a> Model<'a> {
                  CalcResult::Number(value) => {
                      f(value);
                  }
@@ -8665,7 +8788,29 @@ index fd5a5c9..70b8b45 100644
                      if let Some(parsed) = self.cast_number(&value) {
                          f(parsed);
                      } else {
-@@ -341,7 +340,32 @@ impl<'a> Model<'a> {
+@@ -183,7 +184,9 @@ impl<'a> Model<'a> {
+                             right.column,
+                         )
+                         .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
+-                    for row in left.row..=last_row {
++                    for row in
++                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
++                    {
+                         for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -274,7 +277,9 @@ impl<'a> Model<'a> {
+                         Ok(corner) => corner,
+                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+                     };
+-                    for row in left.row..(last_row + 1) {
++                    for row in
++                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
++                    {
+                         for column in left.column..(last_column + 1) {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -341,7 +346,32 @@ impl<'a> Model<'a> {
                  }
                  error @ CalcResult::Error { .. } => return error,
                  CalcResult::EmptyCell | CalcResult::EmptyArg => {}
@@ -8699,7 +8844,18 @@ index fd5a5c9..70b8b45 100644
                      return CalcResult::Error {
                          error: Error::NIMPL,
                          origin: cell,
-@@ -413,6 +437,12 @@ impl<'a> Model<'a> {
+@@ -401,7 +431,9 @@ impl<'a> Model<'a> {
+                         Ok(corner) => corner,
+                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+                     };
+-                    for row in left.row..=last_row {
++                    for row in
++                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
++                    {
+                         for column in left.column..=last_column {
+                             if let CalcResult::Number(_) = self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -413,6 +445,12 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -8712,7 +8868,34 @@ index fd5a5c9..70b8b45 100644
                  _ => {
                      // Ignore everything else
                  }
-@@ -545,108 +575,17 @@ impl<'a> Model<'a> {
+@@ -455,7 +493,9 @@ impl<'a> Model<'a> {
+                         Ok(corner) => corner,
+                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+                     };
+-                    for row in left.row..=last_row {
++                    for row in
++                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
++                    {
+                         for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -521,7 +561,14 @@ impl<'a> Model<'a> {
+                         |rows: i32, columns: i32| rows.max(0) as f64 * columns.max(0) as f64;
+                     result += cells(right.row - left.row + 1, right.column - left.column + 1)
+                         - cells(last_row - left.row + 1, last_column - left.column + 1);
+-                    for row in left.row..=last_row {
++                    let rows =
++                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column);
++                    // ... and so are the rows that are left out
++                    result += cells(
++                        last_row - left.row + 1 - rows.len() as i32,
++                        last_column - left.column + 1,
++                    );
++                    for row in rows {
+                         for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -545,108 +592,17 @@ impl<'a> Model<'a> {
          if args.is_empty() {
              return CalcResult::new_args_number_error(cell);
          }
@@ -8829,7 +9012,7 @@ index fd5a5c9..70b8b45 100644
      }
  
      pub(crate) fn fn_median(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-@@ -741,15 +680,8 @@ impl<'a> Model<'a> {
+@@ -741,15 +697,8 @@ impl<'a> Model<'a> {
          }) {
              return e;
          }
@@ -8847,7 +9030,7 @@ index fd5a5c9..70b8b45 100644
      }
  
      pub(crate) fn fn_maxa(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-@@ -766,15 +698,8 @@ impl<'a> Model<'a> {
+@@ -766,15 +715,8 @@ impl<'a> Model<'a> {
          }) {
              return e;
          }
@@ -10385,7 +10568,7 @@ index fdfcf66..1b7874b 100644
      }
  }
 diff --git a/base/src/functions/subtotal.rs b/base/src/functions/subtotal.rs
-index f107773..01eab7e 100644
+index f107773..f7535dc 100644
 --- a/base/src/functions/subtotal.rs
 +++ b/base/src/functions/subtotal.rs
 @@ -125,6 +125,7 @@ fn contains_subtotal(node: &Node) -> bool {
@@ -10419,6 +10602,15 @@ index f107773..01eab7e 100644
          {
              Ok(CellTableStatus::Filtered)
          } else {
+@@ -365,7 +361,7 @@ impl<'a> Model<'a> {
+             .clip_to_used_area(left.sheet, row1, column1, right.row, right.column)
+             .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
+ 
+-        for row in row1..=row2 {
++        for row in self.rows_to_walk(left.sheet, row1, column1, row2, column2) {
+             let skip_row = match self
+                 .cell_hidden_status(left.sheet, row, column1)
+                 .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?
 diff --git a/base/src/functions/text/byte_functions.rs b/base/src/functions/text/byte_functions.rs
 index 47bbecf..7b25159 100644
 --- a/base/src/functions/text/byte_functions.rs
@@ -10896,15 +11088,21 @@ index 181f3d4..664ec5d 100644
              ArrayNode::Number(v) => *v,
              ArrayNode::Boolean(b) => {
 diff --git a/base/src/functions/text/regex_functions.rs b/base/src/functions/text/regex_functions.rs
-index 2ed1d41..481ce94 100644
+index 2ed1d41..1bd38e2 100644
 --- a/base/src/functions/text/regex_functions.rs
 +++ b/base/src/functions/text/regex_functions.rs
-@@ -1,6 +1,6 @@
+@@ -1,6 +1,12 @@
 -#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-+#[cfg(all(feature = "full", not(all(target_arch = "wasm32", target_os = "unknown"))))]
++#[cfg(all(
++    feature = "full",
++    not(all(target_arch = "wasm32", target_os = "unknown"))
++))]
  use regex::Regex;
 -#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-+#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(any(
++    not(feature = "full"),
++    all(target_arch = "wasm32", target_os = "unknown")
++))]
  use regex_lite::Regex;
  
  use crate::{
@@ -11054,12 +11252,15 @@ index cc9afa8..3f8ecaa 100644
  
      /// NUMBERVALUE(text, [decimal_separator], [group_separator])
 diff --git a/base/src/functions/util.rs b/base/src/functions/util.rs
-index 4857a68..ddff576 100644
+index 4857a68..2af2425 100644
 --- a/base/src/functions/util.rs
 +++ b/base/src/functions/util.rs
-@@ -1,28 +1,30 @@
+@@ -1,28 +1,33 @@
 -#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-+#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(any(
++    not(feature = "full"),
++    all(target_arch = "wasm32", target_os = "unknown")
++))]
  use regex_lite as regex;
  
  use crate::number_format::parse_finite_number;
@@ -11100,7 +11301,7 @@ index 4857a68..ddff576 100644
  }
  
  fn error_sort_rank(e: &Error) -> u8 {
-@@ -82,6 +84,15 @@ pub(crate) fn compare_values_blanks_last(left: &CalcResult, right: &CalcResult)
+@@ -82,6 +87,15 @@ pub(crate) fn compare_values_blanks_last(left: &CalcResult, right: &CalcResult)
  pub(crate) fn compare_values(left: &CalcResult, right: &CalcResult) -> i32 {
      match (left, right) {
          (CalcResult::Number(value1), CalcResult::Number(value2)) => {
@@ -11116,7 +11317,7 @@ index 4857a68..ddff576 100644
              let value1 = to_excel_precision(*value1, 15);
              let value2 = to_excel_precision(*value2, 15);
              if (value2 - value1).abs() < f64::EPSILON {
-@@ -178,10 +189,11 @@ pub(crate) fn from_wildcard_to_regex(
+@@ -178,10 +192,11 @@ pub(crate) fn from_wildcard_to_regex(
      let reg = &reg.replace("??", "\\~");
  
      // And we have a valid Perl regex! (As Kim Kardashian said before me: "I know, right?")
@@ -11130,7 +11331,7 @@ index 4857a68..ddff576 100644
  }
  
  // NUMBERS ///
-@@ -281,7 +293,7 @@ fn result_is_equal_to_string(calc_result: &CalcResult, target: &str) -> bool {
+@@ -281,7 +296,7 @@ fn result_is_equal_to_string(calc_result: &CalcResult, target: &str) -> bool {
  fn result_is_not_equal_to_string(calc_result: &CalcResult, target: &str) -> bool {
      match calc_result {
          CalcResult::String(s) => target != s.to_lowercase(),
@@ -11139,7 +11340,7 @@ index 4857a68..ddff576 100644
      }
  }
  
-@@ -296,7 +308,7 @@ fn result_is_less_or_equal_than_string(calc_result: &CalcResult, target: &str) -
+@@ -296,7 +311,7 @@ fn result_is_less_or_equal_than_string(calc_result: &CalcResult, target: &str) -
      match calc_result {
          CalcResult::String(s) => {
              let lower_case = &s.to_lowercase();
@@ -11148,7 +11349,7 @@ index 4857a68..ddff576 100644
          }
          _ => false,
      }
-@@ -313,7 +325,7 @@ fn result_is_greater_or_equal_than_string(calc_result: &CalcResult, target: &str
+@@ -313,7 +328,7 @@ fn result_is_greater_or_equal_than_string(calc_result: &CalcResult, target: &str
      match calc_result {
          CalcResult::String(s) => {
              let lower_case = &s.to_lowercase();
@@ -11157,7 +11358,7 @@ index 4857a68..ddff576 100644
          }
          _ => false,
      }
-@@ -359,10 +371,8 @@ fn result_is_equal_to_empty(calc_result: &CalcResult) -> bool {
+@@ -359,10 +374,8 @@ fn result_is_equal_to_empty(calc_result: &CalcResult) -> bool {
  ///
  /// `locale` is used to recognise date literals in the criterion string (e.g.
  /// "<7/31/2023" or "<31/7/2023" depending on the locale's short date format).
@@ -11170,7 +11371,7 @@ index 4857a68..ddff576 100644
  pub(crate) fn build_criteria<'a>(
      value: &'a CalcResult,
      locale: &'a Locale,
-@@ -372,28 +382,28 @@ pub(crate) fn build_criteria<'a>(
+@@ -372,28 +385,28 @@ pub(crate) fn build_criteria<'a>(
          CalcResult::String(s) => {
              if let Some(v) = s.strip_prefix("<=") {
                  // TODO: I am not implementing <= ERROR or <= BOOLEAN
@@ -11204,7 +11405,7 @@ index 4857a68..ddff576 100644
                      Box::new(move |x| result_is_not_equal_to_number(x, f))
                  } else if let Ok(b) = v.to_lowercase().parse::<bool>() {
                      Box::new(move |x| result_is_not_equal_to_bool(x, b))
-@@ -407,29 +417,29 @@ pub(crate) fn build_criteria<'a>(
+@@ -407,29 +420,29 @@ pub(crate) fn build_criteria<'a>(
                      }
                  } else if v.is_empty() {
                      Box::new(result_is_not_equal_to_empty)
@@ -11239,7 +11440,7 @@ index 4857a68..ddff576 100644
                      Box::new(move |x| result_is_greater_than_number(x, f))
                  } else {
                      Box::new(move |x| result_is_greater_than_string(x, &v.to_lowercase()))
-@@ -440,7 +450,7 @@ pub(crate) fn build_criteria<'a>(
+@@ -440,7 +453,7 @@ pub(crate) fn build_criteria<'a>(
                  } else {
                      s
                  };
@@ -11248,7 +11449,7 @@ index 4857a68..ddff576 100644
                      Box::new(move |x| result_is_equal_to_number(x, f))
                  } else if let Ok(b) = v.to_lowercase().parse::<bool>() {
                      Box::new(move |x| result_is_equal_to_bool(x, b))
-@@ -452,8 +462,16 @@ pub(crate) fn build_criteria<'a>(
+@@ -452,8 +465,16 @@ pub(crate) fn build_criteria<'a>(
                      } else {
                          Box::new(move |_| false)
                      }
@@ -11675,7 +11876,7 @@ index ea90b2b..abab821 100644
      }
  }
 diff --git a/base/src/lib.rs b/base/src/lib.rs
-index 3140838..a26de30 100644
+index 3140838..da604fa 100644
 --- a/base/src/lib.rs
 +++ b/base/src/lib.rs
 @@ -34,6 +34,7 @@ pub mod cell;
@@ -11699,14 +11900,14 @@ index 3140838..a26de30 100644
  pub use model::NamedFunctionCheck;
  pub use model::NamedFunctionEntry;
 -pub use user_model::BorderArea;
-+pub use user_model::{BorderArea, BorderType};
  pub use user_model::CellText;
  pub use user_model::CellsBlock;
  pub use user_model::ClipboardData;
  pub use user_model::FillRun;
 +pub use user_model::StructuralChange;
  pub use user_model::UserModel;
-+pub use user_model::{CellContent, ContentKind, SearchOptions};
++pub use user_model::{BorderArea, BorderType};
++pub use user_model::{CellContent, ContentKind, SearchOptions, Summary};
  pub use utils::get_all_timezones;
 diff --git a/base/src/model.rs b/base/src/model.rs
 index bf01650..073edd3 100644
@@ -12365,7 +12566,7 @@ index 0a741c6..923835b 100644
              parsed_named_functions: HashMap::new(),
 diff --git a/base/src/saved_results.rs b/base/src/saved_results.rs
 new file mode 100644
-index 0000000..ff1f4a4
+index 0000000..47b3c34
 --- /dev/null
 +++ b/base/src/saved_results.rs
 @@ -0,0 +1,300 @@
@@ -12638,7 +12839,7 @@ index 0000000..ff1f4a4
 +        let (row, column) = self
 +            .clip_to_used_area(left.sheet, left.row, left.column, right.row, right.column)
 +            .unwrap_or((left.row, left.column));
-+        for r in left.row..=row {
++        for r in self.rows_to_walk(left.sheet, left.row, left.column, row, column) {
 +            for c in left.column..=column {
 +                let value = self.evaluate_cell(CellReferenceIndex {
 +                    sheet: left.sheet,
@@ -12670,10 +12871,10 @@ index 0000000..ff1f4a4
 +    }
 +}
 diff --git a/base/src/sheet_data/chunks.rs b/base/src/sheet_data/chunks.rs
-index 7acdc18..1b9a6c2 100644
+index 7acdc18..2800bb7 100644
 --- a/base/src/sheet_data/chunks.rs
 +++ b/base/src/sheet_data/chunks.rs
-@@ -148,6 +148,41 @@ impl SheetData {
+@@ -148,11 +148,63 @@ impl SheetData {
          })
      }
  
@@ -12715,6 +12916,28 @@ index 7acdc18..1b9a6c2 100644
      /// The rows that exist, in ascending order.
      pub fn rows(&self) -> Vec<i32> {
          self.rows_in_order().map(|(row, _)| row).collect()
+     }
+ 
++    /// The rows that exist from `first_row` to `last_row`, both included, in
++    /// ascending order.
++    pub fn rows_between(&self, first_row: i32, last_row: i32) -> Vec<i32> {
++        let first_row = first_row.max(1);
++        let chunk = first_row as usize >> CHUNK_BITS;
++        (chunk..self.chunks.len())
++            .take_while(|chunk| (chunk << CHUNK_BITS) as i32 <= last_row)
++            .filter_map(|number| Some((number, self.chunks[number].as_ref()?)))
++            .flat_map(|(number, chunk)| {
++                let rows = chunk.rows.iter().enumerate();
++                rows.filter(|(_, row)| row.is_some())
++                    .map(move |(index, _)| ((number << CHUNK_BITS) | index) as i32)
++            })
++            .filter(|row| (first_row..=last_row).contains(row))
++            .collect()
++    }
++
+     /// The columns of a row that have cells, in ascending order.
+     pub fn columns_in_row(&self, row: i32) -> Vec<i32> {
+         match self.row(row) {
 diff --git a/base/src/sheet_data/row.rs b/base/src/sheet_data/row.rs
 index cbceed2..58d40f1 100644
 --- a/base/src/sheet_data/row.rs
@@ -12738,6 +12961,67 @@ index cbceed2..58d40f1 100644
      pub(super) fn is_empty(&self) -> bool {
          match self {
              Row::Cells(cells) => cells.is_empty(),
+diff --git a/base/src/test/dynamic_evaluation/test_range_reads.rs b/base/src/test/dynamic_evaluation/test_range_reads.rs
+index cece428..4102f88 100644
+--- a/base/src/test/dynamic_evaluation/test_range_reads.rs
++++ b/base/src/test/dynamic_evaluation/test_range_reads.rs
+@@ -238,3 +238,56 @@ fn the_used_area_kept_for_the_pass_takes_in_a_cse_area() {
+     model.evaluate();
+     assert_eq!(model._get_text("K1"), "30");
+ }
++
++// A large area with next to nothing in it: rows without any cell are left out
++// of the walk (`rows_to_walk`).
++#[test]
++fn a_large_area_with_few_cells() {
++    let mut model = new_empty_model();
++    let area = "C2:F1048576";
++    model._set("C5", "3");
++    model._set("D5", "4");
++    model._set("C7", "text");
++    model._set("F1048576", "=C5+1");
++    for (index, (formula, expected)) in [
++        ("SUM(#)", "11"),
++        ("COUNT(#)", "3"),
++        ("COUNTA(#)", "4"),
++        ("COUNTBLANK(#)", "4194296"),
++        ("MAX(#)", "4"),
++        ("MIN(#)", "3"),
++        ("PRODUCT(#)", "48"),
++        ("ROUND(AVERAGE(#),3)", "3.667"),
++        ("AVERAGEA(#)", "2.75"),
++        ("MEDIAN(#)", "4"),
++        ("SUBTOTAL(9,#)", "11"),
++        ("AGGREGATE(14,6,#,3)", "3"),
++    ]
++    .iter()
++    .enumerate()
++    {
++        let cell = format!("A{}", index + 1);
++        model._set(&cell, &format!("={}", formula.replace('#', area)));
++        model.evaluate();
++        assert_eq!(model._get_text(&cell), *expected, "{formula}");
++    }
++}
++
++// What is left out is on record: a spill into it restarts the pass.
++#[test]
++fn a_spill_into_rows_left_out_restarts_the_anchor_that_summed_them() {
++    let mut model = new_empty_model();
++    model._set("A1", "=SEQUENCE(1,1,SUM(D1:D5000))");
++    model._set("B1", "=SEQUENCE(1,1,SUM(D1:E5000))");
++    model._set("D5000", "1000");
++    model._set("D40", "=SEQUENCE(5)");
++    model.evaluate();
++    assert_eq!(model._get_text("A1"), "1015");
++    assert_eq!(model._get_text("B1"), "1015");
++    assert_eq!(super::oracle::violations(&mut model), Vec::<String>::new());
++    // few records: not one for each place
++    assert!(model.evaluation.seen.len() < 100);
++    model.evaluate();
++    assert_eq!(model._get_text("A1"), "1015");
++    assert_eq!(restarts(&model), 0);
++}
 diff --git a/base/src/test/engineering/test_convert.rs b/base/src/test/engineering/test_convert.rs
 index 395d5d3..c7b0947 100644
 --- a/base/src/test/engineering/test_convert.rs
@@ -14613,18 +14897,10 @@ index d60d88a..8cd7d8c 100644
  
  #[test]
 diff --git a/base/src/test/user_model/mod.rs b/base/src/test/user_model/mod.rs
-index 1fc0523..c7bbeca 100644
+index 1fc0523..7ba29e5 100644
 --- a/base/src/test/user_model/mod.rs
 +++ b/base/src/test/user_model/mod.rs
-@@ -7,6 +7,7 @@ mod test_autofill_merged_cells;
- mod test_autofill_rows;
- mod test_batch_row_column_diff;
- mod test_border;
-+mod test_whole_sheet;
- mod test_cells_block;
- mod test_clear_cells;
- mod test_column_style;
-@@ -25,6 +26,7 @@ mod test_general;
+@@ -25,6 +25,7 @@ mod test_general;
  mod test_grid_lines;
  mod test_hidden_columns;
  mod test_hidden_selection;
@@ -14632,7 +14908,7 @@ index 1fc0523..c7bbeca 100644
  mod test_keyboard_navigation;
  mod test_keyboard_to_edge;
  mod test_language_switch;
-@@ -47,6 +49,7 @@ mod test_sheet_state;
+@@ -47,10 +48,12 @@ mod test_sheet_state;
  mod test_sheets_undo_redo;
  mod test_styles;
  mod test_to_from_bytes;
@@ -14640,6 +14916,11 @@ index 1fc0523..c7bbeca 100644
  mod test_undo_delete_formulas;
  mod test_undo_redo;
  mod test_user_input_dates_quote;
+ mod test_view;
++mod test_whole_sheet;
+ mod test_window_size;
+ mod themes;
+ mod util;
 diff --git a/base/src/test/user_model/test_autofill_rows.rs b/base/src/test/user_model/test_autofill_rows.rs
 index 50779c3..576ee7b 100644
 --- a/base/src/test/user_model/test_autofill_rows.rs
@@ -15112,6 +15393,102 @@ index 0000000..a0985d2
 +    assert_eq!(text(1, 1), "\"Yes\" he said");
 +    assert_eq!((text(2, 1), text(2, 2)), ("\"open".into(), "x".into()));
 +}
+diff --git a/base/src/test/user_model/test_paste_csv.rs b/base/src/test/user_model/test_paste_csv.rs
+index ebf7f96..76f5f8e 100644
+--- a/base/src/test/user_model/test_paste_csv.rs
++++ b/base/src/test/user_model/test_paste_csv.rs
+@@ -1,5 +1,6 @@
+ #![allow(clippy::unwrap_used)]
+ 
++use crate::constants::{LAST_COLUMN, LAST_ROW};
+ use crate::expressions::types::Area;
+ use crate::test::user_model::util::new_empty_user_model;
+ 
+@@ -168,7 +169,7 @@ fn copy_paste_internal() {
+     let copy = model.copy_to_clipboard().unwrap();
+     assert_eq!(
+         copy.csv,
+-        "42\t127\n\"A season of faith\t \"\"perfection\"\"\""
++        "42\t127\n\"A season of faith\t \"\"perfection\"\"\"\t"
+     );
+     assert_eq!(copy.range, (1, 1, 2, 2));
+ 
+@@ -209,3 +210,75 @@ fn copy_paste_internal() {
+     let style_d4 = model.get_cell_style(0, 4, 4).unwrap();
+     assert!(style_d4.font.b);
+ }
++
++#[test]
++fn the_text_of_a_copy_is_exact() {
++    let mut model = new_empty_user_model();
++    model.set_user_input(0, 1, 2, "x").unwrap();
++    model.set_user_input(0, 3, 1, "5\" pipe").unwrap();
++    model.set_user_input(0, 3, 2, "\"q\"").unwrap();
++    model.set_user_input(0, 4, 2, "two\nlines").unwrap();
++    // an empty corner stays, and so do empty places at the end
++    model.set_selected_range(1, 1, 4, 3).unwrap();
++    model.set_user_input(0, 9, 3, "far").unwrap();
++    let copy = model.copy_to_clipboard().unwrap();
++    assert_eq!(
++        copy.csv,
++        "\tx\t\n\t\t\n5\" pipe\t\"\"\"q\"\"\"\t\n\t\"two\nlines\"\t"
++    );
++    // and it is read the way it is written, wherever the cursor is
++    let area = |row, column| Area {
++        sheet: 0,
++        row,
++        column,
++        width: 1,
++        height: 1,
++    };
++    model.paste_csv_string(&area(11, 5), &copy.csv).unwrap();
++    for (row, column, expected) in [
++        (11, 5, ""),
++        (11, 6, "x"),
++        (13, 5, "5\" pipe"),
++        (13, 6, "\"q\""),
++        (14, 6, "two\nlines"),
++    ] {
++        assert_eq!(model.get_cell_content(0, row, column).unwrap(), expected);
++    }
++}
++
++#[test]
++fn nothing_changes_without_enough_room() {
++    let mut model = new_empty_user_model();
++    model.set_user_input(0, 1, 1, "1").unwrap();
++    model.set_user_input(0, 2, 2, "2").unwrap();
++    model.set_selected_range(1, 1, 2, 2).unwrap();
++    let copy = model.copy_to_clipboard().unwrap();
++    for (row, column) in [(LAST_ROW, 1), (1, LAST_COLUMN)] {
++        model.set_selected_cell(row, column).unwrap();
++        assert!(model
++            .paste_from_clipboard(0, copy.range, &copy.data, false)
++            .is_err());
++        let area = Area {
++            sheet: 0,
++            row,
++            column,
++            width: 1,
++            height: 1,
++        };
++        assert!(model.paste_csv_string(&area, "a\tb\nc\td").is_err());
++        if (row, column) != (1, 1) {
++            assert_eq!(model.get_cell_content(0, row, column).unwrap(), "");
++        }
++    }
++    // it fits exactly
++    model
++        .set_selected_cell(LAST_ROW - 1, LAST_COLUMN - 1)
++        .unwrap();
++    model
++        .paste_from_clipboard(0, copy.range, &copy.data, false)
++        .unwrap();
++    assert_eq!(
++        model.get_cell_content(0, LAST_ROW, LAST_COLUMN).unwrap(),
++        "2"
++    );
++}
 diff --git a/base/src/test/user_model/test_tools.rs b/base/src/test/user_model/test_tools.rs
 new file mode 100644
 index 0000000..e5dbdae
@@ -15373,10 +15750,10 @@ index 0000000..e5dbdae
 +}
 diff --git a/base/src/test/user_model/test_whole_sheet.rs b/base/src/test/user_model/test_whole_sheet.rs
 new file mode 100644
-index 0000000..a0ed589
+index 0000000..bd608cb
 --- /dev/null
 +++ b/base/src/test/user_model/test_whole_sheet.rs
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,304 @@
 +#![allow(clippy::unwrap_used)]
 +//! What is done to whole columns, rows and sheets must not touch each of their cells.
 +
@@ -15563,6 +15940,123 @@ index 0000000..a0ed589
 +        model.undo().unwrap();
 +    }
 +    assert!(!bold(&model, 1, 1));
++}
++
++#[test]
++fn copies_only_what_is_there() {
++    let mut model = new_empty_user_model();
++    model.set_user_input(0, 1, 1, "1").unwrap();
++    model.set_user_input(0, 3, 2, "=A1*2").unwrap();
++    // something at the very end, so that all rows are used
++    model.set_user_input(0, LAST_ROW, 2, "end").unwrap();
++    model.set_user_input(0, 2, 6, "goes").unwrap();
++    model
++        .update_range_style(&columns(5, 1), "font.b", "true")
++        .unwrap();
++    model.set_selected_cell(1, 1).unwrap();
++    model.set_selected_range(1, 1, LAST_ROW, 2).unwrap();
++    let c = model.copy_to_clipboard().unwrap();
++    assert_eq!(c.range, (1, 1, LAST_ROW, 2));
++    model.set_selected_cell(1, 5).unwrap();
++    model
++        .paste_from_clipboard(c.sheet, c.range, &c.data, false)
++        .unwrap();
++    let shown = |m: &UserModel, row, column| m.get_formatted_cell_value(0, row, column).unwrap();
++    assert_eq!(
++        (shown(&model, 1, 5), shown(&model, 3, 6)),
++        ("1".into(), "2".into())
++    );
++    assert_eq!(
++        (shown(&model, 2, 6), shown(&model, LAST_ROW, 6)),
++        (String::new(), "end".into())
++    );
++    // what was copied was not bold; where nothing was, a column keeps its look
++    assert!(!bold(&model, 1, 5) && bold(&model, 2, 5) && bold(&model, 500, 5));
++    model.undo().unwrap();
++    assert_eq!(
++        (shown(&model, 1, 5), shown(&model, 2, 6)),
++        (String::new(), "goes".into())
++    );
++    assert!(bold(&model, 1, 5) && bold(&model, 500, 5));
++    assert_eq!(count(&model), 4);
++}
++
++#[test]
++fn a_large_copy_has_only_the_cells_that_are_there() {
++    let mut model = new_empty_user_model();
++    let everything = columns(1, LAST_COLUMN);
++    model
++        .update_range_style(&everything, "font.b", "true")
++        .unwrap();
++    model.set_user_input(0, 1, 1, "1").unwrap();
++    model.set_user_input(0, LAST_ROW, 100, "end").unwrap();
++    model.set_selected_cell(1, 1).unwrap();
++    model
++        .set_selected_range(1, 1, LAST_ROW, LAST_COLUMN)
++        .unwrap();
++    let c = model.copy_to_clipboard().unwrap();
++    assert_eq!(c.range, (1, 1, LAST_ROW, 100));
++    assert_eq!(c.data.values().map(|row| row.len()).sum::<usize>(), 2);
++    model
++        .paste_from_clipboard(c.sheet, c.range, &c.data, false)
++        .unwrap();
++    assert_eq!(count(&model), 2);
++    model.new_sheet().unwrap();
++    model
++        .paste_from_clipboard(c.sheet, c.range, &c.data, false)
++        .unwrap();
++    assert_eq!(
++        model.get_formatted_cell_value(1, LAST_ROW, 100).unwrap(),
++        "end"
++    );
++    model.undo().unwrap();
++    // an ordinary one takes the look of empty places along
++    model.set_selected_sheet(0).unwrap();
++    model.set_selected_cell(1, 1).unwrap();
++    model.set_selected_range(1, 1, 2, 2).unwrap();
++    let c = model.copy_to_clipboard().unwrap();
++    assert_eq!(c.data.values().map(|row| row.len()).sum::<usize>(), 4);
++    model.set_selected_sheet(1).unwrap();
++    model
++        .paste_from_clipboard(c.sheet, c.range, &c.data, false)
++        .unwrap();
++    assert!(model.get_cell_style(1, 2, 2).unwrap().font.b);
++    assert!(!model.get_cell_style(1, 3, 2).unwrap().font.b);
++}
++
++#[test]
++fn sums_of_everything() {
++    let mut model = new_empty_user_model();
++    let summary = |model: &UserModel| {
++        let s = model.get_summary(&ALL).unwrap();
++        (s.count, s.numbers, s.sum, s.min, s.max)
++    };
++    assert_eq!(summary(&model).0, 0);
++    for (row, column, value) in [
++        (1, 1, "3"),
++        (2, 1, "text"),
++        (3, 4, "=A1*2"),
++        (4, 4, "=\"\""),
++        (5, 5, "TRUE"),
++        (6, 5, "=1/0"),
++        (7, 7, "100"),
++        (LAST_ROW, LAST_COLUMN, "-1"),
++    ] {
++        model.set_user_input(0, row, column, value).unwrap();
++    }
++    assert_eq!(summary(&model), (7, 4, 108.0, -1.0, 100.0));
++    // what is hidden does not count
++    model.set_rows_hidden(0, 7, 7, true).unwrap();
++    assert_eq!(summary(&model), (6, 3, 8.0, -1.0, 6.0));
++    let part = Area {
++        sheet: 0,
++        row: 1,
++        column: 1,
++        width: 4,
++        height: 3,
++    };
++    let s = model.get_summary(&part).unwrap();
++    assert_eq!((s.count, s.numbers, s.sum), (3, 2, 9.0));
 +}
 diff --git a/base/src/tz/local_tz.rs b/base/src/tz/local_tz.rs
 new file mode 100644
@@ -16542,10 +17036,10 @@ index 5b48641..c058f59 100644
  
          self.push_diff_list(diff_list);
 diff --git a/base/src/user_model/clipboard.rs b/base/src/user_model/clipboard.rs
-index 0e094de..b0ced42 100644
+index 0e094de..4483919 100644
 --- a/base/src/user_model/clipboard.rs
 +++ b/base/src/user_model/clipboard.rs
-@@ -1,12 +1,9 @@
+@@ -1,16 +1,14 @@
  #![deny(missing_docs)]
  
  use std::borrow::Cow;
@@ -16553,17 +17047,63 @@ index 0e094de..b0ced42 100644
 -    collections::{HashMap, HashSet},
 -    io::Cursor,
 -};
-+use std::collections::{HashMap, HashSet};
++use std::collections::{BTreeSet, HashMap, HashSet};
++use std::sync::Arc;
  
 -use csv::{ReaderBuilder, WriterBuilder};
-+use csv::WriterBuilder;
  use serde::{Deserialize, Serialize};
  
  use crate::{
-@@ -38,12 +35,69 @@ pub struct ClipboardCell {
+     cf_types::ConditionalFormatting,
++    constants::{LAST_COLUMN, LAST_ROW},
+     expressions::types::{Area, CellReferenceIndex},
+     model::{CellStructure, DefinedNameEntry},
+     types::{ArrayKind, Cell, Link, MergedCell, Style},
+@@ -22,7 +20,17 @@ use crate::user_model::history::Diff;
+ const PARTIAL_MERGE_PASTE_ERROR: &str =
+     "Cannot paste: a merged cell partially overlaps the paste area";
+ 
+-/// Data for the clipboard
++const NO_ROOM_ERROR: &str = "Cannot paste: there is not enough room below or to the right";
++
++/// In a very large area only the cells that are there are copied and pasted. In others an
++/// empty place takes the look of its row or column along: a million of them, in a sheet
++/// that is bold from end to end, would be a million cells.
++fn is_very_large(width: i32, height: i32) -> bool {
++    i64::from(width) * i64::from(height) > 300_000
++}
++
++/// Data for the clipboard, by row and column. Cells that were not there and look like any
++/// other are left out.
+ pub type ClipboardData = HashMap<i32, HashMap<i32, ClipboardCell>>;
+ 
+ pub type ClipboardTuple = (i32, i32, i32, i32);
+@@ -31,19 +39,108 @@ pub type ClipboardTuple = (i32, i32, i32, i32);
+ pub struct ClipboardCell {
+     text: String,
+     is_spill: bool,
+-    style: Style,
++    // (most cells share theirs with many others)
++    #[serde(with = "shared")]
++    style: Arc<Style>,
+     // the link attached to the cell, if any (`default` keeps older clipboard
+     // payloads without the field deserializable)
+     #[serde(default)]
      link: Option<Link>,
  }
  
++mod shared {
++    use super::{Arc, Style};
++    use serde::{Deserialize, Deserializer, Serialize, Serializer};
++
++    pub(super) fn serialize<S: Serializer>(style: &Arc<Style>, to: S) -> Result<S::Ok, S::Error> {
++        style.as_ref().serialize(to)
++    }
++    pub(super) fn deserialize<'d, D: Deserializer<'d>>(from: D) -> Result<Arc<Style>, D::Error> {
++        Style::deserialize(from).map(Arc::new)
++    }
++}
++
 +/// What was copied from a sheet
  #[derive(Serialize, Deserialize)]
  pub struct Clipboard {
@@ -16579,6 +17119,24 @@ index 0e094de..b0ced42 100644
 +    pub sheet: u32,
 +    /// Where they were on it: first row, first column, last row, last column
 +    pub range: (i32, i32, i32, i32),
++}
++
++/// Adds a row to the text of a copy: values with tabs between them. One with a tab or a line
++/// break in it is put between quotes, and one that begins with a quote, which would be taken
++/// for that. (This is what other programs write and expect.)
++fn write_record<'t>(text: &mut String, values: impl Iterator<Item = &'t str>) {
++    for (index, value) in values.enumerate() {
++        if index > 0 {
++            text.push('\t');
++        }
++        if value.contains(['\t', '\n', '\r']) || value.starts_with('"') {
++            text.push('"');
++            text.push_str(&value.replace('"', "\"\""));
++            text.push('"');
++        } else {
++            text.push_str(value);
++        }
++    }
 +}
 +
 +/// The value at the start of `text` if it is between quotes, and what comes after
@@ -16603,7 +17161,7 @@ index 0e094de..b0ced42 100644
 +}
 +
 +/// The rows and values of text from the clipboard: values are separated by tabs,
-+/// and one with a tab, a line break or a quote in it is between quotes. Rows need
++/// and one with a tab or a line break in it is between quotes. Rows need
 +/// not be of the same length, and an empty line is a row without values.
 +fn records_of(mut text: &str) -> Vec<Vec<String>> {
 +    let mut records = Vec::new();
@@ -16634,16 +17192,309 @@ index 0e094de..b0ced42 100644
  }
  
  impl<'a> UserModel<'a> {
-@@ -147,7 +201,7 @@ impl<'a> UserModel<'a> {
-             let mut text_row = Vec::new();
+@@ -135,20 +232,65 @@ impl<'a> UserModel<'a> {
+     pub fn copy_to_clipboard(&self) -> Result<Clipboard, String> {
+         let selected_area = self.get_selected_view();
+         let sheet = selected_area.sheet;
+-        let mut wtr = WriterBuilder::new().delimiter(b'\t').from_writer(vec![]);
++        let worksheet = self.model.workbook.worksheet(sheet)?;
+ 
+         let mut data = HashMap::new();
++        let mut csv = String::new();
+         let [row_start, column_start, row_end, column_end] = selected_area.range;
+-        let dimension = self.model.workbook.worksheet(sheet)?.dimension();
++        let dimension = worksheet.dimension();
+         let row_end = row_end.min(dimension.max_row).max(row_start);
+         let column_end = column_end.min(dimension.max_column).max(column_start);
++        let mut styles: HashMap<i32, Arc<Style>> = HashMap::new();
++        // Rows with nothing in them and without a look of their own are passed over
++        let only_cells = is_very_large(column_end - column_start + 1, row_end - row_start + 1);
++        let are_columns_plain = only_cells
++            || !worksheet
++                .cols
++                .iter()
++                .any(|c| c.style.unwrap_or(0) != 0 && c.min <= column_end && column_start <= c.max);
++        let styled_rows = worksheet
++            .rows
++            .iter()
++            .filter(|r| !only_cells && r.custom_format && r.s != 0);
++        let mut other_rows: HashSet<i32> = styled_rows.map(|r| r.r).collect();
++        other_rows.extend(worksheet.links.keys().map(|(row, _)| row));
++        let mut text_row = Vec::new();
+         for row in row_start..=row_end {
++            if row > row_start {
++                csv.push('\n');
++            }
++            if are_columns_plain
++                && !other_rows.contains(&row)
++                && worksheet
++                    .sheet_data
++                    .cells_in_row_between(row, column_start, column_end)
++                    .next()
++                    .is_none()
++            {
++                csv.extend((column_start..column_end).map(|_| '\t'));
++                continue;
++            }
+             let mut data_row = HashMap::new();
+-            let mut text_row = Vec::new();
++            text_row.clear();
              for column in column_start..=column_end {
++                let number = self.model.get_cell_style_index(sheet, row, column)?;
++                if (number == 0 || only_cells)
++                    && worksheet.cell(row, column).is_none()
++                    && !worksheet.links.contains_key(&(row, column))
++                {
++                    text_row.push(String::new());
++                    continue;
++                }
                  let text = self.get_formatted_cell_value(sheet, row, column)?;
 -                let content = self.get_cell_content(sheet, row, column)?;
+-                let style = self.model.get_style_for_cell(sheet, row, column)?;
 +                let content = self.model.get_cell_content_to_copy(sheet, row, column)?;
-                 let style = self.model.get_style_for_cell(sheet, row, column)?;
++                let style = match styles.get(&number) {
++                    Some(style) => style.clone(),
++                    None => {
++                        let style = Arc::new(self.model.workbook.styles.get_style(number)?);
++                        styles.insert(number, style.clone());
++                        style
++                    }
++                };
                  let is_spill = matches!(
                      self.model.get_cell_structure(sheet, row, column)?,
-@@ -452,7 +506,10 @@ impl<'a> UserModel<'a> {
+                     CellStructure::SpillArray { .. } | CellStructure::SpillDynamic { .. }
+@@ -165,19 +307,12 @@ impl<'a> UserModel<'a> {
+                 );
+                 text_row.push(text);
+             }
+-            wtr.write_record(text_row)
+-                .map_err(|e| format!("Error while processing csv: {e}"))?;
++            write_record(&mut csv, text_row.iter().map(String::as_str));
+             data.insert(row, data_row);
+         }
+ 
+-        let csv = String::from_utf8(
+-            wtr.into_inner()
+-                .map_err(|e| format!("Processing error: '{e}'"))?,
+-        )
+-        .map_err(|e| format!("Error converting from utf8: '{e}'"))?;
+-
+         Ok(Clipboard {
+-            csv: csv.trim().to_string(),
++            csv,
+             data,
+             sheet,
+             range: (row_start, column_start, row_end, column_end),
+@@ -200,8 +335,11 @@ impl<'a> UserModel<'a> {
+         // Paste is anchored at the selected cell (the range is normalized, so
+         // its start corner is not necessarily where the selection began)
+         let (selected_row, selected_column) = (view.row, view.column);
+-        let mut max_row = selected_row;
+-        let mut max_column = selected_column;
++        let max_row = selected_row + source_last_row - source_first_row;
++        let max_column = selected_column + source_last_column - source_first_column;
++        if max_row > LAST_ROW || max_column > LAST_COLUMN {
++            return Err(NO_ROOM_ERROR.to_string());
++        }
+         let area = &Area {
+             sheet,
+             row: source_first_row,
+@@ -254,24 +392,25 @@ impl<'a> UserModel<'a> {
+         for (source_row, data_row) in clipboard {
+             let delta_row = source_row - source_first_row;
+             let target_row = selected_row + delta_row;
+-            max_row = max_row.max(target_row);
+             for (source_column, value) in data_row {
+                 let delta_column = source_column - source_first_column;
+                 let target_column = selected_column + delta_column;
+-                max_column = max_column.max(target_column);
+ 
+                 if value.is_spill {
+                     // Spill cells carry no formula/value, but their style should still be copied.
+-                    let old_style =
+-                        self.model
+-                            .get_cell_style_or_none(sheet, target_row, target_column)?;
++                    let old_style = self
++                        .model
++                        .workbook
++                        .worksheet(sheet)?
++                        .cell(target_row, target_column)
++                        .map(|cell| cell.get_style());
+                     changes.push((
+                         target_row,
+                         target_column,
+                         None,
+                         old_style,
+                         None,
+-                        value.style.clone(),
++                        &value.style,
+                     ));
+                     seen_cells.insert((target_row, target_column));
+                     continue;
+@@ -307,46 +446,106 @@ impl<'a> UserModel<'a> {
+                     .cell(target_row, target_column)
+                     .map(Cow::into_owned);
+ 
+-                let old_style =
+-                    self.model
+-                        .get_cell_style_or_none(sheet, target_row, target_column)?;
++                let old_style = old_value.as_ref().map(|cell| cell.get_style());
+                 changes.push((
+                     target_row,
+                     target_column,
+-                    old_value.clone(),
+-                    old_style.clone(),
+-                    Some(new_value.clone()),
+-                    value.style.clone(),
++                    old_value,
++                    old_style,
++                    Some(new_value),
++                    &value.style,
+                 ));
+                 seen_cells.insert((target_row, target_column));
+             }
+         }
++        // What is in places for which nothing was copied goes
++        let mut gone = self.cells_with_contents(target_area)?;
++        gone.retain(|(row, column, _)| !seen_cells.contains(&(*row, *column)));
+         // Clearing the target area also removes its links: capture them for undo
+-        diff_list.extend(self.range_link_diffs(target_area)?);
++        let link_diffs = self.range_link_diffs(target_area)?;
+         // clear the whole area (this resets array formulas)
+-        self.model.range_clear_contents(target_area)?;
++        self.model.range_clear_all(target_area)?;
++        if !gone.is_empty() {
++            diff_list.push(Diff::RangeClearAll {
++                sheet,
++                row: target_area.row,
++                column: target_area.column,
++                width: target_area.width,
++                height: target_area.height,
++                old_value: gone,
++            });
++        }
++        diff_list.extend(link_diffs);
+         // set the new values and styles
++        let mut numbers: HashMap<*const Style, i32> = HashMap::new();
++        let mut restyled = Vec::with_capacity(changes.len());
+         for (target_row, target_column, old_value, old_style, new_value, style) in changes {
+-            if let Some(ref v) = new_value {
+-                self.model
+-                    .set_user_input(sheet, target_row, target_column, v.clone())?;
+-                diff_list.push(Diff::SetCellValue {
+-                    sheet,
+-                    row: target_row,
+-                    column: target_column,
+-                    new_value: v.clone(),
+-                    old_value: Box::new(old_value),
+-                });
++            if let Some(v) = new_value {
++                if !v.is_empty() || old_value.is_some() {
++                    if !v.is_empty() {
++                        self.model
++                            .set_user_input(sheet, target_row, target_column, v.clone())?;
++                    }
++                    diff_list.push(Diff::SetCellValue {
++                        sheet,
++                        row: target_row,
++                        column: target_column,
++                        new_value: v,
++                        old_value: Box::new(old_value),
++                    });
++                }
+             }
+-            self.model
+-                .set_cell_style(sheet, target_row, target_column, &style)?;
+-
+-            diff_list.push(Diff::SetCellStyle {
++            let style = *numbers
++                .entry(Arc::as_ptr(style))
++                .or_insert_with(|| self.model.workbook.styles.get_style_index_or_create(style));
++            self.model.workbook.worksheet_mut(sheet)?.set_cell_style(
++                target_row,
++                target_column,
++                style,
++            )?;
++            restyled.push((target_row, target_column, old_style, style));
++        }
++        // (what was left out has no look, also where its new row or column has one)
++        let worksheet = self.model.workbook.worksheet(sheet)?;
++        let mut styled_columns = Vec::new();
++        for c in &worksheet.cols {
++            if c.style.unwrap_or(0) != 0 {
++                styled_columns.extend(c.min.max(selected_column)..=c.max.min(max_column));
++            }
++        }
++        let styled_rows: HashSet<i32> = worksheet
++            .rows
++            .iter()
++            .filter(|r| r.custom_format && r.s != 0)
++            .map(|r| r.r)
++            .collect();
++        let all_columns: Vec<i32> = (selected_column..=max_column).collect();
++        if !(styled_columns.is_empty() && styled_rows.is_empty())
++            && !is_very_large(target_area.width, target_area.height)
++        {
++            for row in selected_row..=max_row {
++                let columns = if styled_rows.contains(&row) {
++                    &all_columns
++                } else {
++                    &styled_columns
++                };
++                for &column in columns {
++                    if !seen_cells.contains(&(row, column))
++                        && self.model.get_cell_style_index(sheet, row, column)? != 0
++                    {
++                        let worksheet = self.model.workbook.worksheet_mut(sheet)?;
++                        worksheet.set_cell_style(row, column, 0)?;
++                        restyled.push((row, column, None, 0));
++                    }
++                }
++            }
++        }
++        if !restyled.is_empty() {
++            diff_list.push(Diff::Restyle {
+                 sheet,
+-                row: target_row,
+-                column: target_column,
+-                old_value: Box::new(old_style),
+-                new_value: Box::new(style),
++                cells: restyled,
++                rows: Vec::new(),
++                columns: None,
+             });
+         }
+         // Paste the links of the copied cells. This runs after the values are
+@@ -434,8 +633,26 @@ impl<'a> UserModel<'a> {
+                     });
+                 }
+             }
+-            for row in source_first_row..=source_last_row {
+-                for column in source_first_column..=source_last_column {
++            // only what is there has to go
++            let source = Area {
++                sheet: source_sheet,
++                ..*area
++            };
++            let mut places: BTreeSet<(i32, i32)> = self.cells_in(&source)?.into_iter().collect();
++            places.extend(
++                self.model
++                    .workbook
++                    .worksheet(source_sheet)?
++                    .links
++                    .keys()
++                    .filter(|(row, column)| {
++                        (source_first_row..=source_last_row).contains(row)
++                            && (source_first_column..=source_last_column).contains(column)
++                    }),
++            );
++            let mut restyled = Vec::new();
++            for (row, column) in places {
++                {
+                     if (source_sheet == sheet) && seen_cells.contains(&(row, column)) {
+                         continue;
+                     }
+@@ -452,7 +669,10 @@ impl<'a> UserModel<'a> {
                          column,
                          width: 1,
                          height: 1,
@@ -16655,7 +17506,42 @@ index 0e094de..b0ced42 100644
                      });
  
                      // a cut also moves the link away from the source cell
-@@ -745,18 +802,8 @@ impl<'a> UserModel<'a> {
+@@ -500,21 +720,21 @@ impl<'a> UserModel<'a> {
+                         };
+                         self.model.range_clear_contents(&area)?;
+                     }
+-                    let old_style = self
+-                        .model
+-                        .get_cell_style_or_none(source_sheet, row, column)?;
+-                    let default_style = Style::default();
+-                    self.model
+-                        .set_cell_style(source_sheet, row, column, &default_style)?;
+-                    diff_list.push(Diff::SetCellStyle {
+-                        sheet: source_sheet,
+-                        row,
+-                        column,
+-                        old_value: Box::new(old_style),
+-                        new_value: Box::new(default_style),
+-                    });
++                    let worksheet = self.model.workbook.worksheet_mut(source_sheet)?;
++                    if let Some(old) = worksheet.cell(row, column).map(|cell| cell.get_style()) {
++                        worksheet.set_cell_style(row, column, 0)?;
++                        restyled.push((row, column, Some(old), 0));
++                    }
+                 }
+             }
++            if !restyled.is_empty() {
++                diff_list.push(Diff::Restyle {
++                    sheet: source_sheet,
++                    cells: restyled,
++                    rows: Vec::new(),
++                    columns: None,
++                });
++            }
+             // Update external formulas that reference cells in the moved area.
+             // source_sheet is used here (not `sheet`) so cross-sheet paste works.
+             let ext_area = Area {
+@@ -745,21 +965,16 @@ impl<'a> UserModel<'a> {
          let sheet = area.sheet;
  
          // First pass: parse all records so we know the full extent before touching any cells.
@@ -16676,7 +17562,15 @@ index 0e094de..b0ced42 100644
          if records.is_empty() {
              return Ok(());
          }
-@@ -796,6 +843,7 @@ impl<'a> UserModel<'a> {
++        if records.len() > (LAST_ROW - area.row + 1) as usize
++            || max_width > LAST_COLUMN - area.column + 1
++        {
++            return Err(NO_ROOM_ERROR.to_string());
++        }
+ 
+         // Check whether any static array formula would be partially overwritten.
+         let paste_area = Area {
+@@ -796,6 +1011,7 @@ impl<'a> UserModel<'a> {
          for row_data in &records {
              let mut column = area.column;
              for value in row_data {
@@ -16684,8 +17578,16 @@ index 0e094de..b0ced42 100644
                  let old_value = old_values.remove(&(row, column)).unwrap_or(None);
                  diff_list.push(Diff::SetCellValue {
                      sheet,
+@@ -819,6 +1035,7 @@ impl<'a> UserModel<'a> {
+         }
+         self.push_diff_list(diff_list);
+         // select the pasted area
++        self.set_selected_cell(area.row, area.column)?;
+         self.set_selected_range(area.row, area.column, row - 1, last_column)?;
+         self.evaluate_if_not_paused();
+         Ok(())
 diff --git a/base/src/user_model/common.rs b/base/src/user_model/common.rs
-index 1d489cd..9b76474 100644
+index 1d489cd..f0dfe6c 100644
 --- a/base/src/user_model/common.rs
 +++ b/base/src/user_model/common.rs
 @@ -10,7 +10,7 @@ use crate::{
@@ -16876,7 +17778,7 @@ index 1d489cd..9b76474 100644
          self.set_selected_sheet(new_index)?;
          self.push_diff_list(vec![Diff::DuplicateSheet {
              source_index: sheet,
-@@ -800,73 +858,54 @@ impl<'a> UserModel<'a> {
+@@ -800,73 +858,57 @@ impl<'a> UserModel<'a> {
      /// See also:
      /// * [Model::range_clear_all]
      pub fn range_clear_all(&mut self, range: &Area) -> Result<(), String> {
@@ -16929,7 +17831,10 @@ index 1d489cd..9b76474 100644
  
 +    /// The cells of an area that are there: only they can be cleared, and have to be kept
 +    /// for undoing it.
-+    fn cells_with_contents(&self, range: &Area) -> Result<Vec<(i32, i32, Cell)>, String> {
++    pub(super) fn cells_with_contents(
++        &self,
++        range: &Area,
++    ) -> Result<Vec<(i32, i32, Cell)>, String> {
 +        let cells = self.cells_in(range)?;
 +        let worksheet = self.model.workbook.worksheet(range.sheet)?;
 +        Ok(cells
@@ -16972,7 +17877,7 @@ index 1d489cd..9b76474 100644
              row: range.row,
              column: range.column,
              width: range.width,
-@@ -901,192 +940,13 @@ impl<'a> UserModel<'a> {
+@@ -901,192 +943,13 @@ impl<'a> UserModel<'a> {
          Ok(diffs)
      }
  
@@ -17166,7 +18071,7 @@ index 1d489cd..9b76474 100644
          self.push_diff_list(diff_list);
          Ok(())
      }
-@@ -1106,10 +966,12 @@ impl<'a> UserModel<'a> {
+@@ -1106,10 +969,12 @@ impl<'a> UserModel<'a> {
      /// See also [`Model::insert_rows`].
      pub fn insert_rows(&mut self, sheet: u32, row: i32, row_count: i32) -> Result<(), String> {
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -17179,7 +18084,7 @@ index 1d489cd..9b76474 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::InsertRows {
              sheet,
-@@ -1140,10 +1002,12 @@ impl<'a> UserModel<'a> {
+@@ -1140,10 +1005,12 @@ impl<'a> UserModel<'a> {
          column_count: i32,
      ) -> Result<(), String> {
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -17192,7 +18097,7 @@ index 1d489cd..9b76474 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::InsertColumns {
              sheet,
-@@ -1207,10 +1071,14 @@ impl<'a> UserModel<'a> {
+@@ -1207,10 +1074,14 @@ impl<'a> UserModel<'a> {
          })?;
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -17207,7 +18112,7 @@ index 1d489cd..9b76474 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.extend(link_diffs);
          diff_list.push(Diff::DeleteRows {
-@@ -1290,12 +1158,16 @@ impl<'a> UserModel<'a> {
+@@ -1290,12 +1161,16 @@ impl<'a> UserModel<'a> {
          })?;
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -17224,7 +18129,7 @@ index 1d489cd..9b76474 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.extend(link_diffs);
          diff_list.push(Diff::DeleteColumns {
-@@ -1339,11 +1211,31 @@ impl<'a> UserModel<'a> {
+@@ -1339,11 +1214,31 @@ impl<'a> UserModel<'a> {
          }
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -17256,7 +18161,7 @@ index 1d489cd..9b76474 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::MoveColumns {
              sheet,
-@@ -1384,11 +1276,31 @@ impl<'a> UserModel<'a> {
+@@ -1384,11 +1279,31 @@ impl<'a> UserModel<'a> {
          }
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -17288,7 +18193,7 @@ index 1d489cd..9b76474 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::MoveRows {
              sheet,
-@@ -1644,33 +1556,6 @@ impl<'a> UserModel<'a> {
+@@ -1644,33 +1559,6 @@ impl<'a> UserModel<'a> {
      }
  
      // Updates the style of a cell, adding the new style to the diff list
@@ -17322,7 +18227,7 @@ index 1d489cd..9b76474 100644
      /// Updates the range with a cell style.
      /// See also:
      /// * [Model::set_cell_style]
-@@ -1680,130 +1565,8 @@ impl<'a> UserModel<'a> {
+@@ -1680,130 +1568,7 @@ impl<'a> UserModel<'a> {
          style_path: &str,
          value: &str,
      ) -> Result<(), String> {
@@ -17450,12 +18355,11 @@ index 1d489cd..9b76474 100644
 -                }
 -            }
 -        }
-+        let diff_list =
-+            self.restyle(range, &|style, _| update_style(style, style_path, value))?;
++        let diff_list = self.restyle(range, &|style, _| update_style(style, style_path, value))?;
          self.push_diff_list(diff_list);
          Ok(())
      }
-@@ -2472,6 +2235,61 @@ impl<'a> UserModel<'a> {
+@@ -2472,6 +2237,61 @@ impl<'a> UserModel<'a> {
          }
      }
  
@@ -17517,7 +18421,7 @@ index 1d489cd..9b76474 100644
      /// Returns a snapshot diff of the autofilter of the sheet when it differs
      /// from `old_auto_filter`, and nothing otherwise.
      ///
-@@ -2496,10 +2314,7 @@ impl<'a> UserModel<'a> {
+@@ -2496,10 +2316,7 @@ impl<'a> UserModel<'a> {
      }
  
      pub(crate) fn push_diff_list(&mut self, diff_list: DiffList) {
@@ -17619,7 +18523,7 @@ index fafd779..0a4483f 100644
      /// autofilter of a sheet. It does not hide, show or move any row.
      SetAutoFilter {
 diff --git a/base/src/user_model/mod.rs b/base/src/user_model/mod.rs
-index df6433c..439ab86 100644
+index df6433c..a6f4a17 100644
 --- a/base/src/user_model/mod.rs
 +++ b/base/src/user_model/mod.rs
 @@ -12,7 +12,10 @@ pub(crate) mod history;
@@ -17640,10 +18544,10 @@ index df6433c..439ab86 100644
 -pub use common::BorderArea;
 +pub use common::{BorderArea, BorderType};
 +pub use structure::StructuralChange;
-+pub use tools::{CellContent, ContentKind, SearchOptions};
++pub use tools::{CellContent, ContentKind, SearchOptions, Summary};
 diff --git a/base/src/user_model/restyle.rs b/base/src/user_model/restyle.rs
 new file mode 100644
-index 0000000..34d8d27
+index 0000000..742c7eb
 --- /dev/null
 +++ b/base/src/user_model/restyle.rs
 @@ -0,0 +1,539 @@
@@ -17716,12 +18620,8 @@ index 0000000..34d8d27
 +fn add(cols: &mut Vec<Col>, new: Col) {
 +    if let Some(last) = cols.last_mut() {
 +        if last.max + 1 == new.min
-+            && (
-+                last.width,
-+                last.custom_width,
-+                last.hidden,
-+                last.style,
-+            ) == (new.width, new.custom_width, new.hidden, new.style)
++            && (last.width, last.custom_width, last.hidden, last.style)
++                == (new.width, new.custom_width, new.hidden, new.style)
 +        {
 +            last.max = new.max;
 +            return;
@@ -17808,18 +18708,18 @@ index 0000000..34d8d27
 +        Ok(changed)
 +    }
 +
-+    /// The cells of an area that are there, row by row
-+    pub(super) fn cells_in(&self, range: &Area) -> Result<Vec<(i32, i32)>, String> {
++    /// The cells of an area that are there, row by row: their rows and columns
++    pub fn cells_in(&self, range: &Area) -> Result<Vec<(i32, i32)>, String> {
 +        let data = &self.model.workbook.worksheet(range.sheet)?.sheet_data;
-+        let (last_row, last_column) = (
-+            range.row + range.height - 1,
-+            range.column + range.width - 1,
-+        );
++        let (last_row, last_column) =
++            (range.row + range.height - 1, range.column + range.width - 1);
 +        let mut cells = Vec::new();
-+        for row in data.rows() {
-+            if row < range.row || row > last_row {
-+                continue;
-+            }
++        let rows = if range.height > 1000 {
++            data.rows_between(range.row, last_row)
++        } else {
++            (range.row..=last_row).collect()
++        };
++        for row in rows {
 +            for (column, _) in data.cells_in_row_between(row, range.column, last_column) {
 +                cells.push((row, column));
 +            }
@@ -17830,10 +18730,8 @@ index 0000000..34d8d27
 +    /// Changes the styles of an area; `make` makes them.
 +    pub(super) fn restyle(&mut self, range: &Area, make: Make) -> Result<Vec<Diff>, String> {
 +        let sheet = range.sheet;
-+        let (last_row, last_column) = (
-+            range.row + range.height - 1,
-+            range.column + range.width - 1,
-+        );
++        let (last_row, last_column) =
++            (range.row + range.height - 1, range.column + range.width - 1);
 +        let whole_columns = range.row == 1 && last_row == LAST_ROW;
 +        let whole_rows = range.column == 1 && last_column == LAST_COLUMN;
 +        let place = |row: i32, column: i32| Place {
@@ -18000,10 +18898,8 @@ index 0000000..34d8d27
 +    /// Takes the styles of an area away.
 +    pub(super) fn unstyle(&mut self, range: &Area) -> Result<Vec<Diff>, String> {
 +        let sheet = range.sheet;
-+        let (last_row, last_column) = (
-+            range.row + range.height - 1,
-+            range.column + range.width - 1,
-+        );
++        let (last_row, last_column) =
++            (range.row + range.height - 1, range.column + range.width - 1);
 +        let whole_columns = range.row == 1 && last_row == LAST_ROW;
 +        let whole_rows = range.column == 1 && last_column == LAST_COLUMN;
 +        if !whole_columns && !whole_rows {
@@ -18070,7 +18966,15 @@ index 0000000..34d8d27
 +                    continue;
 +                }
 +                let style = if inside { None } else { col.style };
-+                add(&mut new, Col { min, max, style, ..col.clone() });
++                add(
++                    &mut new,
++                    Col {
++                        min,
++                        max,
++                        style,
++                        ..col.clone()
++                    },
++                );
 +            }
 +            if new != old {
 +                worksheet.cols = new.clone();
@@ -18924,10 +19828,10 @@ index 0000000..ae51aad
 +}
 diff --git a/base/src/user_model/tools.rs b/base/src/user_model/tools.rs
 new file mode 100644
-index 0000000..2b72bbd
+index 0000000..d2ac262
 --- /dev/null
 +++ b/base/src/user_model/tools.rs
-@@ -0,0 +1,424 @@
+@@ -0,0 +1,484 @@
 +#![allow(missing_docs)]
 +//! What a program needs to sort, filter and search: the block of cells around a
 +//! cell, the values in it, rows in another order, and text found and replaced.
@@ -18966,6 +19870,19 @@ index 0000000..2b72bbd
 +    Text,
 +    Boolean,
 +    Error,
++}
++
++/// What is in an area, in short.
++#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
++pub struct Summary {
++    /// how many cells are not empty
++    pub count: usize,
++    /// how many of them are numbers or dates
++    pub numbers: usize,
++    pub sum: f64,
++    /// (without a number the smallest is larger than the largest)
++    pub min: f64,
++    pub max: f64,
 +}
 +
 +/// How to search.
@@ -19067,7 +19984,16 @@ index 0000000..2b72bbd
 +        row2: i32,
 +    ) -> Result<Vec<CellContent>, String> {
 +        let mut contents = Vec::new();
++        let data = &self.model.workbook.worksheet(sheet)?.sheet_data;
 +        for row in row1..=row2 {
++            if data.cell(row, column).is_none() {
++                contents.push(CellContent {
++                    kind: ContentKind::Empty,
++                    number: 0.0,
++                    text: String::new(),
++                });
++                continue;
++            }
 +            let value = self.model.get_cell_value_by_index(sheet, row, column)?;
 +            let text = self.model.get_formatted_cell_value(sheet, row, column)?;
 +            let (kind, number) = match value {
@@ -19091,6 +20017,44 @@ index 0000000..2b72bbd
 +            contents.push(CellContent { kind, number, text });
 +        }
 +        Ok(contents)
++    }
++
++    /// Counts and adds up what is in an area. Hidden rows are left out.
++    pub fn get_summary(&self, range: &Area) -> Result<Summary, String> {
++        let worksheet = self.model.workbook.worksheet(range.sheet)?;
++        let mut summary = Summary {
++            count: 0,
++            numbers: 0,
++            sum: 0.0,
++            min: f64::INFINITY,
++            max: f64::NEG_INFINITY,
++        };
++        let (last_row, last_column) =
++            (range.row + range.height - 1, range.column + range.width - 1);
++        let data = &worksheet.sheet_data;
++        for row in data.rows_between(range.row, last_row) {
++            if worksheet.row_height(row)? == 0.0 {
++                continue;
++            }
++            for (column, _) in data.cells_in_row_between(row, range.column, last_column) {
++                match self
++                    .model
++                    .get_cell_value_by_index(range.sheet, row, column)?
++                {
++                    CellValue::None => {}
++                    CellValue::Number(n) => {
++                        summary.count += 1;
++                        summary.numbers += 1;
++                        summary.sum += n;
++                        summary.min = summary.min.min(n);
++                        summary.max = summary.max.max(n);
++                    }
++                    CellValue::Boolean(_) => summary.count += 1,
++                    CellValue::String(text) => summary.count += usize::from(!text.is_empty()),
++                }
++            }
++        }
++        Ok(summary)
 +    }
 +
 +    /// Puts the rows of an area in another order: row `i` of the area gets what
@@ -21306,7 +22270,7 @@ index b99fe6b..b3b4354 100644
          <div className="ic-toolbar-button-group">
            <Tooltip title={t("toolbar.add_link")}>
 diff --git a/webapp/IronCalc/src/components/Workbook/Workbook.tsx b/webapp/IronCalc/src/components/Workbook/Workbook.tsx
-index 004ffbd..4ca99a2 100644
+index 004ffbd..2bc47ed 100644
 --- a/webapp/IronCalc/src/components/Workbook/Workbook.tsx
 +++ b/webapp/IronCalc/src/components/Workbook/Workbook.tsx
 @@ -1,18 +1,27 @@
@@ -21689,6 +22653,15 @@ index 004ffbd..4ca99a2 100644
      if (!workbookState.getEditingCell()) {
        focusWorkbook();
      }
+@@ -792,7 +1016,7 @@ const Workbook = (props: {
+           clipboardId,
+         });
+         lastClipboardJson.current = clipboardJsonStr;
+-        event.clipboardData.setData("text/plain", data.csv.trim());
++        event.clipboardData.setData("text/plain", data.csv);
+         event.clipboardData.setData("application/json", clipboardJsonStr);
+         event.preventDefault();
+         event.stopPropagation();
 @@ -864,6 +1088,9 @@ const Workbook = (props: {
            onToggleVerticalAlign={onToggleVerticalAlign}
            onToggleWrapText={onToggleWrapText}

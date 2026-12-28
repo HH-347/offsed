@@ -82,16 +82,20 @@ fn empty(title: &str) -> Result<UserModel<'static>> {
     Ok(m)
 }
 
-/// What the cells of a sheet show, row by row
-fn values(m: &UserModel, sheet: u32) -> Result<Vec<Vec<String>>> {
+/// What the cells of a sheet show, row by row, each up to its last value, and how many
+/// columns the sheet has
+fn values(m: &UserModel, sheet: u32) -> Result<(Vec<Vec<String>>, usize)> {
     let (last, width) = m.get_used_area(sheet).map_err(problem)?;
-    let mut rows = vec![vec![String::new(); width as usize]; last as usize];
-    for c in 0..width {
-        for (r, cell) in m.get_column_contents(sheet, c + 1, 1, last).map_err(problem)?.into_iter().enumerate() {
-            rows[r][c as usize] = cell.text;
+    let mut rows = vec![Vec::new(); last as usize];
+    for (r, c) in m.cells_in(&Area { sheet, row: 1, column: 1, width, height: last }).map_err(problem)? {
+        let text = m.get_formatted_cell_value(sheet, r, c).map_err(problem)?;
+        if !text.is_empty() {
+            let row: &mut Vec<String> = &mut rows[r as usize - 1];
+            row.resize(c as usize - 1, String::new());
+            row.push(text);
         }
     }
-    Ok(rows)
+    Ok((rows, width as usize))
 }
 
 impl Origin {
@@ -127,7 +131,7 @@ impl Origin {
         // (opened again, so that Undo does not empty the sheet)
         let (m, mut origin) = Origin::open(to_xlsx(&filled)?, title)?;
         let newline = if d.text.contains("\r\n") { "\r\n" } else { "\n" };
-        origin.text = Some(TextFile { encoding: d.encoding, mark: d.mark, sep, newline, rows, shown: values(&m, 0)? });
+        origin.text = Some(TextFile { encoding: d.encoding, mark: d.mark, sep, newline, rows, shown: values(&m, 0)?.0 });
         Ok((m, origin))
     }
 
@@ -167,20 +171,21 @@ impl Origin {
     fn build_text(&self, m: &UserModel, ending: &str) -> Result<Built> {
         let own = TextFile { encoding: csv::Encoding::Utf8, mark: true, sep: ',', newline: "\r\n", rows: Vec::new(), shown: Vec::new() };
         let t = self.text.as_ref().unwrap_or(&own);
-        let empty = String::new();
-        let rows: Vec<Vec<String>> = values(m, m.get_selected_sheet())?
-            .into_iter()
-            .enumerate()
-            .map(|(r, now)| {
-                let (Some(was), Some(file)) = (t.shown.get(r), t.rows.get(r)) else { return now };
-                let same = |c: usize, v: &String| v == was.get(c).unwrap_or(&empty);
-                if file.len() <= now.len() && now.iter().enumerate().all(|(c, v)| same(c, v)) {
-                    return file.clone();
-                }
-                now.into_iter().enumerate().map(|(c, v)| if same(c, &v) { file.get(c).cloned().unwrap_or(v) } else { v }).collect()
-            })
-            .collect();
         let sep = if ending == "tsv" { '\t' } else { t.sep };
-        Ok(Built { bytes: csv::encode(&csv::write(&rows, sep, t.newline), t.encoding, t.mark), missing: None })
+        let (rows, width) = values(m, m.get_selected_sheet())?;
+        let mut text = String::new();
+        for (r, now) in rows.into_iter().enumerate() {
+            let (Some(was), Some(file)) = (t.shown.get(r), t.rows.get(r)) else {
+                csv::write_row(&mut text, &now, width, sep, t.newline);
+                continue;
+            };
+            if file.len() <= width && now == *was {
+                csv::write_row(&mut text, file, 0, sep, t.newline);
+                continue;
+            }
+            let as_in_file = |(c, v): (usize, String)| if was.get(c).map_or(v.is_empty(), |w| *w == v) { file.get(c).cloned().unwrap_or(v) } else { v };
+            csv::write_row(&mut text, &now.into_iter().enumerate().map(as_in_file).collect::<Vec<_>>(), width, sep, t.newline);
+        }
+        Ok(Built { bytes: csv::encode(&text, t.encoding, t.mark), missing: None })
     }
 }

@@ -1082,7 +1082,6 @@ version = "0.9.1"
 dependencies = [
  "bitcode",
  "chrono",
- "csv",
  "js-sys",
  "libm",
  "rand",

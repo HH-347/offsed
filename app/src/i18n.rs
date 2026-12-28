@@ -124,6 +124,11 @@ words! {
     locked: "这个文件加了密码，offsed 打不开。请先在 Office 或 WPS 里去掉密码再试。", "This file has a password, so offsed can't open it. Remove the password in Office or WPS first.";
     cannot_open: "“{}”不是 Word、Excel 或 PowerPoint 文件。", "“{}” is not a Word, Excel or PowerPoint file.";
     bad_cell: "单元格里的内容存不进去：{}", "The cell can't take this: {}";
+    part_of_array: "数组公式的单元格要一起改：请先选中它的全部单元格。", "The cells of an array formula can only be changed together. Select all of them first.";
+    merged_in_the_way: "这里有合并的单元格，请先取消合并。", "Merged cells are in the way. Split them first.";
+    no_room: "下面或右边的位置不够，放不下。", "There isn't enough room below or to the right.";
+    sheet_exists: "已经有同名的工作表了。", "There is a sheet with this name already.";
+    bad_sheet_name: "工作表不能用这个名字。", "A sheet can't have this name.";
     not_saved_before: "上次没来得及保存", "Not saved last time";
     restore: "恢复", "Restore";
     drop_copy: "不要了", "Delete";
