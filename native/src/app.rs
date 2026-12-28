@@ -143,6 +143,8 @@ pub struct App {
     pub quit: bool,
     dialog: Option<Dialog>,
     todo: Option<Todo>,
+    /// A window over the document was closed, and is still on the screen
+    closing: bool,
     /// To go on with once the document is saved
     after: Option<Action>,
     recovery: Recovery,
@@ -177,6 +179,7 @@ impl App {
             quit: false,
             dialog: None,
             todo: None,
+            closing: false,
             after: None,
             recovery: Recovery::default(),
             copies: Vec::new(),
@@ -451,6 +454,10 @@ impl App {
 
     /// Does what stops the window for a while. Tells whether something has changed.
     pub fn work(&mut self) -> bool {
+        if self.todo.is_some() && std::mem::take(&mut self.closing) {
+            // paints once more first, without it
+            return true;
+        }
         match self.todo.take() {
             Some(Todo::PickOpen) => {
                 if let Some(path) = self.host.pick_open() {
@@ -486,6 +493,7 @@ impl App {
 
     pub fn show(&mut self, ui: &mut Ui, canvas: &mut Canvas) {
         let theme = Theme::of(ui.ctx());
+        let asked = self.dialog.is_some();
         self.shortcuts(ui);
         if let Some(path) = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf())) {
             if kind_of(&ending(&base_name(&path))).is_some() || self.doc.is_none() {
@@ -512,6 +520,7 @@ impl App {
             self.home(ui, canvas, theme);
         }
         self.dialogs(ui, theme);
+        self.closing = asked && self.dialog.is_none();
         self.message(ui, theme);
     }
 

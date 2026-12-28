@@ -6,20 +6,10 @@ use super::grid::{Blocks, Line, Painter, Texts, View, column_width, row_height};
 use crate::canvas::{Canvas, Ink};
 use crate::i18n::{fill, t};
 use crate::icons::Icons;
+use crate::paper::PAPERS;
 use crate::text::{FALLBACK, Look, TextEngine};
 use crate::tools::chooser;
 use egui::{Rect, Ui, Vec2, pos2, vec2};
-
-/// Paper by the number Windows gives it: its name and size in points
-const PAPERS: [(u32, &str, f32, f32); 7] = [
-    (9, "A4", 595.3, 841.9),
-    (8, "A3", 841.9, 1190.6),
-    (11, "A5", 419.5, 595.3),
-    (13, "B5", 515.9, 728.5),
-    (1, "Letter", 612.0, 792.0),
-    (5, "Legal", 612.0, 1008.0),
-    (3, "Tabloid", 792.0, 1224.0),
-];
 
 /// Pixels of the screen in points of the paper
 const POINT: f32 = 0.75;

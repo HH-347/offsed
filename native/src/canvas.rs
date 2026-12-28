@@ -100,7 +100,11 @@ impl Picture {
         let data = map.data().iter().flat_map(|p| [plain(p.r, p.a), plain(p.g, p.a), plain(p.b, p.a), p.a]).collect();
         (map.width(), map.height(), data)
     }
-    fn for_width(&self, pixels: f64) -> &Arc<Pixmap> {
+    /// Can something be seen through parts of it?
+    pub fn is_clear(&self) -> bool {
+        self.jpeg.is_none() && self.full.data().iter().any(|p| p.a < 250)
+    }
+    pub(crate) fn for_width(&self, pixels: f64) -> &Arc<Pixmap> {
         let enough = |p: &&Arc<Pixmap>| f64::from(p.width()) >= pixels;
         self.smaller.iter().rev().find(enough).unwrap_or(&self.full)
     }
@@ -247,8 +251,13 @@ impl<'a> Canvas<'a> {
         let (a, b) = (self.place * point(from), self.place * point(to));
         match &mut self.to {
             To::Paper(paper) => {
-                let line = kurbo::Line::new(a, b).to_path(FINE);
-                paper.fill(&outline(&line, &Stroke::new(pixels).with_caps(kurbo::Cap::Square)), Affine::IDENTITY, &color.color().into());
+                // (as a box if it can be one: printers draw that well however thin it is)
+                let path = if a.x == b.x || a.y == b.y {
+                    kurbo::Rect::from_points(a, b).inflate(pixels / 2.0, pixels / 2.0).to_path(FINE)
+                } else {
+                    outline(&kurbo::Line::new(a, b).to_path(FINE), &Stroke::new(pixels).with_caps(kurbo::Cap::Square))
+                };
+                paper.fill(&path, Affine::IDENTITY, &color.color().into());
             }
             To::Screen { scene, .. } => {
                 scene.set_paint(color.color());

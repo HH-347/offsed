@@ -201,6 +201,7 @@ words! {
     on_each_page: "每页放", "On each page";
     one_slide: "1 张", "1 slide";
     several_slides: "{} 张（A4 讲义）", "{} slides (A4 handout)";
+    no_printer: "没有找到打印机", "No printer was found";
     print_failed: "打印失败：{}", "Could not print: {}";
     sent_to_printer: "已发送到打印机", "Sent to the printer";
     // the spreadsheet

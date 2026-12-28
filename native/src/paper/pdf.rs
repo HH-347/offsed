@@ -1,6 +1,6 @@
 //! Pages as a PDF file. Text stays text; of the fonts only the letters that are used go in.
 
-use crate::canvas::{Letters, Paper, Picture, outline};
+use crate::canvas::{Letters, Paper, Picture};
 use egui::Vec2;
 use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use subsetter::GlyphRemapper;
 use vello_cpu::PaintType;
-use vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Stroke};
+use vello_cpu::kurbo::{Affine, BezPath, PathEl, Point};
 use vello_cpu::peniko::{Brush, Gradient, GradientKind};
 
 struct Font {
@@ -339,12 +339,9 @@ impl Pdf {
     /// Letters that cannot be written as text
     fn outlines(&mut self, l: &Letters, place: Affine) {
         for g in l.glyphs {
-            let mut path = letter_path(l.font, g.id, l.size, l.coords);
+            let path = super::dots::bolder(letter_path(l.font, g.id, l.size, l.coords), l.bolder);
             if path.is_empty() {
                 continue;
-            }
-            if l.bolder > 0.0 {
-                path.extend(outline(&path, &Stroke::new(l.bolder)));
             }
             self.fill_with(l.color.0);
             put_path(&mut self.out, &path, letter_place(l, g, place));
