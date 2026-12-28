@@ -1,0 +1,1 @@
+fn main() { let a: Vec<String> = std::env::args().collect(); let d = offsed::docx::WordDoc::open(std::fs::read(&a[1]).unwrap()).unwrap(); println!("{}", serde_json::to_string_pretty(&d.model().unwrap()).unwrap()); }

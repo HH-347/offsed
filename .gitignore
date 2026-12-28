@@ -8,3 +8,4 @@ app/target/
 app/gen/
 editor/engine/
 engine/build/
+engine/ironcalc

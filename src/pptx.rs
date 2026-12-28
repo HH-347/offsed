@@ -126,6 +126,8 @@ struct Lvl {
     spc_bef: Option<Gap>,
     spc_aft: Option<Gap>,
     ln: Option<f64>,
+    /// lines this many points apart, whatever the font says
+    ln_pts: Option<f64>,
 }
 
 /// Space between paragraphs: points, or a share of the line.
@@ -308,15 +310,11 @@ impl Ctx<'_> {
         }
         for c in p.elements() {
             match c.name.as_str() {
-                "a:lnSpc" => {
-                    if let Some(v) = c
-                        .child("a:spcPct")
-                        .and_then(|e| e.attr("val"))
-                        .and_then(|v| v.parse::<f64>().ok())
-                    {
-                        l.ln = Some(v / 100000.0);
-                    }
-                }
+                "a:lnSpc" => match spacing(c) {
+                    Some(Gap::Lines(v)) => (l.ln, l.ln_pts) = (Some(v), None),
+                    Some(Gap::Points(v)) => l.ln_pts = Some(v),
+                    None => {}
+                },
                 "a:spcBef" => l.spc_bef = spacing(c).or(l.spc_bef),
                 "a:spcAft" => l.spc_aft = spacing(c).or(l.spc_aft),
                 "a:buNone" => l.bu = Some(None),
@@ -934,6 +932,18 @@ impl PptDoc {
                     });
                 v["kind"] = json!(if e.name == "p:cxnSp" { "line" } else { "shape" });
                 v["geom"] = json!(geom);
+                let adjust: Map<String, Value> = spr
+                    .and_then(|s| s.child("a:prstGeom")?.child("a:avLst"))
+                    .into_iter()
+                    .flat_map(|l| l.elements())
+                    .filter_map(|g| {
+                        let n = g.attr("fmla")?.strip_prefix("val ")?.trim();
+                        Some((g.attr("name")?.to_string(), json!(n.parse::<i64>().ok()?)))
+                    })
+                    .collect();
+                if !adjust.is_empty() {
+                    v["adj"] = json!(adjust);
+                }
                 let fill = ctx.fill(spr).or_else(|| {
                     let r = style?.child("a:fillRef")?;
                     (r.attr("idx").unwrap_or("0") != "0")
@@ -1113,6 +1123,7 @@ impl PptDoc {
 
         // the text frame: margins, anchoring and shrink-to-fit, inherited the same way
         let mut body = Map::new();
+        let mut grows = false; // the shape becomes as high as its text
         for bp in [
             mph.and_then(|m| m.child("p:txBody"))
                 .and_then(|t| t.child("a:bodyPr")),
@@ -1149,6 +1160,12 @@ impl PptDoc {
                 body.remove("scale");
                 body.remove("lnReduce");
             }
+            if ["a:normAutofit", "a:noAutofit", "a:spAutoFit"]
+                .iter()
+                .any(|k| bp.child(k).is_some())
+            {
+                grows = bp.child("a:spAutoFit").is_some();
+            }
         }
         let n = |k: &str, d: i64| {
             body.get(k)
@@ -1182,6 +1199,7 @@ impl PptDoc {
             "wrap": wrap,
             "vert": vert,
             "scale": scale,
+            "grows": grows,
             "doc": self.paragraphs(Some(tb), &levels, ctx, scale, ln_reduce),
         })
     }
@@ -1264,12 +1282,7 @@ impl PptDoc {
             ctx.apply_rpr(&mut l, e);
         }
         // the paragraph's own alignment; the inherited one is part of its look (css)
-        let align = ppr.and_then(|p| p.attr("algn")).map(|a| match a {
-            "ctr" => "center",
-            "r" => "right",
-            "just" | "dist" | "justLow" | "thaiDist" => "both",
-            _ => "left",
-        });
+        let align = ppr.and_then(|p| p.attr("algn")).map(align_of);
         let mut attrs = look_of(&l, scale, ln_reduce);
         attrs["lvl"] = json!(lvl);
         attrs["align"] = json!(align);
@@ -1883,9 +1896,11 @@ fn bullet_char(c: &str, font: Option<&str>) -> String {
     .to_string()
 }
 
-/// What a paragraph looks like: its CSS and its bullet or numbering.
+/// What a paragraph looks like: as CSS for the page and in numbers for the program,
+/// and its bullet or numbering.
 fn look_of(l: &Lvl, scale: f64, ln_reduce: f64) -> Value {
-    let mut v = json!({"css": level_css(l, scale, ln_reduce)});
+    let mut v =
+        json!({"css": level_css(l, scale, ln_reduce), "look": level_look(l, scale, ln_reduce)});
     match &l.bu {
         // the page counts them
         Some(Some(c)) if c == "#" => v["auto"] = json!({"type": l.num, "start": l.start}),
@@ -1893,6 +1908,55 @@ fn look_of(l: &Lvl, scale: f64, ln_reduce: f64) -> Value {
         _ => {}
     }
     v
+}
+
+/// The look of a level in points: what is not said is left out.
+fn level_look(l: &Lvl, scale: f64, ln_reduce: f64) -> Value {
+    let mut v = Map::new();
+    let mut set = |k: &str, x: Option<Value>| {
+        if let Some(x) = x {
+            v.insert(k.into(), x);
+        }
+    };
+    set("size", Some(json!(round2(l.sz.unwrap_or(18.0) * scale))));
+    set("scale", (scale != 1.0).then(|| json!(scale)));
+    for (k, on) in [("b", l.b), ("i", l.i), ("u", l.u)] {
+        set(k, (on == Some(true)).then(|| json!(true)));
+    }
+    set("color", l.color.as_ref().map(|c| json!(c)));
+    set("latin", l.latin.as_ref().map(|f| json!(f)));
+    set("ea", l.ea.as_ref().map(|f| json!(f)));
+    set("align", l.algn.as_deref().map(|a| json!(align_of(a))));
+    let points = |v: i64| json!(round2(v as f64 / EMU_PT));
+    set("left", l.mar_l.map(points));
+    set("first", l.indent.map(points));
+    for (k, gap) in [("before", l.spc_bef), ("after", l.spc_aft)] {
+        match gap {
+            Some(Gap::Points(p)) => set(k, Some(json!(round2(p * scale)))),
+            Some(Gap::Lines(n)) => set(&format!("{k}Lines"), Some(json!(n))),
+            None => {}
+        }
+    }
+    match l.ln_pts {
+        Some(p) => set("exactly", Some(json!(p))),
+        None => set(
+            "line",
+            Some(json!(round2((l.ln.unwrap_or(1.0) - ln_reduce).max(0.5)))),
+        ),
+    }
+    set("bulletColor", l.bu_color.as_ref().map(|c| json!(c)));
+    set("bulletSize", l.bu_size.map(|z| json!(z)));
+    Value::Object(v)
+}
+
+/// How a paragraph is aligned, in the editor's words.
+fn align_of(a: &str) -> &'static str {
+    match a {
+        "ctr" => "center",
+        "r" => "right",
+        "just" | "dist" | "justLow" | "thaiDist" => "both",
+        _ => "left",
+    }
 }
 
 fn level_css(l: &Lvl, scale: f64, ln_reduce: f64) -> String {
@@ -1945,7 +2009,9 @@ fn level_css(l: &Lvl, scale: f64, ln_reduce: f64) -> String {
     }
     let ln = l.ln.unwrap_or(1.0) - ln_reduce;
     // single spacing is what the font itself says
-    css.push(if (ln - 1.0).abs() < 0.001 {
+    css.push(if let Some(p) = l.ln_pts {
+        format!("line-height:{}pt", round2(p))
+    } else if (ln - 1.0).abs() < 0.001 {
         "line-height:normal".into()
     } else {
         format!("line-height:{}", round2(ln.max(0.5) * 1.2))

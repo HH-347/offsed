@@ -2437,6 +2437,15 @@ pub struct PageSetup {
     pub footer: String,
     /// there are charts or pictures on it
     pub drawings: bool,
+    /// of columns that say nothing else, in characters
+    pub default_width: Option<f64>,
+    /// of rows that say nothing else, in points
+    pub default_height: Option<f64>,
+    /// in percent, on the screen
+    pub zoom: Option<u32>,
+    /// the first cell that is seen, and the one that was selected
+    pub top_left: Option<String>,
+    pub selected: Option<String>,
 }
 
 fn page_setup(root: &El, sheet_id: u32) -> PageSetup {
@@ -2457,8 +2466,25 @@ fn page_setup(root: &El, sheet_id: u32) -> PageSetup {
             .map(El::text)
             .unwrap_or_default()
     };
+    let format = child(root, "sheetFormatPr");
+    let size = |k: &str| format.and_then(|f| f.attr(k)?.parse::<f64>().ok());
+    let view = child(root, "sheetViews").and_then(|v| child(v, "sheetView"));
+    // with frozen rows or columns, the part that scrolls says where it is
+    let pane = view.and_then(|v| child(v, "pane"));
     PageSetup {
         sheet_id,
+        default_width: size("defaultColWidth"),
+        default_height: size("defaultRowHeight"),
+        zoom: view.and_then(|v| v.attr("zoomScale")?.parse().ok()),
+        top_left: (pane.or(view))
+            .and_then(|v| v.attr("topLeftCell"))
+            .map(str::to_string),
+        selected: view.and_then(|v| {
+            let own = |e: &&&El| e.attr("pane") == pane.and_then(|p| p.attr("activePane"));
+            let all: Vec<&El> = v.elements().filter(|e| e.name.ends_with("selection")).collect();
+            let s = all.iter().find(own).or(all.first())?;
+            s.attr("activeCell").map(str::to_string)
+        }),
         landscape: match setup.and_then(|e| e.attr("orientation")) {
             Some("landscape") => Some(true),
             Some("portrait") => Some(false),

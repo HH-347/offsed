@@ -1724,6 +1724,16 @@ impl<'a> Reader<'a> {
                 node["attrs"]["typed"] = json!(marks);
             }
         }
+        // the number of a list looks like the mark at the end of its line
+        if node.get("content").is_some()
+            && let Some(mark) = ppr.and_then(|p| p.child("w:rPr"))
+            && (ppr.is_some_and(|p| p.child("w:numPr").is_some() || p.child("w:pStyle").is_some()))
+        {
+            let marks = rpr_marks(Some(mark));
+            if !marks.is_empty() {
+                node["attrs"]["mark"] = json!(marks);
+            }
+        }
         node
     }
 
@@ -2226,10 +2236,12 @@ pub(crate) fn symbol(e: &El) -> &'static str {
     let code = e
         .attr("w:char")
         .and_then(|c| u32::from_str_radix(c, 16).ok())
-        .unwrap_or(0)
-        & 0xff;
-    let font = e.attr("w:font").unwrap_or_default();
-    match (font, code) {
+        .unwrap_or(0);
+    symbol_in(e.attr("w:font").unwrap_or_default(), code & 0xff).unwrap_or("▯")
+}
+
+fn symbol_in(font: &str, code: u32) -> Option<&'static str> {
+    Some(match (font, code) {
         ("Wingdings", 0x6F | 0x71 | 0xA8) | ("Wingdings 2", 0x2A | 0x30 | 0xA3) => "☐",
         ("Wingdings", 0xFE | 0x52) | ("Wingdings 2", 0x52) => "☑",
         ("Wingdings", 0xFD | 0x78 | 0x53) | ("Wingdings 2", 0x51 | 0x53) => "☒",
@@ -2267,8 +2279,8 @@ pub(crate) fn symbol(e: &El) -> &'static str {
         ("Symbol", 0x73) => "σ",
         ("Symbol", 0x57) => "Ω",
         ("Symbol", 0xD4) => "™",
-        _ => "▯",
-    }
+        _ => return None,
+    })
 }
 
 fn raw_block(el: &El) -> Value {
@@ -2430,11 +2442,25 @@ fn level_json(l: &El) -> Value {
             .and_then(|v| v.parse::<i64>().ok())
     };
     let mut text = val(l.child("w:lvlText")).unwrap_or_default();
-    // Symbol-font bullets live in the private use area; show a normal bullet instead.
-    if text.chars().any(|c| ('\u{F000}'..='\u{F0FF}').contains(&c)) {
-        text = "•".to_string();
+    let rpr = l.child("w:rPr");
+    let font = rpr
+        .and_then(|r| r.child("w:rFonts"))
+        .and_then(|f| f.attr("w:ascii").or_else(|| f.attr("w:hAnsi")))
+        .unwrap_or_default();
+    // Bullets of symbol fonts live in the private use area; show what they look like.
+    let private = |c: char| ('\u{F000}'..='\u{F0FF}').contains(&c);
+    let symbols = font == "Symbol" || font.starts_with("Wingdings");
+    if text.chars().any(private) || symbols && text.chars().count() == 1 {
+        let code = text.chars().next().map_or(0, |c| c as u32 & 0xff);
+        text = symbol_in(font, code).unwrap_or("•").to_string();
+    }
+    // its own look, but for the font of a symbol
+    let mut marks = rpr_marks(rpr);
+    if symbols || font == "Courier New" {
+        marks.retain(|m| m["type"] != "font");
     }
     json!({
+        "marks": marks, "gap": val(l.child("w:suff")), "align": val(l.child("w:lvlJc")),
         "fmt": val(l.child("w:numFmt")).unwrap_or_else(|| "decimal".into()),
         "text": text,
         "start": val(l.child("w:start")).and_then(|v| v.parse::<i64>().ok()).unwrap_or(1),

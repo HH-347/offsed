@@ -1,0 +1,491 @@
+ABS|number|The absolute value of a number, making negatives positive while leaving positives unchanged|绝对值
+ACCRINT|issue,first_interest,settlement,rate,par,frequency,[basis]|The accrued interest for a security that pays periodic interest|
+ACCRINTM|issue,settlement,rate,[par],[basis]|The accrued interest on a security that pays interest at maturity rather than periodically|
+ACOS|number|The arccosine (inverse cosine) of a number, in radians|
+ACOSH|number|The inverse hyperbolic cosine of a number|
+ACOT|number|The inverse cotangent of a number, in radians|
+ACOTH|number|The inverse hyperbolic cotangent of a number|
+ADDRESS|row_num,col_num,[abs_num],[a1],[sheet_text]|A cell address as a text string given a row number and column number|
+AMORDEGRC|cost,date_purchased,first_period,salvage,period,rate,[basis]|The depreciation of an asset for one accounting period under the French declining-balance …|
+AMORLINC|cost,date_purchased,first_period,salvage,period,rate,[basis]|The depreciation of an asset for one accounting period under the French straight-line system, …|
+AND|logical1,[logical2],…|TRUE if all of its arguments evaluate to TRUE, FALSE if any is FALSE|全部成立才是 TRUE
+ARABIC|roman_text|Converts a Roman numeral text string to a regular number|
+AREAS|reference|The number of separate areas (contiguous ranges) in a reference|
+ARRAYTOTEXT|array,[format]|Converts an array or range to a text string, either in a concise display format or a strict …|
+ASC|text|Converts full-width (double-byte) characters to half-width (single-byte) equivalents in East …|
+ASIN|number|The arcsine (inverse sine) of a number, in radians|
+ASINH|number|The inverse hyperbolic sine of a number|
+ATAN|number|The arctangent (inverse tangent) of a number in radians, in the range −π/2 to π/2|
+ATAN2|x_num,y_num|The arctangent of a point defined by x and y coordinates in radians, correctly handling all …|
+ATANH|number|The inverse hyperbolic tangent of a number|
+AVEDEV|value1,[value2],…|The average of the absolute deviations of data points from their mean - a simple, intuitive …|
+AVERAGE|value1,[value2],…|The arithmetic mean of a set of numbers|平均值
+AVERAGEA|value1,[value2],…|Like AVERAGE, but includes text (counted as 0) and logical values (TRUE=1, FALSE=0) in the …|
+AVERAGEIF|range,criteria,[average_range]|The average of cells that meet a single condition|符合条件的数字的平均值
+AVERAGEIFS|avg_rng,[range1],[criteria1],[range2],…|The average of cells that meet multiple conditions simultaneously|同时符合几个条件的数字的平均值
+BASE|number,radix,[min_length]|Converts a number to a text string representation in any base (radix) from 2 to 36|
+BESSELI|number,order|The modified Bessel function of the first kind, Iₙ(x)|
+BESSELJ|number,order|The Bessel function of the first kind, Jₙ(x)|
+BESSELK|number,order|The modified Bessel function of the second kind, Kₙ(x)|
+BESSELY|number,order|The Bessel function of the second kind (Neumann function), Yₙ(x)|
+BETA.DIST|x,alpha,beta,cumulative,[a],[b]|The beta distribution probability - either the cumulative probability (CDF) or the probability …|
+BETA.INV|probability,alpha,beta,[a],[b]|The inverse of the beta cumulative distribution - the value at which the CDF reaches a given …|
+BETADIST|x,alpha,beta,[a],[b]|Compatibility name for BETA.DIST (cumulative form)|
+BETAINV|probability,alpha,beta,[a],[b]|Compatibility name for BETA.INV|
+BIN2DEC|number|Converts a binary number (base 2) to its decimal equivalent|
+BIN2HEX|number,[places]|Converts a binary number to hexadecimal|
+BIN2OCT|number,[places]|Converts a binary number to octal (base 8)|
+BINOM.DIST|number_s,trials,probability_s,cumulative|The binomial distribution probability for exactly k successes in n independent trials|
+BINOM.DIST.RANGE|trials,probability_s,number_s,[number_s2]|The probability that the number of successes in a binomial trial falls within a specified range|
+BINOM.INV|trials,probability_s,alpha|The smallest number of successes such that the cumulative binomial probability reaches at least …|
+BINOMDIST|number_s,trials,probability_s,cumulative|Compatibility name for BINOM.DIST|
+BITAND|number1,number2|A bitwise AND of two numbers - the result has a 1 bit only where both inputs have a 1 bit|
+BITLSHIFT|number,shift_amount|Shifts a number's binary representation left by a given number of bits, multiplying by 2 for …|
+BITOR|number1,number2|A bitwise OR of two numbers - the result has a 1 bit wherever either input has a 1|
+BITRSHIFT|number,shift_amount|Shifts a number's bits right by a given count, dividing by 2 for each shift|
+BITXOR|number1,number2|A bitwise XOR (exclusive OR) of two numbers - the result has a 1 bit where the inputs differ|
+BYCOL|array,lambda|Applies a LAMBDA or built-in function to each column of an array and returns one result per …|
+BYROW|array,function|Applies a LAMBDA or built-in function to each row of an array and returns one result per row|
+CEILING|number,significance|Rounds a number up to the nearest multiple of a significance value|
+CEILING.MATH|number,[significance],[mode]|Rounds a number up to the nearest multiple of significance, with a mode argument that controls …|
+CEILING.PRECISE|number,[significance]|Rounds a number up toward positive infinity to the nearest multiple of significance, regardless …|
+CELL|info_type,…|Information about a cell's formatting, location, or contents - such as its address, column …|
+CHAR|number|The character corresponding to a given character code (ASCII or Unicode)|
+CHIDIST|x,degrees_freedom|Compatibility name for CHISQ.DIST.RT (right-tail chi-squared distribution)|
+CHIINV|probability,degrees_freedom|Compatibility name for CHISQ.INV.RT|
+CHISQ.DIST|x,deg_freedom,cumulative|The chi-squared distribution probability (left-tailed CDF or PDF)|
+CHISQ.DIST.RT|x,deg_freedom|The right-tailed chi-squared distribution probability|
+CHISQ.INV|probability,deg_freedom|The inverse of the left-tailed chi-squared distribution - the value at which the CDF equals a …|
+CHISQ.INV.RT|probability,deg_freedom|The inverse of the right-tailed chi-squared distribution|
+CHISQ.TEST|actual_range,expected_range|The p-value for a chi-squared test of independence between observed and expected frequencies|
+CHITEST|actual_range,expected_range|Compatibility name for CHISQ.TEST|
+CHOOSE|index_num,value1,…|A value from a list based on an index number|从几个值里取第几个
+CHOOSECOLS|array,col_num1,…|The specified columns from an array, in the order you list them|
+CHOOSEROWS|array,row_num1,…|The specified rows from an array|
+CLEAN|text|Removes non-printable characters (the first 32 ASCII control characters) from a text string|
+CODE|text|The numeric character code of the first character in a text string|
+COLUMN|…|The column number of a reference (or the current cell if no reference is given)|列号
+COLUMNS|array|The number of columns in a range or array|有几列
+COMBIN|number,number_chosen|The number of combinations of n items taken k at a time, ignoring order|
+COMBINA|number,number_chosen|The number of combinations with repetition allowed (multiset coefficients)|
+COMPLEX|real_num,i_num,[suffix]|Creates a complex number text string from real and imaginary parts in the form "a+bi"|
+CONCAT|text1,…|Joins multiple text strings or ranges together into one string, with no separator between them|把文字连起来
+CONCATENATE|text1,text2,[text3]|Joins text strings together - an older function superseded by CONCAT|把文字连起来
+CONFIDENCE|alpha,standard_dev,size|Compatibility name for CONFIDENCE.NORM|
+CONFIDENCE.NORM|alpha,standard_dev,size|The margin of error for a population mean using the normal distribution|
+CONFIDENCE.T|alpha,standard_dev,size|Like CONFIDENCE.NORM but uses the Student's t-distribution, appropriate for small samples where …|
+CONVERT|number,from_unit,to_unit|Converts a measurement from one unit to another - miles to kilometers, pounds to kilograms, …|
+CORREL|array1,array2|The Pearson correlation coefficient (r) between two datasets, ranging from −1 to 1|
+COS|number|The cosine of an angle given in radians|
+COSH|number|The hyperbolic cosine of a number|
+COT|number|The cotangent of an angle in radians (cosine divided by sine)|
+COTH|number|The hyperbolic cotangent of a number|
+COUNT|value1,…|Counts the number of cells that contain numeric values in a range|有几个数字
+COUNTA|value1,…|Counts all non-empty cells in a range regardless of content type|有几个不空的单元格
+COUNTBLANK|range|Counts the empty cells in a range|有几个空单元格
+COUNTIF|range,criteria|Counts cells in a range that meet a single condition|有几个单元格符合条件
+COUNTIFS|range1,[criteria1],[range2],…|Counts cells that meet multiple conditions simultaneously|有几行同时符合几个条件
+COUPDAYBS|settlement,maturity,frequency,[basis]|The number of days from the start of the current coupon period to the settlement date|
+COUPDAYS|settlement,maturity,frequency,[basis]|The total number of days in the coupon period that contains the settlement date|
+COUPDAYSNC|settlement,maturity,frequency,[basis]|The number of days from the settlement date to the next coupon date|
+COUPNCD|settlement,maturity,frequency,[basis]|The first coupon date falling after the settlement date, counting back from maturity at the …|
+COUPNUM|settlement,maturity,frequency,[basis]|How many coupon payments are still due between settlement and maturity, counting the next one …|
+COUPPCD|settlement,maturity,frequency,[basis]|The most recent coupon date at or before the settlement date, the point from which interest has …|
+COVAR|array1,array2|Compatibility name for COVARIANCE.P (population covariance)|
+COVARIANCE.P|array1,array2|The population covariance of two datasets - a measure of how much they vary together|
+COVARIANCE.S|array1,array2|The sample covariance, dividing by n−1 instead of n - appropriate when your data is a sample …|
+CRITBINOM|trials,probability_s,alpha|Compatibility name for BINOM.INV|
+CSC|number|The cosecant of an angle in radians (1 divided by sine)|
+CSCH|number|The hyperbolic cosecant of a number|
+CUMIPMT|rate,nper,pv,start_period,end_period,type|The cumulative interest paid on a loan between two payment periods|
+CUMPRINC|rate,nper,pv,start_period,end_period,type|The cumulative principal paid on a loan between two periods|
+DATE|year,[month],…|Creates a proper date value from separate year, month, and day numbers|由年、月、日得到日期
+DATEDIF|start_date,end_date,unit|Calculates the difference between two dates in the unit you specify - years, months, or days|两个日期隔多久
+DATEVALUE|date_text|Converts a date stored as text (such as "January 15, 2025") into a numeric date serial that …|把文字变成日期
+DAVERAGE|database,field,criteria|Average of values in a database (range with row headers) that match the criteria|
+DAY|date|Extracts the day of the month (1–31) from a date value|几号
+DAYS|end_date,start_date|The number of days between two dates|
+DAYS360|start_date,end_date,[method]|Calculates the number of days between two dates using a 360-day year (twelve 30-day months)|
+DB|cost,salvage,life,period,[month]|The depreciation of an asset for a given period using the fixed-declining-balance method|
+DCOUNT|database,field,criteria|Counts the cells containing numbers in a database that match the criteria|
+DCOUNTA|database,field,criteria|Counts all non-empty cells in a database column that match the criteria - including text entries|
+DDB|cost,salvage,life,period,[factor]|Calculates depreciation using the double-declining-balance method (or any other factor you …|
+DEC2BIN|number,[places]|Converts a decimal integer to binary|
+DEC2HEX|number,[places]|Converts a decimal integer to hexadecimal|
+DEC2OCT|number,[places]|Converts a decimal integer to octal (base 8)|
+DECIMAL|number,radix|Converts a text representation of a number in a given base into its decimal equivalent|
+DEGREES|angle|Converts an angle from radians to degrees|
+DELTA|number1,[number2]|Tests whether two numbers are equal, returning 1 if they are and 0 otherwise - the Kronecker …|
+DEVSQ|number1,…|The sum of squared deviations from the mean for a dataset: Σ(xᵢ−x̄)²|
+DGET|database,field,criteria|Single value from a database column that matches the specified criteria, returning an error if …|
+DISC|settlement,maturity,pr,redemption,[basis]|The discount rate for a security — the annualised spread between its purchase price and …|
+DMAX|database,field,criteria|The largest value in a database column that meets the given criteria|
+DMIN|database,field,criteria|The smallest value in a database column that meets the given criteria|
+DOLLAR|number,decimals|Converts a number to text formatted as currency, with a specified number of decimal places and …|
+DOLLARDE|fractional_dollar,fraction|Converts a price expressed in fractional dollar notation (as used in bond markets, e.g., 1.02 …|
+DOLLARFR|decimal_dollar,fraction|Converts a decimal price back to fractional dollar notation|
+DPRODUCT|database,field,criteria|Multiplies all values in a database column that match the criteria and returns the result|
+DROP|array,rows,…|Removes a specified number of rows or columns from the start or end of an array|
+DSTDEV|database,field,criteria|Estimates the standard deviation of values in a database column matching the criteria, treating …|
+DSTDEVP|database,field,criteria|Like DSTDEV, but treats the filtered rows as the entire population rather than a sample|
+DSUM|database,field,criteria|Adds up all values in a database column that match the specified criteria|
+DURATION|settlement,maturity,coupon,yld,frequency,[basis]|The Macaulay duration of a bond paying periodic interest: the weighted-average time in years …|
+DVAR|database,field,criteria|Estimates the variance of values in a database column matching the criteria, treating the …|
+DVARP|database,field,criteria|Like DVAR, but assumes the matched records represent the whole population rather than a sample|
+EDATE|start_date,…|The date that is a specified number of months before or after a start date, landing on the same …|几个月之后的日期
+EFFECT|nominal_rate,npery|The effective annual interest rate given a nominal rate and the number of compounding periods …|
+EOMONTH|start_date,…|The last day of the month a given number of months before or after a start date|几个月之后的月底
+ERF|lower_limit,[upper_limit]|The error function integrated between 0 and a given value, or between two limits|
+ERF.PRECISE|x|A single-argument version of ERF that always integrates from 0 to the given upper limit, with …|
+ERFC|x|The complementary error function: 1 minus ERF|
+ERFC.PRECISE|x|A higher-precision version of ERFC|
+ERROR.TYPE|error_val|A number corresponding to the type of error in a cell (1 for #NULL!, 2 for #DIV/0!, etc.)|
+EVEN|number|Rounds a number up to the nearest even integer|
+EXACT|text1,text2|Compares two text strings and returns TRUE only if they are character-for-character identical, …|两段文字是否完全相同
+EXP|number|E (Euler's number ≈ 2.71828) raised to the power of a given number|
+EXPAND|array,rows,[columns],…|Expands an array to a specified number of rows and columns, filling new cells with a pad value …|
+EXPON.DIST|x,lambda,cumulative|The exponential distribution probability - either the cumulative or probability density|
+EXPONDIST|x,lambda,cumulative|Compatibility name for EXPON.DIST|
+F.DIST|x,deg_freedom1,deg_freedom2,cumulative|The F-distribution probability (left-tailed CDF or PDF)|
+F.DIST.RT|x,deg_freedom1,deg_freedom2|The right-tailed F-distribution probability|
+F.INV|probability,deg_freedom1,deg_freedom2|The inverse of the left-tailed F-distribution - the F-value at which the CDF equals a given …|
+F.INV.RT|probability,deg_freedom1,deg_freedom2|The inverse of the right-tailed F-distribution|
+F.TEST|array1,array2|The p-value for an F-test comparing the variances of two datasets|
+FACT|number|The factorial of a non-negative integer (n!|
+FACTDOUBLE|number|The double factorial of a number (n!!|
+FALSE||The logical value FALSE|
+FDIST|x,degrees_freedom1,degrees_freedom2|Compatibility name for F.DIST.RT (right-tail F-distribution)|
+FILTER|array,include,…|Only the rows (or columns) from a range that meet a specified condition|只留下符合条件的行
+FIND|find_text,within_text,start_num|The position of one text string within another, case-sensitively|一段文字出现在第几个字（区分大小写）
+FINDB|find_text,within_text,[start_num]|Finds the position of one text string within another, case-sensitively|
+FINV|probability,degrees_freedom1,degrees_freedom2|Compatibility name for F.INV.RT|
+FISHER|x|The Fisher transformation of a correlation coefficient r, converting it to a value with …|
+FISHERINV|y|The inverse of the Fisher transformation - converts a Fisher z-value back to a correlation …|
+FIXED|number,[decimals],no_commas|Rounds a number to a specified number of decimal places and returns it as formatted text, …|
+FLOOR|number,significance|Rounds a number down to the nearest multiple of a significance value|
+FLOOR.MATH|number,[significance],[mode]|Rounds a number down to the nearest multiple of significance, with a mode argument controlling …|
+FLOOR.PRECISE|number,[significance]|Rounds a number down toward negative infinity to the nearest multiple of significance, …|
+FORECAST|x,known_ys,known_xs|Predicts a future value along a linear trend fitted to existing data|
+FORECAST.LINEAR|x,known_ys,known_xs|Predicts a future value by fitting a straight line through existing x/y pairs using least …|
+FORMULATEXT|reference|The formula in a referenced cell as a text string|
+FREQUENCY|data_array,bins_array|A vertical array of counts showing how many values fall into each of the specified bins|
+FTEST|array1,array2|Compatibility name for F.TEST|
+FV|rate,nper,pmt,[pv],[type]|Calculates the future value of an investment based on regular payments and a constant interest …|未来值
+FVSCHEDULE|principal,schedule|The future value of an initial principal after applying a schedule of variable interest rates — …|
+GAMMA|number|The value of the gamma function Γ(x), which extends the factorial to non-integer values (Γ(n) = …|
+GAMMA.DIST|x,alpha,beta,cumulative|The gamma distribution probability (CDF or PDF)|
+GAMMA.INV|probability,alpha,beta|The inverse of the gamma cumulative distribution - the value at which the CDF equals a given …|
+GAMMADIST|x,alpha,beta,cumulative|The gamma distribution probability - an older function name for what is now GAMMA.DIST|
+GAMMAINV|probability,alpha,beta|Compatibility name for GAMMA.INV|
+GAMMALN|x|The natural logarithm of the gamma function|
+GAMMALN.PRECISE|…|A higher-precision version of GAMMALN, using a more accurate algorithm|
+GAUSS|z|The probability that a standard normal variable falls between 0 and z - equal to Φ(z) − 0.5|
+GCD|number1,…|The greatest common divisor of two or more integers - the largest number that divides all of …|
+GEOMEAN|number1,…|The geometric mean of a set of positive numbers|
+GESTEP|number,[step]|1 if a number is greater than or equal to a step value, and 0 otherwise|
+GROWTH|known_ys,[known_xs],[new_xs],[const]|Predicted y-values along an exponential trend curve fitted to known data|
+HARMEAN|number1,…|The harmonic mean of a set of numbers|
+HEX2BIN|number,[places]|Converts a hexadecimal number to binary|
+HEX2DEC|number|Converts a hexadecimal number to decimal|
+HEX2OCT|number,[places]|Converts a hexadecimal number to octal|
+HLOOKUP|lookup_value,table_array,row_index,range_lookup|Looks up a value in the first row of a table and returns a value from the same column a …|在表格第一行里查找，返回同一列里的值
+HOUR|serial_number|Extracts the hour component (0–23) from a time value|小时
+HSTACK|array1,…|Combines multiple arrays or ranges side by side (horizontally) into a single array|
+HYPERLINK|link_location,[friendly_name]|Creates a clickable link in the cell and returns the text to display|
+HYPGEOM.DIST|sample_s,number_sample,population_s,number_pop,cumulative|The hypergeometric distribution probability - the probability of exactly k successes when …|
+HYPGEOMDIST|sample_s,number_sample,population_s,number_pop|Compatibility name for HYPGEOM.DIST (non-cumulative form)|
+IF|logical_test,value_if_true,[value_if_false]|One value when a condition is TRUE and a different value when it is FALSE|条件成立时给一个值，不成立时给另一个
+IFERROR|value,value_if_error|A value you specify if a formula produces any error; otherwise returns the formula's normal …|结果是错误时换成别的值
+IFNA|value,value_if_na|The value you specify only if the formula produces #N/A; all other errors pass through unchanged|结果是 #N/A 时换成别的值
+IFS|test1,[value1],…|Tests multiple conditions in order and returns the value associated with the first TRUE one|依次检查几个条件，给出第一个成立的那个值
+IMABS|inumber|The modulus (absolute value) of a complex number - its distance from the origin in the complex …|
+IMAGINARY|inumber|Extracts the imaginary part from a complex number string|
+IMARGUMENT|inumber|The angle (argument) of a complex number in radians - the angle it makes with the positive real …|
+IMCONJUGATE|inumber|The complex conjugate of a complex number - same real part, negated imaginary part|
+IMCOS|complex_num|The cosine of a complex number|
+IMCOSH|complex_num|The hyperbolic cosine of a complex number|
+IMCOT|complex_num|The cotangent of a complex number|
+IMCSC|complex_num|The cosecant (1/sin) of a complex number|
+IMCSCH|complex_num|The hyperbolic cosecant of a complex number|
+IMDIV|complex_num1,complex_num2|Divides one complex number by another and returns the result as a complex number|
+IMEXP|complex_num|E raised to the power of a complex number|
+IMLN|complex_num|The natural logarithm of a complex number|
+IMLOG10|complex_num|The base-10 logarithm of a complex number|
+IMLOG2|complex_num|The base-2 logarithm of a complex number|
+IMPOWER|inumber,number|Raises a complex number to a given power and returns the result as a complex number|
+IMPRODUCT|inumber1,inumber2|Multiplies two or more complex numbers together|
+IMREAL|inumber|Extracts the real part from a complex number string|
+IMSEC|complex_num|The secant (1/cos) of a complex number|
+IMSECH|complex_num|The hyperbolic secant of a complex number|
+IMSIN|complex_num|The sine of a complex number|
+IMSINH|complex_num|The hyperbolic sine of a complex number|
+IMSQRT|inumber|The principal square root of a complex number|
+IMSUB|inumber1,inumber2|Subtracts one complex number from another and returns the result as a complex number|
+IMSUM|inumber1,inumber2|Adds two or more complex numbers together|
+IMTAN|complex_num|The tangent of a complex number|
+INDEX|array,row_num,col_num,[area_num]|The value at a specified row and column within a range|第几行第几列的值
+INDIRECT|ref_text,…|A cell or range reference built from a text string, evaluated at runtime|用文字写的地址所指的单元格
+INFO|type_text|Information about the current operating environment - such as the Excel version, operating …|
+INT|number|Rounds a number down to the nearest integer, toward negative infinity|取整
+INTERCEPT|known_ys,known_xs|The y-intercept of the linear regression line through a set of data points|
+INTRATE|settlement,maturity,investment,redemption,[basis]|The effective annual interest rate for a fully invested security — one that pays no periodic …|
+IPMT|rate,per,nper,pv,[fv],[type]|The interest portion of a specific loan payment|
+IRR|values,…|Calculates the Internal Rate of Return for a series of cash flows|内部收益率
+ISBLANK|value|TRUE if a cell is completely empty, FALSE otherwise|是不是空的
+ISERR|value|TRUE if a cell contains any error except #N/A|
+ISERROR|value|TRUE if a cell contains any error value, including #N/A|是不是错误
+ISEVEN|value|TRUE if a number is even, FALSE if odd|
+ISFORMULA|reference|TRUE if a cell contains a formula, FALSE if it contains a plain value|
+ISLOGICAL|value|TRUE if a cell contains a logical value (TRUE or FALSE)|
+ISNA|value|TRUE if a cell contains the #N/A error|
+ISNONTEXT|value|TRUE if a cell does not contain text - including numbers, logical values, dates, errors, and …|
+ISNUMBER|value|TRUE if a cell contains a number|是不是数字
+ISO.CEILING|number,[significance]|Rounds a number up toward positive infinity to the nearest multiple of significance|
+ISODD|value|TRUE if a number is odd, FALSE if even|
+ISOMITTED|argument|TRUE if an argument passed to a LAMBDA is missing (omitted by the caller)|
+ISOWEEKNUM|date|The ISO week number (1–53) of a given date, following the international standard where weeks …|
+ISPMT|rate,per,nper,pv|The interest paid during a specific period of a loan assuming simple interest (equal principal …|
+ISREF|value|TRUE if a value is a valid cell reference|
+ISTEXT|value|TRUE if a cell contains text|是不是文字
+KURT|number1,…|The kurtosis of a dataset - a measure of how heavy the tails are compared to a normal …|
+LAMBDA|[parameter],…,calculation|Defines a custom, reusable function with named parameters that you can store in the Name …|
+LARGE|array,k|The k-th largest value in a dataset|第几大的数
+LCM|number1,…|The least common multiple of two or more integers - the smallest number that is a multiple of …|
+LEFT|text,num_chars|The specified number of characters from the start of a text string|左边的几个字
+LEFTB|text,[num_chars]|The first characters of a text string|
+LEN|text|The number of characters in a text string|有几个字
+LENB|text|The number of characters in a text string|
+LET|name1,value1,name2/value2,…|Assigns names to intermediate calculation results within a formula, letting you reuse them …|
+LINEST|known_ys,[known_xs],[const],[stats]|The parameters of a linear regression as an array|
+LN|number|The natural logarithm of a number (logarithm base e)|
+LOG|number,…|The logarithm of a number to a specified base (default is 10)|
+LOG10|number|The base-10 logarithm of a number|
+LOGEST|known_ys,[known_xs],[const],[stats]|Fits an exponential curve to data and returns the parameters as an array|
+LOGINV|probability,mean,standard_dev|Compatibility name for LOGNORM.INV|
+LOGNORM.DIST|x,mean,standard_dev,cumulative|The log-normal distribution probability (CDF or PDF)|
+LOGNORM.INV|probability,mean,standard_dev|The inverse of the log-normal cumulative distribution - the value at a given percentile|
+LOGNORMDIST|x,mean,standard_dev|Compatibility name for LOGNORM.DIST (cumulative form)|
+LOOKUP|lookup_value,[lookup_vector],…|Searches a one-row or one-column range for a value and returns a corresponding value from …|在一行或一列里查找
+LOWER|text|Converts all letters in a text string to lowercase|变成小写
+MAKEARRAY|rows,cols,lambda|Creates an array of a specified size by calling a LAMBDA with the 1-based row and column index …|
+MAP|array1,array2,…|Applies a LAMBDA function to each element of one or more arrays and returns an array of results|
+MATCH|lookup_value,lookup_array,match_type|Searches for a value in a range and returns its relative position|要找的值排在第几个
+MAX|number1,…|The largest value in a set of numbers|最大的数
+MAXA|value1,…|The largest value in a range, treating text as 0 and TRUE as 1|
+MAXIFS|max_range,[range1],[criteria1],[range2],…|The maximum value among cells that meet one or more conditions|
+MDETERM|array|The determinant of a square matrix|
+MDURATION|settlement,maturity,coupon,yld,frequency,[basis]|The modified Macaulay duration of a bond with an assumed par value of $100|
+MEDIAN|number1,…|The middle value of a sorted dataset - half the values are above it and half below|中位数
+MID|text,start_num,num_chars|A specified number of characters from a text string, starting at a given position|从第几个字开始取几个字
+MIDB|text,start_num,num_chars|A run of characters from the middle of a text string|
+MIN|number1,…|The smallest value in a set of numbers|最小的数
+MINA|value1,…|The smallest value in a range, treating text as 0 and FALSE as 0|
+MINIFS|min_range,[range1],[criteria1],[range2],…|The minimum value among cells that meet one or more conditions|
+MINUTE|serial_number|Extracts the minute component (0–59) from a time value|分钟
+MINVERSE|array|The inverse of a square matrix|
+MIRR|values,finance_rate,reinvest_rate|The Modified Internal Rate of Return, which accounts for different financing and reinvestment …|
+MMULT|array1,array2|Multiplies two matrices and returns the result matrix|
+MOD|number,divisor|The remainder after dividing one number by another|余数
+MODE|number1,…|Compatibility name for MODE.SNGL|出现最多的数
+MODE.MULT|number1,…|All values that appear most frequently in a dataset as a vertical array|
+MODE.SNGL|number1,…|The single most frequently occurring value in a dataset|
+MONTH|date|Extracts the month number (1–12) from a date|月份
+MROUND|number,significance|Rounds a number to the nearest multiple of a specified value|
+MULTINOMIAL|number1,…|The multinomial coefficient - the number of ways to partition a set into ordered groups of …|
+MUNIT|dimension|The unit (identity) matrix of a given dimension - a square matrix with 1s on the diagonal and …|
+N|…|Converts a value to a number: TRUE becomes 1, FALSE becomes 0, text becomes 0, and a number is …|
+NA||The #N/A error value deliberately|
+NEGBINOM.DIST|number_f,number_s,probability_s,cumulative|The negative binomial distribution probability - the probability of exactly k failures before …|
+NEGBINOMDIST|number_f,number_s,probability_s|Compatibility name for NEGBINOM.DIST (non-cumulative form)|
+NETWORKDAYS|start_date,end_date,[holidays]|Counts the number of working days (Monday–Friday) between two dates, optionally excluding a …|两个日期之间有几个工作日
+NETWORKDAYS.INTL|start_date,end_date,[weekend],[holidays]|Like NETWORKDAYS, but lets you define which days of the week are the weekend using a mask or …|
+NOMINAL|effect_rate,npery|The nominal annual interest rate given an effective rate and the number of compounding periods …|
+NORM.DIST|x,mean,standard_dev,cumulative|The normal distribution probability (CDF or PDF) for a given mean and standard deviation|
+NORM.INV|probability,mean,standard_dev|The inverse of the normal CDF - the value at a given cumulative probability|
+NORM.S.DIST|z,cumulative|The standard normal distribution probability (mean=0, standard deviation=1)|
+NORM.S.INV|probability|The inverse of the standard normal CDF - the z-score for a given cumulative probability|
+NORMDIST|x,mean,standard_dev,cumulative|Compatibility name for NORM.DIST|
+NORMINV|probability,mean,standard_dev|Compatibility name for NORM.INV|
+NORMSDIST|z|Compatibility name for NORM.S.DIST (cumulative form)|
+NORMSINV|probability|Compatibility name for NORM.S.INV|
+NOT|logical|Reverses a logical value - TRUE becomes FALSE and FALSE becomes TRUE|反过来
+NOW|[timezone]|The current date and time as a date-time serial number, recalculating on every worksheet change|现在的日期和时间
+NPER|rate,pmt,pv,[fv],[type]|The number of periods required to pay off a loan given a constant payment and interest rate|期数
+NPV|rate,[value1],…|Calculates the Net Present Value of a series of future cash flows discounted at a given rate|净现值
+NUMBERVALUE|text,[decimal_separator],…|Converts a number stored as text to an actual number, letting you specify the decimal and …|
+OCT2BIN|number,[places]|Converts an octal number to binary|
+OCT2DEC|number|Converts an octal number to decimal|
+OCT2HEX|number,[places]|Converts an octal number to hexadecimal|
+ODD|number|Rounds a number up to the nearest odd integer|
+ODDFPRICE|settlement,maturity,issue,first_coupon,rate,yld,redemption,frequency,[basis]|The price per $100 face value of a security whose first period is odd, meaning the first coupon …|
+ODDFYIELD|settlement,maturity,issue,first_coupon,rate,pr,redemption,frequency,[basis]|The annual yield of a security whose first period is odd, meaning the first coupon covers a …|
+ODDLPRICE|settlement,maturity,last_interest,rate,yld,redemption,frequency,[basis]|The price per $100 face value of a security whose last period is odd, meaning the final coupon …|
+ODDLYIELD|settlement,maturity,last_interest,rate,pr,redemption,frequency,[basis]|The annual yield of a security whose last period is odd, meaning the final coupon covers a …|
+OFFSET|reference,[rows],[cols],[height],…|A reference shifted a specified number of rows and columns from a starting cell, with an …|从一个单元格移动若干行列得到的区域
+OR|logical1,…|TRUE if any of its arguments evaluates to TRUE, FALSE only if all are FALSE|有一个成立就是 TRUE
+PDURATION|rate,pv,fv|The number of periods required for an investment to reach a target value at a given interest …|
+PEARSON|array1,array2|The Pearson product-moment correlation coefficient between two datasets|
+PERCENTILE|array,k|Compatibility name for PERCENTILE.INC|
+PERCENTILE.EXC|array,k|The k-th percentile of a dataset, excluding the 0th and 100th percentiles|
+PERCENTILE.INC|array,k|The k-th percentile of a dataset, including the 0th (minimum) and 100th (maximum) percentiles|
+PERCENTOF|data_subset,data_all|The share a subset represents of a whole, equivalent to =SUM(data_subset)/SUM(data_all)|
+PERCENTRANK|array,x,[significance]|Compatibility name for PERCENTRANK.INC|
+PERCENTRANK.EXC|array,x,[significance]|The rank of a value as a percentage of the dataset, excluding 0% and 100%|
+PERCENTRANK.INC|array,x,[significance]|The rank of a value as a percentage (0% to 100%) of the dataset|
+PERMUT|number,number_chosen|The number of ordered arrangements (permutations) of a given number of objects chosen from a …|
+PERMUTATIONA|number,number_chosen|The number of ordered arrangements with repetition allowed — each object can be chosen more …|
+PHI|x|The value of the standard normal probability density function at a given z-value|
+PI||The mathematical constant π (approximately 3.14159265358979)|
+PMT|rate,nper,pv,[fv],[type]|Calculates the fixed periodic payment required to fully amortize a loan at a constant interest …|每期还款额
+POISSON|x,mean,cumulative|Compatibility name for POISSON.DIST|
+POISSON.DIST|x,mean,cumulative|The Poisson distribution probability for a given number of events and average rate|
+POWER|number,power|A number raised to a given power - equivalent to the ^ operator but sometimes clearer in …|乘方
+PPMT|rate,per,nper,pv,[fv],[type]|The principal portion of a specific loan payment|
+PRICE|settlement,maturity,rate,yld,redemption,frequency,[basis]|The price per $100 face value of a security that pays periodic interest|
+PRICEDISC|settlement,maturity,discount,redemption,[basis]|The price per $100 face value of a discounted security (one that pays no coupon and is sold …|
+PRICEMAT|settlement,maturity,issue,rate,yld,[basis]|The price per $100 face value of a security that pays interest only at maturity rather than …|
+PROB|x_range,prob_range,lower_limit,[upper_limit]|The probability that a value in x_range falls within a specified interval, given a set of …|
+PRODUCT|number1,…|Multiplies all numbers in a list together and returns the result|把数字乘起来
+PROPER|text|Capitalizes the first letter of each word in a text string and lowercases the rest|每个词首字母大写
+PV|rate,nper,pmt,[fv],[type]|The present value of a series of future payments discounted at a constant rate|现值
+QUARTILE|array,quart|Compatibility name for QUARTILE.INC|
+QUARTILE.EXC|array,quart|The specified quartile of a dataset, excluding the 0th and 4th quartiles (min and max)|
+QUARTILE.INC|array,quart|The specified quartile of a dataset, including min (0) and max (4)|
+QUOTIENT|numerator,denominator|The integer portion of a division result, discarding the remainder|
+RADIANS|angle|Converts an angle from degrees to radians|
+RAND||A random number between 0 (inclusive) and 1 (exclusive), recalculated on every worksheet change|0 到 1 之间的随机数
+RANDARRAY|rows,[columns],[min],[max],…|A two-dimensional array of random numbers between specified minimum and maximum values|
+RANDBETWEEN|bottom,top|A random integer between two specified values (inclusive), recalculated on every change|两个数之间的随机整数
+RANK|number,ref,[order]|Compatibility name for RANK.EQ|排第几名
+RANK.AVG|number,ref,[order]|The rank of a number within a list, averaging the rank when ties occur|
+RANK.EQ|number,ref,[order]|The rank of a number within a list; all tied values receive the top rank in the group|
+RATE|nper,pmt,pv,[fv],[type],[guess]|Calculates the periodic interest rate of an annuity given the number of periods, payment …|每期利率
+RECEIVED|settlement,maturity,investment,discount,[basis]|The total amount received at maturity for a fully invested security — the original investment …|
+REDUCE|initial_value,array,…|Applies a LAMBDA iteratively over an array to accumulate a single result, returning only the …|
+REGEXEXTRACT|text,pattern,[return_mode],…|Extracts the first substring that matches a regular expression pattern from a text string|
+REGEXREPLACE|text,pattern,replacement,[occurrence],[case_sensitivity]|Replaces substrings that match a regular expression pattern with a replacement string|
+REGEXTEST|text,pattern,[case_sensitivity]|TRUE if a text string contains a match for a regular expression pattern|
+REPLACE|old_text,start_num,num_chars,new_text|Replaces a specified number of characters at a given position in a text string with a new string|从第几个字开始换掉几个字
+REPLACEB|old_text,start_num,num_chars,new_text|Replaces part of a text string with another string|
+REPT|text,number_times|Repeats a text string a specified number of times|重复几遍
+RIGHT|text,…|The specified number of characters from the end of a text string|右边的几个字
+RIGHTB|text,[num_chars]|The last characters of a text string|
+ROMAN|number,…|Converts an Arabic number to Roman numeral notation, returned as text|
+ROUND|number,num_digits|Rounds a number to a specified number of decimal places, using standard rounding (≥0.5 rounds …|四舍五入
+ROUNDDOWN|number,num_digits|Rounds a number toward zero to a specified number of decimal places - always rounding down …|向下舍入
+ROUNDUP|number,num_digits|Rounds a number away from zero to a specified number of decimal places - always rounding up …|向上舍入
+ROW|reference|The row number of a reference (or the current cell if no reference is given)|行号
+ROWS|array|The number of rows in a range or array|有几行
+RRI|nper,pv,fv|The equivalent interest rate needed to grow an investment from a present value to a future …|
+RSQ|known_ys,known_xs|The square of the Pearson correlation coefficient (R²) - the proportion of variance in y …|
+SCAN|initial_value,array,…|Like REDUCE, but returns an array showing the accumulated value after each step rather than …|
+SEARCH|find_text,within_text,…|The position of one text string within another, case-insensitively, with support for the …|一段文字出现在第几个字
+SEARCHB|find_text,within_text,[start_num]|Finds the position of one text string within another, case-insensitively, with support for the …|
+SEC|number|The secant of an angle in radians (1 divided by cosine)|
+SECH|number|The hyperbolic secant of a number|
+SECOND|serial_number|Extracts the seconds component (0–59) from a time value|
+SEQUENCE|rows,[columns],[start],…|Generates a two-dimensional array of sequential numbers with a specified start and step|一串数字
+SERIESSUM|x,n,m,coefficients|The sum of a power series: Σ aᵢ × x^(n+m×i)|
+SHEET|…|The sheet number of a reference or the current sheet if no argument is given|
+SHEETS|…|The total number of sheets in a workbook, or the number of sheets covered by a 3D reference|
+SIGN|number|1 if a number is positive, −1 if negative, and 0 if zero|
+SIN|number|The sine of an angle given in radians|
+SINH|number|The hyperbolic sine of a number|
+SKEW|number1,…|The skewness of a distribution - a measure of asymmetry around the mean|
+SKEW.P|number1,…|The population skewness, dividing by n instead of n−1|
+SLN|cost,salvage,life|The straight-line depreciation of an asset for one period|
+SLOPE|known_ys,known_xs|The slope of the linear regression line through a set of data points - how much y changes for …|
+SMALL|array,k|The k-th smallest value in a dataset|第几小的数
+SORT|array,[sort_index],[sort_order],…|A sorted copy of an array based on one or more columns, in ascending or descending order|排序
+SORTBY|array,[by_array],[sort_order],…|Sorts an array by the values in one or more external arrays rather than by its own columns|
+SQRT|number|The positive square root of a number|平方根
+SQRTPI|number|The square root of (number × π)|
+STANDARDIZE|x,mean,standard_dev|The standardized (z-score) equivalent of a value: (x − mean) / standard_deviation|
+STDEV|number1,…|Estimates standard deviation based on a sample, ignoring text and logical values|标准差（样本）
+STDEV.P|number1,…|The population standard deviation (divides by n)|
+STDEV.S|number1,…|The sample standard deviation (divides by n−1)|
+STDEVA|number1,…|Like STDEV.S but includes text (as 0) and logical values in the calculation|
+STDEVP|number1,…|Compatibility name for STDEV.P|
+STDEVPA|number1,…|Like STDEV.P but includes text and logical values|
+STEYX|known_ys,known_xs|The standard error of the predicted y values in a linear regression - a measure of how accurate …|
+SUBSTITUTE|text,old_text,[new_text],[instance_num]|Replaces all occurrences (or a specific occurrence) of a substring within a text string|把一段文字换成另一段
+SUBTOTAL|function_num,ref1,…|A subtotal of a list using any of 11 aggregation functions (SUM, AVERAGE, COUNT, etc.), and can …|分类汇总，不算被筛选掉的行
+SUM|number1,[number2],…|Adds all numbers in a range together and returns the total|把数字加起来
+SUMIF|range,criteria,[sum_range]|Adds values in a range that meet a single condition|把符合条件的数字加起来
+SUMIFS|sum_range,range1,[criteria1],[range2],[criteria2]|Adds values in a range that meet multiple conditions simultaneously|把同时符合几个条件的数字加起来
+SUMPRODUCT|array1,…|Multiplies corresponding elements in two or more arrays, then sums all the products|对应的数相乘，再加起来
+SUMSQ|number1,…|The sum of the squares of its arguments|
+SUMX2MY2|array_x,array_y|The sum of differences of squares of corresponding values in two arrays: Σ(x²−y²)|
+SUMX2PY2|array_x,array_y|The sum of sums of squares of corresponding values in two arrays: Σ(x²+y²)|
+SUMXMY2|array_x,array_y|The sum of squared differences of corresponding values in two arrays: Σ(x−y)²|
+SWITCH|expression,[val1/result1],[val2/result2],…|Compares an expression against a list of values and returns the result paired with the first …|
+SYD|cost,salvage,life,period|The sum-of-years'-digits depreciation for a specific period - a method that allocates more …|
+T|value|The text value in a cell, or an empty string if the cell doesn't contain text|
+T.DIST|x,deg_freedom,cumulative|The Student's t-distribution probability (left-tailed CDF or PDF)|
+T.DIST.2T|x,deg_freedom|The two-tailed t-distribution probability for a given t-statistic|
+T.DIST.RT|x,deg_freedom|The right-tailed t-distribution probability|
+T.INV|probability,deg_freedom|The inverse of the left-tailed t-distribution - the t-value at a given probability|
+T.INV.2T|probability,deg_freedom|The inverse of the two-tailed t-distribution|
+T.TEST|array1,array2,tails,type|The p-value for a Student's t-test comparing two datasets|
+TAKE|array,rows,…|A specified number of rows or columns from the start or end of an array|
+TAN|number|The tangent of an angle given in radians|
+TANH|number|The hyperbolic tangent of a number, always between −1 and 1|
+TBILLEQ|settlement,maturity,discount|The bond-equivalent yield of a Treasury bill|
+TBILLPRICE|settlement,maturity,discount|The price per $100 face value of a Treasury bill|
+TBILLYIELD|settlement,maturity,price|The yield of a Treasury bill given its price and dates|
+TDIST|x,degrees_freedom,tails|Compatibility name for T.DIST.RT or T.DIST.2T|
+TEXT|value,format_text|Formats a number as text using a custom number-format code|把数字按格式写成文字
+TEXTAFTER|text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]|The text that occurs after a specified delimiter, with options to select which occurrence and …|
+TEXTBEFORE|text,delimiter,[instance_num],[match_mode],[match_end],[if_not_found]|The text that occurs before a specified delimiter|
+TEXTJOIN|delimiter,[ignore_empty],[text1],…|Joins a range of text values with a specified delimiter, optionally skipping blank cells|用分隔符把文字连起来
+TEXTSPLIT|text,col_delimiter,[row_delimiter],[ignore_empty],[match_mode],…|Splits a text string into a two-dimensional array using row and/or column delimiters|用分隔符把文字拆开
+TIME|hour,minute,second|Creates a time value from separate hour, minute, and second numbers|由时、分、秒得到时间
+TIMEVALUE|time_text|Converts a time stored as text (such as "2:30 PM") into a decimal fraction that Excel can …|
+TINV|probability,degrees_freedom|Compatibility name for T.INV.2T|
+TOCOL|array,[ignore],…|Converts an array or range into a single column, optionally ignoring blanks or errors|
+TODAY||Today's date (with no time component) and updates on every recalculation|今天的日期
+TOROW|array,[ignore],…|Converts an array or range into a single row, optionally ignoring blanks or errors|
+TRANSPOSE|array|Rotates an array so that rows become columns and columns become rows|行和列对调
+TREND|known_ys,[known_xs],[new_xs],[const]|Predicted y-values along a linear trend fitted to existing data|
+TRIM|text|Removes leading and trailing spaces from a text string and collapses internal multiple spaces …|去掉多余的空格
+TRIMMEAN|array,percent|The mean of the interior of a dataset after excluding a specified proportion of the most …|
+TRIMRANGE|range,[trim_rows],…|Trims rows and/or columns of empty cells from the edges of an array|
+TRUE||The logical value TRUE|
+TRUNC|number,[num_digits]|Removes the fractional part of a number, always rounding toward zero regardless of sign|
+TTEST|array1,array2,tails,type|Compatibility name for T.TEST|
+TYPE|value|A number indicating the data type of a value: 1 for number, 2 for text, 4 for logical, 16 for …|
+UNICHAR|number|The Unicode character corresponding to a given code point|
+UNICODE|text|The Unicode code point of the first character in a text string|
+UNIQUE|array,[by_col],…|The distinct values from a list or table, removing duplicates|去掉重复的
+UPPER|text|Converts all letters in a text string to uppercase|变成大写
+VALUE|text|Converts a text string that looks like a number into an actual numeric value|把文字变成数字
+VALUETOTEXT|value,[format]|Converts any value - including arrays, errors, and logical values - to its text representation …|
+VAR|number1,…|Compatibility name for VAR.S|方差（样本）
+VAR.P|number1,…|The population variance (divides by n)|
+VAR.S|number1,…|The sample variance (divides by n−1)|
+VARA|number1,…|Like VAR.S but includes text (as 0) and logical values|
+VARP|number1,…|Compatibility name for VAR.P|
+VARPA|number1,…|Like VAR.P but includes text and logical values|
+VDB|cost,salvage,life,start_period,end_period,[factor],[no_switch]|The depreciation of an asset over a span of periods using the variable declining balance method|
+VLOOKUP|lookup_value,table_array,column_index_num,range_lookup|Searches for a value in the first column of a table and returns a value from another column in …|在表格第一列里查找，返回同一行里的值
+VSTACK|array1,…|Combines multiple arrays or ranges one on top of the other (vertically) into a single array|
+WEEKDAY|serial_number,[return_type]|A number representing the day of the week for a given date, using a return_type you specify …|星期几
+WEEKNUM|serial_num,[return_type]|The week number of the year (1–53) for a given date|一年中的第几周
+WEIBULL|x,alpha,beta,cumulative|Compatibility name for WEIBULL.DIST|
+WEIBULL.DIST|x,alpha,beta,cumulative|The Weibull distribution probability (CDF or PDF)|
+WORKDAY|start_date,days,[holidays]|The date that is a specified number of working days before or after a start date, optionally …|几个工作日之后的日期
+WORKDAY.INTL|start_date,days,[weekend],[holidays]|Like WORKDAY, but lets you define a custom weekend using a mask or preset code|
+WRAPCOLS|vector,wrap_count,…|Wraps a one-dimensional array into a multi-column layout of a specified row height|
+WRAPROWS|vector,wrap_count,…|Wraps a one-dimensional array into a multi-row layout of a specified width|
+XIRR|values,dates,[guess]|Calculates the Internal Rate of Return for a series of cash flows occurring on irregular …|
+XLOOKUP|lookup,lookup_array,return_array,[if_not_found],[match_mode],…|Searches for a value in a lookup array and returns the corresponding value from a result array, …|在一列里查找，返回另一列里对应的值
+XMATCH|lookup_value,lookup_array,[match_mode],…|Searches for a value in an array and returns its position, with options for match type and …|要找的值排在第几个
+XNPV|rate,values,[dates]|The Net Present Value of a series of cash flows at irregular dates, discounted at a specified …|
+XOR|logical1,…|TRUE if an odd number of its arguments are TRUE (exclusive OR)|
+YEAR|date|Extracts the four-digit year from a date value|年份
+YEARFRAC|start_date,end_date,[basis]|The fraction of a year represented by the number of days between two dates, using a specified …|
+YIELD|settlement,maturity,rate,pr,redemption,frequency,[basis]|The annual yield of a security that pays periodic interest, the return earned by holding a bond …|
+YIELDDISC|settlement,maturity,pr,redemption,[basis]|The annualised yield of a discounted security such as a Treasury bill|
+YIELDMAT|settlement,maturity,issue,rate,pr,[basis]|The annual yield of a security that pays interest only at maturity|
+Z.TEST|array,x,[sigma]|The one-tailed p-value of a z-test - the probability that the sample mean is at least as …|
+ZTEST|array,x,[sigma]|Compatibility name for Z.TEST|
