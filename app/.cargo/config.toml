@@ -1,3 +1,8 @@
 # offsed.exe needs no other files, not even Microsoft's libraries for C++.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# What paints comes in several variants, each for another kind of processor. The one for
+# AVX-512 is left out: it takes 140 KB, and these processors are as well served by the next.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["--cfg", "disable_dispatch_avx512"]
