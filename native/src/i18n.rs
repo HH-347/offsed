@@ -51,7 +51,7 @@ words! {
     save: "保存", "Save";
     save_as: "另存为", "Save as";
     print: "打印", "Print";
-    export_pdf: "存为 PDF", "Save as PDF";
+    export_pdf: "存为 PDF…", "Save as PDF…";
     undo: "撤销", "Undo";
     redo: "重做", "Redo";
     style: "样式", "Style";
@@ -177,6 +177,7 @@ words! {
     page_count: "插入总页数", "Number of pages";
     done: "完成", "Done";
     page_of: "第 {} 页，共 {} 页", "Page {} of {}";
+    pages: "一共 {} 页", "Pages: {}";
     none_on_first: "这份文档设了“首页不同”，第一页没有页眉页脚。可以在后面的页里改。", "In this document the first page is different, and has no header or footer. Change them on a later page.";
     none_on_even: "这份文档设了“奇偶页不同”，双数页没有页眉页脚。", "In this document left pages are different, and have no header or footer.";
     paper: "纸张", "Paper";
@@ -191,12 +192,12 @@ words! {
     right_m: "右", "Right";
     custom_paper: "自定义", "Custom";
     fill_in: "填写", "Fill in";
-    print_sheet: "打印“{}”", "Print “{}”";
+    print_file: "打印“{}”", "Print “{}”";
+    print_now: "打印…", "Print…";
     fit_width: "缩小到一页宽", "Shrink to one page wide";
     repeat_top: "每页都印第 {} 行", "Print row {} on every page";
     no_charts: "图表和图片不会印出来。", "Charts and pictures are not printed.";
     nothing_to_print: "这张表是空的，没有东西可以打印", "This sheet is empty, so there is nothing to print";
-    print_slides: "打印幻灯片", "Print the slides";
     on_each_page: "每页放", "On each page";
     one_slide: "1 张", "1 slide";
     several_slides: "{} 张（A4 讲义）", "{} slides (A4 handout)";

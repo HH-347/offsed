@@ -68,6 +68,9 @@ pub struct Clip {
     pub image: Option<Vec<u8>>,
 }
 
+/// Draws a sheet, by its number
+pub type Paint<'a> = &'a mut dyn FnMut(usize, &mut dyn crate::canvas::Paper);
+
 /// Everything that needs a window or belongs to the whole computer; tests have their own.
 pub trait Host {
     fn pick_open(&mut self) -> Option<PathBuf>;
@@ -77,6 +80,9 @@ pub trait Host {
     fn clip(&mut self) -> Clip;
     fn set_clip(&mut self, clip: &Clip);
     fn open_link(&mut self, link: &str);
+    /// Prints sheets of these sizes (in points); `paint` draws each of them. Tells whether
+    /// it was sent to a printer.
+    fn print(&mut self, title: &str, sheets: &[egui::Vec2], paint: Paint) -> Result<bool, String>;
     /// The folder for settings and copies of unsaved work
     fn folder(&self) -> Option<PathBuf>;
 }
@@ -146,6 +152,29 @@ impl Host for Desktop {
         if ok {
             open_with_system(link);
         }
+    }
+    #[cfg(windows)]
+    fn print(&mut self, title: &str, sheets: &[egui::Vec2], paint: Paint) -> Result<bool, String> {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let window = self.window.as_ref().and_then(|w| match w.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+            _ => None,
+        });
+        crate::paper::gdi::print(window.unwrap_or(0), title, sheets, paint)
+    }
+    /// The program for PDF files prints it.
+    #[cfg(not(windows))]
+    fn print(&mut self, title: &str, sheets: &[egui::Vec2], paint: Paint) -> Result<bool, String> {
+        let mut pdf = crate::paper::pdf::Pdf::new(title);
+        for (i, size) in sheets.iter().enumerate() {
+            pdf.begin(*size);
+            paint(i, &mut pdf);
+            pdf.end_page();
+        }
+        let path = std::env::temp_dir().join(format!("offsed-{}.pdf", std::process::id()));
+        std::fs::write(&path, pdf.finish()).map_err(|e| e.to_string())?;
+        open_with_system(&path.to_string_lossy());
+        Ok(false)
     }
     fn folder(&self) -> Option<PathBuf> {
         let from = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);

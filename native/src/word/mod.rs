@@ -2,6 +2,7 @@
 //! the fields of forms.
 
 mod bars;
+pub use bars::Day;
 mod boxes;
 mod commands;
 mod draw;
@@ -1345,6 +1346,10 @@ impl Document for Word {
                 self.find = Some(FindBar::open(text, replace));
             }
         }
+    }
+    fn print_options(&mut self, ui: &mut Ui, _icons: &mut crate::icons::Icons) {
+        let pages = self.book.layout.pages.len();
+        ui.label(egui::RichText::new(fill(t().pages, &[&pages])).color(crate::theme::Theme::of(ui.ctx()).mute));
     }
     fn sheets(&mut self, engine: &mut TextEngine) -> Vec<Vec2> {
         self.close_side();

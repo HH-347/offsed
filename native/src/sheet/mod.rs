@@ -5,6 +5,7 @@ pub mod csv;
 mod edit;
 pub mod file;
 pub mod grid;
+mod print;
 pub mod rules;
 
 use crate::app::{Built, Cx, Document, Tools};
@@ -109,6 +110,8 @@ pub struct Workbook {
     show_tab: bool,
     /// A link that was clicked
     follow: Option<ironcalc_base::types::Link>,
+    /// How it is about to be printed
+    printing: Option<print::Setup>,
 }
 
 impl Workbook {
@@ -155,6 +158,7 @@ impl Workbook {
             reveal: false,
             show_tab: true,
             follow: None,
+            printing: None,
         };
         book.look_as_saved();
         book
@@ -1611,6 +1615,21 @@ impl Document for Workbook {
     }
     fn build(&mut self, ending: &str) -> anyhow::Result<Built> {
         self.origin.build(&self.m, ending)
+    }
+    fn prepare_print(&mut self, name: &str) -> Result<(), &'static str> {
+        self.printing = print::Setup::of(self, name).filter(|s| !s.is_empty());
+        self.printing.as_ref().map(|_| ()).ok_or(t().nothing_to_print)
+    }
+    fn print_options(&mut self, ui: &mut Ui, icons: &mut crate::icons::Icons) {
+        if let Some(setup) = &mut self.printing {
+            setup.options(ui, icons);
+        }
+    }
+    fn sheets(&mut self, _engine: &mut crate::text::TextEngine) -> Vec<Vec2> {
+        self.print_sheets()
+    }
+    fn paint_sheet(&mut self, number: usize, canvas: &mut crate::canvas::Canvas, engine: &mut crate::text::TextEngine) {
+        self.paint_page(number, canvas, engine);
     }
     fn find(&mut self, replace: bool) {
         if self.finish_editing().is_err() {

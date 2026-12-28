@@ -36,6 +36,9 @@ skrifa = { version = "0.49", default-features = false, features = ["std"] }
 glifo = { version = "0.5", default-features = false, features = ["std"] }
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "text", "u8_pipeline", "png"] }
 unicode-segmentation = "1"
+# PDF files: the part of a font that is used, and making it small
+subsetter = { version = "0.2.6", default-features = false }
+miniz_oxide = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
 anyhow = "1"
 iana-time-zone = "0.1"

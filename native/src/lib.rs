@@ -11,6 +11,7 @@ pub mod driver;
 pub mod host;
 pub mod i18n;
 pub mod icons;
+pub mod paper;
 pub mod raster;
 pub mod recovery;
 pub mod rich;

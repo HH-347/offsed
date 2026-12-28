@@ -16,6 +16,8 @@ pub struct Computer {
     pub save: Vec<PathBuf>,
     pub pictures: Vec<PathBuf>,
     pub links: Vec<String>,
+    /// What was printed, as PDF files
+    pub printed: Vec<Vec<u8>>,
     pub folder: Option<PathBuf>,
 }
 
@@ -39,6 +41,16 @@ impl Host for Pretend {
     }
     fn open_link(&mut self, link: &str) {
         self.0.borrow_mut().links.push(link.into());
+    }
+    fn print(&mut self, title: &str, sheets: &[Vec2], paint: crate::host::Paint) -> Result<bool, String> {
+        let mut pdf = crate::paper::pdf::Pdf::new(title);
+        for (i, size) in sheets.iter().enumerate() {
+            pdf.begin(*size);
+            paint(i, &mut pdf);
+            pdf.end_page();
+        }
+        self.0.borrow_mut().printed.push(pdf.finish());
+        Ok(true)
     }
     fn folder(&self) -> Option<PathBuf> {
         self.0.borrow().folder.clone()

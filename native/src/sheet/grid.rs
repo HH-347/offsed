@@ -377,7 +377,8 @@ impl Painter<'_> {
         }
     }
 
-    fn cells(&mut self, view: &View, rows: &[Line], columns: &[Line], clip: Rect, canvas: &mut Canvas, engine: &mut TextEngine) {
+    /// Paints these rows and columns, wherever they are.
+    pub fn cells(&mut self, view: &View, rows: &[Line], columns: &[Line], clip: Rect, canvas: &mut Canvas, engine: &mut TextEngine) {
         let (Some(first_column), Some(last_column)) = (columns.first(), columns.last()) else { return };
         let (Some(first_row), Some(last_row)) = (rows.first(), rows.last()) else { return };
         let zoom = view.zoom;
@@ -630,6 +631,7 @@ impl Painter<'_> {
             let same = merge_of.get(&a).is_some_and(|x| merge_of.get(&b) == Some(x));
             same || filled.contains(&a) || filled.contains(&b)
         };
+        let wide = if canvas.is_paper() { 0.5 } else { 1.0 };
         // each line in as few pieces as possible
         for (i, c) in columns.iter().enumerate() {
             let next = columns.get(i + 1).map_or(c.index + 1, |n| n.index);
@@ -638,14 +640,14 @@ impl Painter<'_> {
             for r in rows {
                 if covered.contains(&(r.index, c.index)) || hidden((r.index, c.index), (r.index, next)) {
                     if let Some(y) = from.take() {
-                        canvas.line(pos2(x, y), pos2(x, r.at), 1.0, GRID);
+                        canvas.line(pos2(x, y), pos2(x, r.at), wide, GRID);
                     }
                 } else if from.is_none() {
                     from = Some(r.at);
                 }
             }
             if let (Some(y), Some(last)) = (from, rows.last()) {
-                canvas.line(pos2(x, y), pos2(x, last.at + last.size), 1.0, GRID);
+                canvas.line(pos2(x, y), pos2(x, last.at + last.size), wide, GRID);
             }
         }
         for (i, r) in rows.iter().enumerate() {
@@ -655,14 +657,14 @@ impl Painter<'_> {
             for c in columns {
                 if hidden((r.index, c.index), (next, c.index)) {
                     if let Some(x) = from.take() {
-                        canvas.line(pos2(x, y), pos2(c.at, y), 1.0, GRID);
+                        canvas.line(pos2(x, y), pos2(c.at, y), wide, GRID);
                     }
                 } else if from.is_none() {
                     from = Some(c.at);
                 }
             }
             if let (Some(x), Some(last)) = (from, columns.last()) {
-                canvas.line(pos2(x, y), pos2(last.at + last.size, y), 1.0, GRID);
+                canvas.line(pos2(x, y), pos2(last.at + last.size, y), wide, GRID);
             }
         }
     }
@@ -697,7 +699,7 @@ impl Painter<'_> {
 }
 
 pub fn border(canvas: &mut Canvas, item: &BorderItem, color: Ink, a: Pos2, b: Pos2, zoom: f32) {
-    let one = (f64::from(zoom) * canvas.scale).round().max(1.0);
+    let one = if canvas.is_paper() { f64::from(zoom) * 0.9 } else { (f64::from(zoom) * canvas.scale).round().max(1.0) };
     let upright = a.x == b.x;
     let (width, dashes): (f64, &[f32]) = match item.style {
         BorderStyle::Thin => (one, &[]),

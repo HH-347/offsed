@@ -770,7 +770,7 @@ const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "Jun
 const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Day {
+pub struct Day {
     year: i64,
     month: u32,
     day: u32,
@@ -803,7 +803,7 @@ impl Day {
         let month = if m < 10 { m + 3 } else { m - 9 } as u32;
         Day { year: year + era * 400 + i64::from(month <= 2), month, day: (rest - (153 * m + 2) / 5 + 1) as u32 }
     }
-    fn today() -> Day {
+    pub fn today() -> Day {
         let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
         Day::from_number((since + crate::host::offset()).div_euclid(86400))
     }
@@ -816,6 +816,10 @@ impl Day {
         (next.number() - Day { day: 1, ..self }.number()) as u32
     }
 
+    /// The way people here write it
+    pub fn shown(self) -> String {
+        self.write("", chinese())
+    }
     /// The day the way a form wants it: `yyyy'年'M'月'd'日'`, `d MMMM yyyy`, ...
     fn write(self, pattern: &str, zh: bool) -> String {
         let Day { year, month, day } = self;

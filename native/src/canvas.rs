@@ -61,6 +61,8 @@ pub struct Picture {
     full: Arc<Pixmap>,
     /// Smaller copies, each half as large as the one before
     smaller: Arc<Vec<Arc<Pixmap>>>,
+    /// The file, if it is a photo: a PDF takes it as it is
+    jpeg: Option<Arc<Vec<u8>>>,
 }
 
 impl Picture {
@@ -77,11 +79,26 @@ impl Picture {
             rgba = image::imageops::thumbnail(&rgba, rgba.width() / 2, rgba.height() / 2);
             smaller.push(pixmap(&rgba));
         }
-        Some(Picture { width, height, full, smaller: Arc::new(smaller) })
+        let jpeg = matches!(image::guess_format(bytes), Ok(image::ImageFormat::Jpeg)).then(|| Arc::new(bytes.to_vec()));
+        Some(Picture { width, height, full, smaller: Arc::new(smaller), jpeg })
     }
     /// One that was painted here
     pub fn from_pixmap(map: Pixmap) -> Picture {
-        Picture { width: u32::from(map.width()), height: u32::from(map.height()), full: Arc::new(map), smaller: Arc::new(Vec::new()) }
+        Picture { width: u32::from(map.width()), height: u32::from(map.height()), full: Arc::new(map), smaller: Arc::new(Vec::new()), jpeg: None }
+    }
+    /// The same for all copies of one picture
+    pub fn id(&self) -> usize {
+        Arc::as_ptr(&self.full) as usize
+    }
+    pub fn jpeg(&self) -> Option<&[u8]> {
+        self.jpeg.as_ref().map(|j| j.as_slice())
+    }
+    /// Its dots as red, green, blue and alpha, enough of them for so many across
+    pub fn dots(&self, across: f64) -> (u16, u16, Vec<u8>) {
+        let map = self.for_width(across);
+        let plain = |c: u8, a: u8| if a == 0 { 0 } else { (u32::from(c) * 255 / u32::from(a)).min(255) as u8 };
+        let data = map.data().iter().flat_map(|p| [plain(p.r, p.a), plain(p.g, p.a), plain(p.b, p.a), p.a]).collect();
+        (map.width(), map.height(), data)
     }
     fn for_width(&self, pixels: f64) -> &Arc<Pixmap> {
         let enough = |p: &&Arc<Pixmap>| f64::from(p.width()) >= pixels;
@@ -130,7 +147,7 @@ pub struct Letters<'r> {
     /// The place on the axes of a variable font
     pub coords: &'r [i16],
     pub glyphs: &'r [Glyph],
-    /// Leans to the right, for fonts without slanted letters (in turns of the angle)
+    /// Leans to the right by so many degrees, for fonts without slanted letters
     pub lean: f64,
     /// Turned by itself, for upright text in columns
     pub turn: Option<Affine>,
@@ -438,7 +455,8 @@ impl<'a> Canvas<'a> {
                 scene.set_paint(color.color());
                 scene.set_transform(self.place);
                 let mut draw = scene.glyph_run(resources, run.font()).font_size(run.font_size()).hint(true).normalized_coords(&coords).atlas_cache(true);
-                let skew = lean.map(|angle| Affine::skew(angle.to_radians().tan(), 0.0));
+                // (what is above the line goes to the right: y points down)
+                let skew = lean.map(|angle| Affine::skew(-angle.to_radians().tan(), 0.0));
                 if skew.is_some() || turn.is_some() {
                     draw = draw.glyph_transform(turn.unwrap_or(Affine::IDENTITY) * skew.unwrap_or(Affine::IDENTITY));
                 }

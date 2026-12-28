@@ -48,7 +48,13 @@ pub trait Document {
     fn build(&mut self, ending: &str) -> anyhow::Result<Built>;
     /// Opens the bar to find (and replace)
     fn find(&mut self, _replace: bool) {}
-    fn print(&mut self) {}
+    /// Gets ready to be printed; `name` is that of the file. Gives a message if there is
+    /// nothing to print.
+    fn prepare_print(&mut self, _name: &str) -> Result<(), &'static str> {
+        Ok(())
+    }
+    /// What can be chosen before it is printed
+    fn print_options(&mut self, _ui: &mut Ui, _icons: &mut Icons) {}
     /// The sizes of the sheets of paper it is printed on, in points
     fn sheets(&mut self, _engine: &mut TextEngine) -> Vec<Vec2> {
         Vec::new()
@@ -115,10 +121,13 @@ enum Dialog {
     NoWrite { why: String },
     About,
     Copies,
+    Print,
 }
 
 enum Todo {
     PickOpen,
+    Print,
+    SavePdf,
     Save { as_new: bool, anyway: Option<PathBuf> },
 }
 
@@ -379,6 +388,47 @@ impl App {
         }
     }
 
+    // ------------------------------------------------------------ printing
+
+    fn ask_print(&mut self) {
+        let Some(doc) = &mut self.doc else { return };
+        if let Err(problem) = doc.commit() {
+            self.notes.warn(fill(t().bad_cell, &[&problem]));
+            return;
+        }
+        match doc.prepare_print(&self.name) {
+            Ok(()) => self.dialog = Some(Dialog::Print),
+            Err(message) => self.notes.say(message),
+        }
+    }
+    fn print_now(&mut self) {
+        let App { doc, host, text, notes, name, .. } = self;
+        let Some(doc) = doc else { return };
+        let sizes = doc.sheets(text);
+        let sent = host.print(name, &sizes, &mut |n, paper| doc.paint_sheet(n, &mut Canvas::on_paper(paper), text));
+        doc.end_sheets();
+        match sent {
+            Ok(true) => notes.say(t().sent_to_printer),
+            Ok(false) => {}
+            Err(e) => notes.warn(fill(t().print_failed, &[&e])),
+        }
+    }
+    fn save_pdf(&mut self) {
+        let stem = self.name.rsplit_once('.').map_or(self.name.as_str(), |(n, _)| n).to_string();
+        let folder = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
+        let Some(mut path) = self.host.pick_save(&format!("{stem}.pdf"), folder.as_deref(), &["pdf"]) else { return };
+        if ending(&base_name(&path)) != "pdf" {
+            path.as_mut_os_string().push(".pdf");
+        }
+        let App { doc, text, notes, .. } = self;
+        let Some(doc) = doc else { return };
+        let file = crate::paper::to_pdf(&mut **doc, text, &stem);
+        match host::write_file(&path, &file) {
+            Ok(()) => notes.say(t().pdf_saved),
+            Err(e) => notes.warn(fill(t().save_failed, &[&e])),
+        }
+    }
+
     // ------------------------------------------------------------ copies of unsaved work
 
     fn forget_copy(&mut self) {
@@ -410,6 +460,14 @@ impl App {
             }
             Some(Todo::Save { as_new, anyway }) => {
                 self.save_now(as_new, anyway);
+                return true;
+            }
+            Some(Todo::Print) => {
+                self.print_now();
+                return true;
+            }
+            Some(Todo::SavePdf) => {
+                self.save_pdf();
                 return true;
             }
             None => {}
@@ -471,13 +529,13 @@ impl App {
         if pressed(Modifiers::COMMAND, Key::O) {
             self.todo = Some(Todo::PickOpen);
         }
+        if pressed(Modifiers::COMMAND, Key::P) {
+            self.ask_print();
+        }
         if pressed(Modifiers::COMMAND, Key::N) {
             self.request(Action::New(self.doc.as_ref().map_or(Kind::Word, |d| d.kind())));
         }
         if let Some(doc) = &mut self.doc {
-            if pressed(Modifiers::COMMAND, Key::P) {
-                doc.print();
-            }
             if pressed(Modifiers::COMMAND, Key::F) {
                 doc.find(false);
             }
@@ -519,11 +577,11 @@ impl App {
             if let Some(path) = &self.path {
                 ui.interact(Rect::from_min_size(at, size), ui.scope_id().with("name"), Sense::hover()).on_hover_text(path.to_string_lossy());
             }
-            if print {
-                doc.print();
-            }
             if find {
                 doc.find(false);
+            }
+            if print {
+                self.ask_print();
             }
             if save || save_as {
                 self.save(save_as);
@@ -751,6 +809,24 @@ impl App {
                     None => next = Some(Dialog::NoWrite { why }),
                     Some(0) => self.save(true),
                     _ => self.after = None,
+                }
+            }
+            Dialog::Print => {
+                let App { doc, icons, name, todo, .. } = self;
+                let Some(doc) = doc else { return };
+                let mut done = None;
+                let closed = window(&ctx, "print", 400.0, |ui| {
+                    heading(ui, &fill(t().print_file, &[name]));
+                    doc.print_options(ui, icons);
+                    ui.add_space(14.0);
+                    done = crate::tools::buttons(ui, &[t().print_now, t().export_pdf, t().cancel], ui.memory(|m| m.focused().is_none()));
+                });
+                match done {
+                    Some(0) => *todo = Some(Todo::Print),
+                    Some(1) => *todo = Some(Todo::SavePdf),
+                    Some(_) => {}
+                    None if closed => {}
+                    None => next = Some(Dialog::Print),
                 }
             }
             Dialog::About => {

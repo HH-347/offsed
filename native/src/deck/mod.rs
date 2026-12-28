@@ -9,7 +9,7 @@ mod model;
 mod shapes;
 
 use crate::app::{Built, Cx, Document, Tools};
-use crate::canvas::{Ink, Picture, Pictures};
+use crate::canvas::{Canvas, Ink, Picture, Pictures};
 use crate::host::{Clip, Kind};
 use crate::i18n::{fill, t};
 use crate::rich::cache::LineCache;
@@ -18,6 +18,7 @@ use crate::rich::edit::{Editor, word_at};
 use crate::rich::format::{self, Command};
 use crate::rich::keys::{Act, Places, typing};
 use crate::rich::{clip, find};
+use crate::text::TextEngine;
 use crate::tools::{Find, FindBar};
 use draw::{Editing, Stage};
 use egui::{CursorIcon, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
@@ -99,6 +100,8 @@ pub struct Deck {
     scale: f32,
     /// A box to make as high as its text
     grow: Option<usize>,
+    /// How many slides are printed on each page
+    on_page: usize,
 }
 
 fn new_number() -> u64 {
@@ -141,6 +144,7 @@ impl Deck {
             number: new_number(),
             scale: 1.0,
             grow: None,
+            on_page: 1,
         })
     }
 
@@ -1213,6 +1217,10 @@ struct Found {
     to: usize,
 }
 
+const ON_PAGE: [usize; 4] = [1, 2, 4, 6];
+/// In points
+const A4: Vec2 = vec2(595.3, 841.9);
+
 impl Document for Deck {
     fn kind(&self) -> Kind {
         Kind::Deck
@@ -1249,6 +1257,46 @@ impl Document for Deck {
     fn build(&mut self, ending: &str) -> anyhow::Result<Built> {
         self.keep_typed();
         Ok(Built { bytes: offsed::ooxml::retarget(self.file.save(&model::edits(&self.slides))?, ending)?, missing: None })
+    }
+    fn prepare_print(&mut self, _name: &str) -> Result<(), &'static str> {
+        if self.slides.iter().any(|s| !s.hidden) { Ok(()) } else { Err(t().no_slides) }
+    }
+    fn print_options(&mut self, ui: &mut Ui, icons: &mut crate::icons::Icons) {
+        ui.label(egui::RichText::new(t().on_each_page).color(crate::theme::Theme::of(ui.ctx()).mute));
+        let names: Vec<String> = ON_PAGE.iter().map(|n| if *n == 1 { t().one_slide.to_string() } else { fill(t().several_slides, &[n]) }).collect();
+        let now = ON_PAGE.iter().position(|n| *n == self.on_page).unwrap_or(0);
+        if let Some(i) = crate::tools::chooser(ui, icons, "on each page", t().on_each_page, 240.0, &names[now], &names) {
+            self.on_page = ON_PAGE[i];
+        }
+    }
+    fn sheets(&mut self, _engine: &mut TextEngine) -> Vec<Vec2> {
+        let shown = self.slides.iter().filter(|s| !s.hidden).count();
+        let size = if self.on_page == 1 { self.common.size() } else { A4 };
+        vec![size; shown.div_ceil(self.on_page)]
+    }
+    fn paint_sheet(&mut self, number: usize, canvas: &mut Canvas, engine: &mut TextEngine) {
+        let slides: Vec<Rc<Slide>> = self.slides.iter().filter(|s| !s.hidden).skip(number * self.on_page).take(self.on_page).cloned().collect();
+        let size = self.common.size();
+        // several: in boxes on a sheet of A4, with a line around each
+        let (columns, rows) = if self.on_page > 2 { (2, self.on_page / 2) } else { (1, self.on_page) };
+        const EDGE: f32 = 42.5;
+        let field = vec2((A4.x - 2.0 * EDGE) / columns as f32, (A4.y - 2.0 * EDGE) / rows as f32);
+        let k = ((field.x - 12.0) / size.x).min((field.y - 18.0) / size.y);
+        let Deck { cache, pictures, file, common, on_page, .. } = self;
+        for (i, slide) in slides.iter().enumerate() {
+            let mut paint = |canvas: &mut Canvas| Stage { canvas, engine: &mut *engine, cache: &mut *cache, pictures: &mut *pictures, file: &*file, common: &*common, guides: false, editing: None }.slide(slide);
+            let whole = Rect::from_min_size(Pos2::ZERO, size);
+            if *on_page == 1 {
+                canvas.clip(whole, |canvas| paint(canvas));
+                continue;
+            }
+            let middle = pos2(EDGE + field.x * ((i % columns) as f32 + 0.5), EDGE + field.y * ((i / columns) as f32 + 0.5));
+            canvas.placed(middle - size * k / 2.0, k, |canvas| {
+                canvas.clip(whole, |canvas| paint(canvas));
+                let line = vello_cpu::kurbo::Shape::to_path(&crate::canvas::rect(whole), 0.1);
+                canvas.stroke_path(&line, vello_cpu::kurbo::Stroke::new(f64::from(0.5 / k)), Ink::rgb(0x999999));
+            });
+        }
     }
     fn find(&mut self, replace: bool) {
         match &mut self.find {
