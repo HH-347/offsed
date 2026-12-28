@@ -16,7 +16,7 @@ fn main() {
         let number: usize = a.get(3).map_or(0, |v| v.parse().unwrap());
         let dots: f64 = a.get(4).map_or(150.0, |v| v.parse().unwrap()) / 72.0;
         let mut engine = offsed_app::text::TextEngine::default();
-        doc.prepare_print("test").unwrap();
+        doc.prepare_print("test", &mut engine).unwrap();
         let sheets = doc.sheets(&mut engine);
         let t = std::time::Instant::now();
         let (w, h, data) = offsed_app::paper::gdi::to_picture(sheets[number], dots, number, &mut |n, paper| doc.paint_sheet(n, &mut Canvas::on_paper(paper), &mut engine));
