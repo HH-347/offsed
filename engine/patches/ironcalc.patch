@@ -936,7 +936,7 @@ index 1666e39..f94c519 100644
          self.displace_auto_filter_move_rows(sheet, row, row_count, delta)?;
  
 diff --git a/base/src/arithmetic.rs b/base/src/arithmetic.rs
-index 7e030ae..80ff5f1 100644
+index 7e030ae..a141649 100644
 --- a/base/src/arithmetic.rs
 +++ b/base/src/arithmetic.rs
 @@ -1,4 +1,3 @@
@@ -944,16 +944,19 @@ index 7e030ae..80ff5f1 100644
  use crate::{
      calc_result::CalcResult,
      cast::{array_node_to_string, NumberOrArray, StringOrArray, ValueOrArray},
-@@ -7,7 +6,7 @@ use crate::{
+@@ -7,7 +6,10 @@ use crate::{
          token::{Error, OpCompare},
          types::CellReferenceIndex,
      },
 -    functions::util::compare_values,
-+    functions::{math_and_trigonometry::array_size::is_too_large, util::compare_values},
++    functions::{
++        math_and_trigonometry::array_size::is_too_large,
++        util::{compare_values, is_too_long},
++    },
      model::Model,
  };
  
-@@ -29,15 +28,8 @@ pub(crate) fn bcast_idx(len: usize, i: usize) -> Option<usize> {
+@@ -29,15 +31,8 @@ pub(crate) fn bcast_idx(len: usize, i: usize) -> Option<usize> {
  /// the other side is an error too, the one on the left comes first.
  static MISSING: ArrayNode = ArrayNode::Error(Error::NA);
  
@@ -971,7 +974,7 @@ index 7e030ae..80ff5f1 100644
  }
  
  /// `x` to the power of `y`, as POWER and the operator `^` compute it.
-@@ -131,7 +123,7 @@ impl<'a> Model<'a> {
+@@ -131,7 +126,7 @@ impl<'a> Model<'a> {
                  return array_of_errors(&array, error, |_| None);
              }
              (Ok(NumberOrArray::Array(array)), Err(error)) => {
@@ -980,7 +983,7 @@ index 7e030ae..80ff5f1 100644
              }
              (Err(error), _) | (_, Err(error)) => return error,
          };
-@@ -166,7 +158,7 @@ impl<'a> Model<'a> {
+@@ -166,7 +161,7 @@ impl<'a> Model<'a> {
                  for row in a2 {
                      let mut data_row = Vec::new();
                      for node in row {
@@ -989,7 +992,7 @@ index 7e030ae..80ff5f1 100644
                              Ok(f2) => match op(f1, f2) {
                                  Ok(x) => data_row.push(ArrayNode::Number(x)),
                                  Err(Error::DIV) => data_row.push(ArrayNode::Error(Error::DIV)),
-@@ -189,7 +181,7 @@ impl<'a> Model<'a> {
+@@ -189,7 +184,7 @@ impl<'a> Model<'a> {
                  for row in a1 {
                      let mut data_row = Vec::new();
                      for node in row {
@@ -998,7 +1001,7 @@ index 7e030ae..80ff5f1 100644
                              Ok(f1) => match op(f1, f2) {
                                  Ok(x) => data_row.push(ArrayNode::Number(x)),
                                  Err(Error::DIV) => data_row.push(ArrayNode::Error(Error::DIV)),
-@@ -214,6 +206,9 @@ impl<'a> Model<'a> {
+@@ -214,6 +209,9 @@ impl<'a> Model<'a> {
                  let m2 = a2.first().map(|r| r.len()).unwrap_or(0);
                  let n = n1.max(n2);
                  let m = m1.max(m2);
@@ -1008,7 +1011,7 @@ index 7e030ae..80ff5f1 100644
  
                  let mut array = Vec::new();
                  for i in 0..n {
-@@ -229,7 +224,7 @@ impl<'a> Model<'a> {
+@@ -229,7 +227,7 @@ impl<'a> Model<'a> {
                              .and_then(|r| bcast_idx(m2, j).and_then(|cj| r.get(cj)))
                              .unwrap_or(&MISSING);
  
@@ -1017,7 +1020,32 @@ index 7e030ae..80ff5f1 100644
                              (Ok(f1), Ok(f2)) => match op(f1, f2) {
                                  Ok(x) => data_row.push(ArrayNode::Number(x)),
                                  Err(Error::DIV) => data_row.push(ArrayNode::Error(Error::DIV)),
-@@ -305,6 +300,9 @@ impl<'a> Model<'a> {
+@@ -271,14 +269,22 @@ impl<'a> Model<'a> {
+         // Concatenates two array elements, propagating errors as error nodes.
+         let concat_nodes = |a: &ArrayNode, b: &ArrayNode| -> ArrayNode {
+             match (array_node_to_string(a), array_node_to_string(b)) {
+-                (Ok(sa), Ok(sb)) => ArrayNode::String(format!("{sa}{sb}")),
++                (Ok(sa), Ok(sb)) => match format!("{sa}{sb}") {
++                    text if is_too_long(&text) => ArrayNode::Error(Error::VALUE),
++                    text => ArrayNode::String(text),
++                },
+                 (Err(e), _) | (_, Err(e)) => ArrayNode::Error(e),
+             }
+         };
+ 
+         match (l, r) {
+             (StringOrArray::String(s1), StringOrArray::String(s2)) => {
+-                CalcResult::String(format!("{s1}{s2}"))
++                let text = format!("{s1}{s2}");
++                if is_too_long(&text) {
++                    let message = "The text is too long".to_string();
++                    return CalcResult::new_error(Error::VALUE, cell, message);
++                }
++                CalcResult::String(text)
+             }
+             (StringOrArray::String(s1), StringOrArray::Array(a2)) => CalcResult::Array(
+                 a2.iter()
+@@ -305,6 +311,9 @@ impl<'a> Model<'a> {
                  let m2 = a2.first().map(|r| r.len()).unwrap_or(0);
                  let rows = n1.max(n2);
                  let cols = m1.max(m2);
@@ -1027,7 +1055,7 @@ index 7e030ae..80ff5f1 100644
                  let mut array = Vec::with_capacity(rows);
                  for ri in 0..rows {
                      let row1 = bcast_idx(n1, ri).and_then(|i| a1.get(i));
-@@ -419,6 +417,9 @@ impl<'a> Model<'a> {
+@@ -419,6 +428,9 @@ impl<'a> Model<'a> {
                  let m2 = ra.first().map(|r| r.len()).unwrap_or(0);
                  let rows = n1.max(n2);
                  let cols = m1.max(m2);
@@ -1050,6 +1078,49 @@ index 81b5d77..da4d490 100644
  use regex_lite as regex;
  
  use std::cmp::Ordering;
+diff --git a/base/src/cast.rs b/base/src/cast.rs
+index 37fff5b..34ccff3 100644
+--- a/base/src/cast.rs
++++ b/base/src/cast.rs
+@@ -157,37 +157,7 @@ impl<'a> Model<'a> {
+                         message: "3D ranges are not allowed".to_string(),
+                     });
+                 }
+-                // we need to convert the range into an array
+-                let mut array = Vec::new();
+-                for row in left.row..=right.row {
+-                    let mut row_data = Vec::new();
+-                    for column in left.column..=right.column {
+-                        let value =
+-                            match self.evaluate_cell(CellReferenceIndex { sheet, column, row }) {
+-                                CalcResult::String(s) => ArrayNode::String(s),
+-                                CalcResult::Number(f) => ArrayNode::Number(f),
+-                                CalcResult::Boolean(b) => ArrayNode::Boolean(b),
+-                                CalcResult::Error { error, .. } => ArrayNode::Error(error),
+-                                CalcResult::Range { .. } => {
+-                                    // if we do things right this can never happen.
+-                                    // the evaluation of a cell should never return a range
+-                                    ArrayNode::Number(0.0)
+-                                }
+-                                CalcResult::EmptyCell => ArrayNode::Empty,
+-                                CalcResult::EmptyArg => ArrayNode::Empty,
+-                                CalcResult::Array(_)
+-                                | CalcResult::Lambda(_)
+-                                | CalcResult::Union(_) => {
+-                                    // if we do things right this can never happen.
+-                                    // the evaluation of a cell should never return an array or lambda
+-                                    ArrayNode::Number(0.0)
+-                                }
+-                            };
+-                        row_data.push(value);
+-                    }
+-                    array.push(row_data);
+-                }
+-                Ok(NumberOrArray::Array(array))
++                Ok(NumberOrArray::Array(self.evaluate_range(left, right)))
+             }
+             CalcResult::Array(s) => Ok(NumberOrArray::Array(s)),
+             error @ CalcResult::Error { .. } => Err(error),
 diff --git a/base/src/conditional_formatting.rs b/base/src/conditional_formatting.rs
 index 7409ee9..ddcef69 100644
 --- a/base/src/conditional_formatting.rs
@@ -1083,7 +1154,7 @@ index 2936ec0..85f0f62 100644
  pub(crate) const DEFAULT_WINDOW_HEIGHT: i64 = 600;
  
 diff --git a/base/src/evaluation.rs b/base/src/evaluation.rs
-index 1e4a2f9..2300d37 100644
+index 1e4a2f9..b2d61fd 100644
 --- a/base/src/evaluation.rs
 +++ b/base/src/evaluation.rs
 @@ -46,7 +46,10 @@ use crate::calc_result::CalcResult;
@@ -1097,7 +1168,24 @@ index 1e4a2f9..2300d37 100644
  use crate::types::{ArrayKind, Cell, Worksheet};
  
  /// The hasher of the maps the evaluation keeps about positions. Their keys are
-@@ -430,6 +433,14 @@ pub(crate) struct Evaluation {
+@@ -170,6 +173,16 @@ impl SeenRange {
+             && (self.row1..=self.row2).contains(&row)
+             && (self.column1..=self.column2).contains(&column)
+     }
++
++    /// Whether it has a place in the rectangle around these cells, which are
++    /// all on one sheet
++    fn is_near(&self, sheet: u32, (row1, column1, row2, column2): (i32, i32, i32, i32)) -> bool {
++        sheet == self.sheet
++            && self.row1 <= row2
++            && row1 <= self.row2
++            && self.column1 <= column2
++            && column1 <= self.column2
++    }
+ }
+ 
+ /// Why the current pass is abandoned. In every case the pass starts again,
+@@ -430,6 +443,14 @@ pub(crate) struct Evaluation {
      /// restart, the cells stay on `stack`, still `Evaluating`, to be run again
      /// from the top once the recursion has unwound.
      pub(crate) unwinding: bool,
@@ -1112,7 +1200,7 @@ index 1e4a2f9..2300d37 100644
  }
  
  /// How deep the recursion may go when nobody has said otherwise, in formulas
-@@ -482,6 +493,10 @@ impl Default for Evaluation {
+@@ -482,6 +503,10 @@ impl Default for Evaluation {
              max_stack: DEFAULT_MAX_STACK,
              stack_base: 0,
              unwinding: false,
@@ -1123,7 +1211,7 @@ index 1e4a2f9..2300d37 100644
          }
      }
  }
-@@ -555,6 +570,7 @@ impl<'a> Model<'a> {
+@@ -555,6 +580,7 @@ impl<'a> Model<'a> {
              self.restore_dynamic_spills(&spills_before);
          }
          self.evaluation.restarts_in_last_evaluation = log.restarts;
@@ -1131,7 +1219,7 @@ index 1e4a2f9..2300d37 100644
          self.evaluate_conditional_formatting();
      }
  
-@@ -756,6 +772,9 @@ impl<'a> Model<'a> {
+@@ -756,6 +782,9 @@ impl<'a> Model<'a> {
          );
          self.evaluation.in_pass = false;
          self.evaluation.root = None;
@@ -1141,7 +1229,7 @@ index 1e4a2f9..2300d37 100644
          restart
      }
  
-@@ -960,21 +979,28 @@ impl<'a> Model<'a> {
+@@ -960,21 +989,28 @@ impl<'a> Model<'a> {
              self.links.remove(&key);
          }
          self.evaluation.depth += 1;
@@ -1177,39 +1265,89 @@ index 1e4a2f9..2300d37 100644
          let stored = if self.evaluation.restart.is_some() {
              // Abandoned pass: store nothing.
              Ok(())
-@@ -1120,6 +1146,32 @@ impl<'a> Model<'a> {
+@@ -1080,14 +1116,19 @@ impl<'a> Model<'a> {
+             return;
+         }
+         if let Some(root) = self.evaluation.root {
+-            self.evaluation.seen_ranges.push(SeenRange {
++            let range = SeenRange {
+                 root,
+                 sheet,
+                 row1,
+                 column1,
+                 row2,
+                 column2,
+-            });
++            };
++            // `COUNTIF(A:A,A:A)` reads the same range for each of its criteria
++            let ranges = &mut self.evaluation.seen_ranges;
++            if !ranges.iter().rev().take(8).any(|r| *r == range) {
++                ranges.push(range);
++            }
+         }
+     }
+ 
+@@ -1120,6 +1161,36 @@ impl<'a> Model<'a> {
          Ok((last_row, last_column))
      }
  
-+    /// The rows of an area to walk over for a function to which empty cells
-+    /// mean nothing. In a large area rows without any cell are left out: one
-+    /// cell far below, and `SUM(A1:Z1048576)` visited millions of empty ones.
-+    /// The area is then put on record as read empty before the walk. What is
-+    /// there is no place for a spill, so that says no more than what is read.
-+    pub(crate) fn rows_to_walk(
++    /// The rows of an area, and its last column, to walk over for a function
++    /// to which empty cells mean nothing. In a large area rows without any
++    /// cell and what is beyond the sheet's used area are left out: with one
++    /// cell far below, `SUM(A1:Z1048576)` visited millions of empty ones. The
++    /// area is then put on record as read empty before the walk. What is there
++    /// is no place for a spill, so that says no more than what is read.
++    pub(crate) fn area_to_walk(
 +        &mut self,
-+        sheet: u32,
-+        row1: i32,
-+        column1: i32,
-+        row2: i32,
-+        column2: i32,
-+    ) -> Vec<i32> {
-+        const LARGE: i32 = 1000;
-+        if row2 - row1 >= LARGE {
-+            if let Ok(worksheet) = self.workbook.worksheet(sheet) {
-+                let rows = worksheet.sheet_data.rows_between(row1, row2);
-+                if rows.len() < (row2 - row1 + 1) as usize {
-+                    self.record_seen_empty_range(sheet, row1, column1, row2, column2);
-+                    return rows;
-+                }
++        left: CellReferenceIndex,
++        right: CellReferenceIndex,
++    ) -> (Vec<i32>, i32) {
++        let height = i64::from(right.row - left.row + 1);
++        let width = i64::from(right.column - left.column + 1);
++        if height * width > 10_000 {
++            if let Ok((last_row, last_column)) = self.used_area(left.sheet) {
++                self.record_seen_empty_range(
++                    left.sheet,
++                    left.row,
++                    left.column,
++                    right.row,
++                    right.column,
++                );
++                let sheet_data = &self.workbook.worksheets[left.sheet as usize].sheet_data;
++                let rows = sheet_data.rows_between(left.row, right.row.min(last_row));
++                return (rows, right.column.min(last_column));
 +            }
 +        }
-+        (row1..=row2).collect()
++        ((left.row..=right.row).collect(), right.column)
 +    }
 +
      /// The last row and the last column of the sheet's used area. Finding it
      /// walks every cell of the sheet. Inside a pass it is found once and kept,
      /// and every cell the pass writes, an array formula's or a spill's, is
+@@ -1183,7 +1254,22 @@ impl<'a> Model<'a> {
+             return false;
+         }
+         let seen = &self.evaluation.seen;
+-        let ranges = &self.evaluation.seen_ranges;
++        // There can be very many of both: only the ranges near the cells count
++        let around = writes.iter().fold(
++            (LAST_ROW, LAST_COLUMN, 0, 0),
++            |(row1, column1, row2, column2), &(_, row, column)| {
++                (
++                    row1.min(row),
++                    column1.min(column),
++                    row2.max(row),
++                    column2.max(column),
++                )
++            },
++        );
++        let ranges = self.evaluation.seen_ranges.iter();
++        let ranges: Vec<_> = ranges
++            .filter(|range| range.is_near(anchor.sheet, around))
++            .collect();
+         let contradicted_by_writes: Vec<CellReferenceIndex> = writes
+             .iter()
+             .filter_map(|p| seen.get(p).and_then(|record| record.empty))
 diff --git a/base/src/expressions/lexer/mod.rs b/base/src/expressions/lexer/mod.rs
 index 0e61054..da27230 100644
 --- a/base/src/expressions/lexer/mod.rs
@@ -7216,7 +7354,7 @@ index d89e19c..3b393d0 100644
  }
  
 diff --git a/base/src/functions/date_and_time.rs b/base/src/functions/date_and_time.rs
-index cc9afb8..51e4545 100644
+index cc9afb8..4e163a7 100644
 --- a/base/src/functions/date_and_time.rs
 +++ b/base/src/functions/date_and_time.rs
 @@ -201,6 +201,8 @@ use crate::formatter::dates::ymd_to_serial;
@@ -7288,7 +7426,19 @@ index cc9afb8..51e4545 100644
                      return Ok(n);
                  }
              }
-@@ -1464,14 +1477,16 @@ impl<'a> Model<'a> {
+@@ -1009,8 +1022,9 @@ impl<'a> Model<'a> {
+                         "Ranges are in different sheets".to_string(),
+                     ));
+                 }
+-                for row in left.row..=right.row {
+-                    for column in left.column..=right.column {
++                let (rows, last_column) = self.area_to_walk(left, right);
++                for row in rows {
++                    for column in left.column..=last_column {
+                         match self.evaluate_cell(CellReferenceIndex {
+                             sheet: left.sheet,
+                             row,
+@@ -1464,14 +1478,16 @@ impl<'a> Model<'a> {
              return CalcResult::new_args_number_error(cell);
          }
          match self.evaluate_node_in_context(&args[0], cell) {
@@ -7313,11 +7463,131 @@ index cc9afb8..51e4545 100644
              CalcResult::Number(_) => CalcResult::Error {
                  error: Error::VALUE,
                  origin: cell,
+@@ -1626,7 +1642,7 @@ impl<'a> Model<'a> {
+                 }
+             }
+         }
+-        CalcResult::Number((end_serial - start_serial) as f64)
++        CalcResult::Number(end_serial.saturating_sub(start_serial) as f64)
+     }
+ 
+     pub(crate) fn fn_days360(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
+diff --git a/base/src/functions/engineering/bessel.rs b/base/src/functions/engineering/bessel.rs
+index 89488a2..e112f88 100644
+--- a/base/src/functions/engineering/bessel.rs
++++ b/base/src/functions/engineering/bessel.rs
+@@ -9,6 +9,9 @@ use crate::{
+ use super::transcendental::{bessel_i, bessel_j, bessel_k, bessel_y};
+ // https://root.cern/doc/v610/TMath_8cxx_source.html
+ 
++/// They are worked out in as many steps
++const LARGEST_ORDER: f64 = 1e6;
++
+ // Notice that the parameters for Bessel functions in Excel and here have inverted order
+ // EXCEL_BESSEL(x, n) => bessel(n, x)
+ 
+@@ -25,6 +28,13 @@ impl<'a> Model<'a> {
+             Ok(f) => f,
+             Err(s) => return s,
+         };
++        if n.abs() > LARGEST_ORDER {
++            return CalcResult::Error {
++                error: Error::NUM,
++                origin: cell,
++                message: "Invalid parameter for Bessel function".to_string(),
++            };
++        }
+         let n = n.trunc() as i32;
+         let result = bessel_i(n, x);
+         if result.is_infinite() || result.is_nan() {
+@@ -48,6 +58,13 @@ impl<'a> Model<'a> {
+             Ok(f) => f,
+             Err(s) => return s,
+         };
++        if n.abs() > LARGEST_ORDER {
++            return CalcResult::Error {
++                error: Error::NUM,
++                origin: cell,
++                message: "Invalid parameter for Bessel function".to_string(),
++            };
++        }
+         let n = n.trunc() as i32;
+         if n < 0 {
+             // In Excel this ins #NUM!
+@@ -80,6 +97,13 @@ impl<'a> Model<'a> {
+             Ok(f) => f,
+             Err(s) => return s,
+         };
++        if n.abs() > LARGEST_ORDER {
++            return CalcResult::Error {
++                error: Error::NUM,
++                origin: cell,
++                message: "Invalid parameter for Bessel function".to_string(),
++            };
++        }
+         let n = n.trunc() as i32;
+         let result = bessel_k(n, x);
+         if result.is_infinite() || result.is_nan() {
+@@ -104,6 +128,13 @@ impl<'a> Model<'a> {
+             Ok(f) => f,
+             Err(s) => return s,
+         };
++        if n.abs() > LARGEST_ORDER {
++            return CalcResult::Error {
++                error: Error::NUM,
++                origin: cell,
++                message: "Invalid parameter for Bessel function".to_string(),
++            };
++        }
+         let n = n.trunc() as i32;
+         if n < 0 {
+             // In Excel this ins #NUM!
+diff --git a/base/src/functions/financial/financial_depreciation.rs b/base/src/functions/financial/financial_depreciation.rs
+index 61f7288..1f61456 100644
+--- a/base/src/functions/financial/financial_depreciation.rs
++++ b/base/src/functions/financial/financial_depreciation.rs
+@@ -97,7 +97,12 @@ pub(super) fn db_depreciation(cost: f64, salvage: f64, life: f64, period: f64, m
+     }
+     // Accumulate the declining balance through the period before the one asked.
+     for _ in 2..int_period {
+-        accumulated += (cost - accumulated) * rate;
++        let next = accumulated + (cost - accumulated) * rate;
++        // (nothing changes any more, however many periods there are)
++        if next == accumulated {
++            break;
++        }
++        accumulated = next;
+     }
+     if int_period == int_life + 1 {
+         (cost - accumulated) * rate * (12.0 - month) / 12.0
 diff --git a/base/src/functions/financial/mod.rs b/base/src/functions/financial/mod.rs
-index dec981a..7a1ad64 100644
+index dec981a..551d3d3 100644
 --- a/base/src/functions/financial/mod.rs
 +++ b/base/src/functions/financial/mod.rs
-@@ -880,6 +880,22 @@ impl<'a> Model<'a> {
+@@ -851,19 +851,9 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-                    for row in row1..row2 + 1 {
+-                        for column in column1..(column2 + 1) {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
++                        for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+                                 row,
+@@ -880,6 +870,22 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -7341,9 +7611,17 @@ index dec981a..7a1ad64 100644
                  _ => {
                      // We ignore booleans and strings
 diff --git a/base/src/functions/information/mod.rs b/base/src/functions/information/mod.rs
-index a546cb6..17c729c 100644
+index a546cb6..d1fce6c 100644
 --- a/base/src/functions/information/mod.rs
 +++ b/base/src/functions/information/mod.rs
+@@ -1,6 +1,6 @@
+ mod isomitted;
+ 
+-use crate::functions::Function;
++use crate::functions::{math_and_trigonometry::array_size::check_size, Function};
+ use crate::{
+     calc_result::CalcResult,
+     expressions::{
 @@ -130,7 +130,8 @@ impl<'a> Model<'a> {
              Node::DefinedNameKind { .. }
              | Node::NamedVariableKind { .. }
@@ -7354,7 +7632,17 @@ index a546cb6..17c729c 100644
                  self.evaluate_reference_or_union(node, cell),
                  CalcResult::Range { .. } | CalcResult::Union(_)
              ),
-@@ -438,7 +439,7 @@ impl<'a> Model<'a> {
+@@ -184,6 +185,9 @@ impl<'a> Model<'a> {
+         if left.row == right.row && left.column == right.column {
+             return CalcResult::Boolean(is_formula(left.row, left.column));
+         }
++        if let Err(error) = check_size(left, right, cell) {
++            return error;
++        }
+         CalcResult::Array(
+             (left.row..=right.row)
+                 .map(|row| {
+@@ -438,7 +442,7 @@ impl<'a> Model<'a> {
              "COL" => CalcResult::Number(reference.column as f64),
              "COLOR" | "FORMAT" | "PARENTHESES" | "PREFIX" | "PROTECT" | "WIDTH" => {
                  CalcResult::Error {
@@ -7363,6 +7651,22 @@ index a546cb6..17c729c 100644
                      origin: cell,
                      message: "info_type not implemented".to_string(),
                  }
+diff --git a/base/src/functions/logical/and_or_xor_not.rs b/base/src/functions/logical/and_or_xor_not.rs
+index f4d7d3b..d1eb4bc 100644
+--- a/base/src/functions/logical/and_or_xor_not.rs
++++ b/base/src/functions/logical/and_or_xor_not.rs
+@@ -103,8 +103,9 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    for row in left.row..(right.row + 1) {
+-                        for column in left.column..(right.column + 1) {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
++                        for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+                                 row,
 diff --git a/base/src/functions/lookup_and_reference/choosecols_chooserows.rs b/base/src/functions/lookup_and_reference/choosecols_chooserows.rs
 index f8ba8c2..f7199d3 100644
 --- a/base/src/functions/lookup_and_reference/choosecols_chooserows.rs
@@ -7494,7 +7798,7 @@ index 3ac1410..6a7154f 100644
          for r in 0..target_rows {
              let mut row: Vec<ArrayNode> = Vec::with_capacity(target_cols);
 diff --git a/base/src/functions/lookup_and_reference/mod.rs b/base/src/functions/lookup_and_reference/mod.rs
-index b1e5b9c..5c0f34d 100644
+index b1e5b9c..a9d1444 100644
 --- a/base/src/functions/lookup_and_reference/mod.rs
 +++ b/base/src/functions/lookup_and_reference/mod.rs
 @@ -1,3 +1,5 @@
@@ -7503,7 +7807,15 @@ index b1e5b9c..5c0f34d 100644
  use crate::cast::{calc_result_to_array_node, NumberOrArray};
  use crate::constants::{LAST_COLUMN, LAST_ROW};
  use crate::expressions::parser::ArrayNode;
-@@ -15,6 +17,7 @@ mod choosecols_chooserows;
+@@ -8,6 +10,7 @@ use crate::{
+ };
+ 
+ use super::binary_search::{binary_search_on_array, LookupVector};
++use super::math_and_trigonometry::array_size::check_size;
+ use super::util::{compare_values, from_wildcard_to_regex, result_matches_regex, values_are_equal};
+ 
+ mod address_areas;
+@@ -15,6 +18,7 @@ mod choosecols_chooserows;
  mod drop_take;
  mod expand;
  mod hstack_vstack;
@@ -7511,7 +7823,7 @@ index b1e5b9c..5c0f34d 100644
  mod tocol_torow;
  mod transpose;
  mod trimrange;
-@@ -22,7 +25,7 @@ mod wrapcols_wraprows;
+@@ -22,7 +26,7 @@ mod wrapcols_wraprows;
  mod xmatch;
  
  /// Converts a single array element into a scalar [`CalcResult`].
@@ -7520,7 +7832,7 @@ index b1e5b9c..5c0f34d 100644
      match node {
          ArrayNode::Number(n) => CalcResult::Number(*n),
          ArrayNode::Boolean(b) => CalcResult::Boolean(*b),
-@@ -89,7 +92,7 @@ impl LookupTable {
+@@ -89,7 +93,7 @@ impl LookupTable {
          &self,
          model: &mut Model,
          cell: CellReferenceIndex,
@@ -7529,7 +7841,7 @@ index b1e5b9c..5c0f34d 100644
          match self {
              LookupTable::Range { left, right } => {
                  let last = CellReferenceIndex {
-@@ -101,10 +104,12 @@ impl LookupTable {
+@@ -101,10 +105,12 @@ impl LookupTable {
                      .lookup_vector(left, &last, false)
                      .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))
              }
@@ -7546,7 +7858,7 @@ index b1e5b9c..5c0f34d 100644
          }
      }
  
-@@ -114,7 +119,7 @@ impl LookupTable {
+@@ -114,7 +120,7 @@ impl LookupTable {
          &self,
          model: &mut Model,
          cell: CellReferenceIndex,
@@ -7555,7 +7867,7 @@ index b1e5b9c..5c0f34d 100644
          match self {
              LookupTable::Range { left, right } => {
                  let last = CellReferenceIndex {
-@@ -126,10 +131,12 @@ impl LookupTable {
+@@ -126,10 +132,12 @@ impl LookupTable {
                      .lookup_vector(left, &last, true)
                      .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))
              }
@@ -7572,7 +7884,7 @@ index b1e5b9c..5c0f34d 100644
          }
      }
  }
-@@ -163,33 +170,46 @@ fn lookup_index(
+@@ -163,33 +171,46 @@ fn lookup_index(
              l => Some(l as usize),
          }
      } else {
@@ -7643,7 +7955,7 @@ index b1e5b9c..5c0f34d 100644
  /// Resolves the effective (row, column) indices for INDEX, where `0` means "the
  /// whole row/column" (used to spill an entire row, column or array).
  ///
-@@ -267,7 +287,7 @@ impl<'a> Model<'a> {
+@@ -267,7 +288,7 @@ impl<'a> Model<'a> {
          &mut self,
          value: CalcResult,
          cell: CellReferenceIndex,
@@ -7652,7 +7964,7 @@ index b1e5b9c..5c0f34d 100644
          match value {
              CalcResult::Range { left, right } => {
                  let is_row_vector = if left.row == right.row {
-@@ -294,12 +314,12 @@ impl<'a> Model<'a> {
+@@ -294,12 +315,12 @@ impl<'a> Model<'a> {
                          message: "Argument must be a vector".to_string(),
                      });
                  }
@@ -7668,7 +7980,7 @@ index b1e5b9c..5c0f34d 100644
              }
              error @ CalcResult::Error { .. } => Err(error),
              _ => Err(CalcResult::Error {
-@@ -528,18 +548,8 @@ impl<'a> Model<'a> {
+@@ -528,18 +549,8 @@ impl<'a> Model<'a> {
                  CalcResult::Number(l as f64)
              }
              0 => {
@@ -7689,7 +8001,7 @@ index b1e5b9c..5c0f34d 100644
                      return CalcResult::Number(l as f64 + 1.0);
                  }
                  CalcResult::Error {
-@@ -1095,67 +1105,42 @@ impl<'a> Model<'a> {
+@@ -1095,67 +1106,42 @@ impl<'a> Model<'a> {
              }
              Err(s) => return s,
          };
@@ -7785,6 +8097,16 @@ index b1e5b9c..5c0f34d 100644
          if row_start < 1 || row_end > LAST_ROW || column_start < 1 || column_end > LAST_COLUMN {
              return CalcResult::Error {
                  error: Error::REF,
+@@ -1209,6 +1195,9 @@ impl<'a> Model<'a> {
+                     },
+                 };
+             }
++            if let Err(error) = check_size(left, right, cell) {
++                return error;
++            }
+             CalcResult::Array(
+                 (left.row..=right.row)
+                     .map(|row| {
 diff --git a/base/src/functions/lookup_and_reference/search.rs b/base/src/functions/lookup_and_reference/search.rs
 new file mode 100644
 index 0000000..fbd82a6
@@ -8150,10 +8472,18 @@ index 1313ece..3ee76bd 100644
  
                  match idx_opt {
 diff --git a/base/src/functions/math_and_trigonometry/array_size.rs b/base/src/functions/math_and_trigonometry/array_size.rs
-index 8eb0eb4..db08d73 100644
+index 8eb0eb4..b92b4ea 100644
 --- a/base/src/functions/math_and_trigonometry/array_size.rs
 +++ b/base/src/functions/math_and_trigonometry/array_size.rs
-@@ -31,3 +31,9 @@ pub fn check_array_size(rows: usize, columns: usize) -> Option<(Error, String)>
+@@ -1,5 +1,7 @@
++use crate::calc_result::CalcResult;
+ use crate::constants::{LAST_COLUMN, LAST_ROW};
+ use crate::expressions::token::Error;
++use crate::expressions::types::CellReferenceIndex;
+ 
+ // Arbitrary limit to prevent creating huge arrays that would crash the program.
+ // A better way would be to look at the memory available
+@@ -31,3 +33,24 @@ pub fn check_array_size(rows: usize, columns: usize) -> Option<(Error, String)>
      }
      None
  }
@@ -8163,31 +8493,102 @@ index 8eb0eb4..db08d73 100644
 +pub(crate) fn is_too_large(rows: usize, columns: usize) -> bool {
 +    rows.saturating_mul(columns) > 16 * LAST_ROW as usize
 +}
++
++/// The error for a range that is too large to be made an array, if it is
++pub(crate) fn check_size(
++    left: CellReferenceIndex,
++    right: CellReferenceIndex,
++    cell: CellReferenceIndex,
++) -> Result<(), CalcResult> {
++    let height = (right.row - left.row + 1).max(0) as usize;
++    let width = (right.column - left.column + 1).max(0) as usize;
++    if is_too_large(height, width) {
++        let message = "The range is too large".to_string();
++        return Err(CalcResult::new_error(Error::NUM, cell, message));
++    }
++    Ok(())
++}
+diff --git a/base/src/functions/math_and_trigonometry/gcd_lcm.rs b/base/src/functions/math_and_trigonometry/gcd_lcm.rs
+index a417a10..e1ab3ee 100644
+--- a/base/src/functions/math_and_trigonometry/gcd_lcm.rs
++++ b/base/src/functions/math_and_trigonometry/gcd_lcm.rs
+@@ -135,21 +135,9 @@ impl<'a> Model<'a> {
+                         );
+                     }
+                     has_range = true;
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
+-
+-                    for row in row1..=row2 {
+-                        for column in column1..=column2 {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
++                        for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+                                 row,
 diff --git a/base/src/functions/math_and_trigonometry/mathematical.rs b/base/src/functions/math_and_trigonometry/mathematical.rs
-index 93b5997..155a400 100644
+index 93b5997..93688af 100644
 --- a/base/src/functions/math_and_trigonometry/mathematical.rs
 +++ b/base/src/functions/math_and_trigonometry/mathematical.rs
-@@ -73,7 +73,9 @@ impl<'a> Model<'a> {
-                         Ok(corner) => corner,
-                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
-                     };
+@@ -62,18 +62,8 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    // A whole column or row is walked only as far as the used area.
+-                    let (last_row, last_column) = match self.clip_to_used_area(
+-                        left.sheet,
+-                        left.row,
+-                        left.column,
+-                        right.row,
+-                        right.column,
+-                    ) {
+-                        Ok(corner) => corner,
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    };
 -                    for row in left.row..(last_row + 1) {
-+                    for row in
-+                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
-+                    {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
                          for column in left.column..(last_column + 1) {
                              match self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
-@@ -307,7 +309,7 @@ impl<'a> Model<'a> {
-             }
-             Err(message) => return Err(CalcResult::new_error(Error::ERROR, cell, message)),
+@@ -293,22 +283,9 @@ impl<'a> Model<'a> {
+                 "Ranges are in different sheets".to_string(),
+             ));
          }
+-        // TODO: We should do this for all functions that run through ranges
+-        // Running cargo test for the ironcalc takes around .8 seconds with this speedup
+-        // and ~ 3.5 seconds without it. Note that once properly in place sheet.dimension should be almost a noop
+-        let row1 = left.row;
+-        let mut row2 = right.row;
+-        let column1 = left.column;
+-        let mut column2 = right.column;
+-        match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-            Ok((r, c)) => {
+-                row2 = r;
+-                column2 = c;
+-            }
+-            Err(message) => return Err(CalcResult::new_error(Error::ERROR, cell, message)),
+-        }
 -        for row in row1..row2 + 1 {
-+        for row in self.rows_to_walk(left.sheet, row1, column1, row2, column2) {
-             for column in column1..(column2 + 1) {
+-            for column in column1..(column2 + 1) {
++        let (rows, last_column) = self.area_to_walk(left, right);
++        for row in rows {
++            for column in left.column..=last_column {
                  match self.evaluate_cell(CellReferenceIndex {
                      sheet: left.sheet,
-@@ -423,79 +425,11 @@ impl<'a> Model<'a> {
+                     row,
+@@ -423,79 +400,11 @@ impl<'a> Model<'a> {
          if args.is_empty() {
              return CalcResult::new_args_number_error(cell);
          }
@@ -8270,16 +8671,31 @@ index 93b5997..155a400 100644
      }
  
      /// PRODUCT(number1, [number2], ...)
-@@ -568,7 +502,7 @@ impl<'a> Model<'a> {
-                         }
-                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+@@ -556,20 +465,9 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
                      }
+-                    // TODO: We should do this for all functions that run through ranges. See fn_sum for more details
+-                    let row1 = left.row;
+-                    let mut row2 = right.row;
+-                    let column1 = left.column;
+-                    let mut column2 = right.column;
+-                    match self.clip_to_used_area(left.sheet, row1, column1, row2, column2) {
+-                        Ok((r, c)) => {
+-                            row2 = r;
+-                            column2 = c;
+-                        }
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    }
 -                    for row in row1..row2 + 1 {
-+                    for row in self.rows_to_walk(left.sheet, row1, column1, row2, column2) {
-                         for column in column1..(column2 + 1) {
+-                        for column in column1..(column2 + 1) {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
++                        for column in left.column..=last_column {
                              let cell_value = self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
-@@ -589,6 +523,25 @@ impl<'a> Model<'a> {
+                                 row,
+@@ -589,6 +487,25 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -8305,7 +8721,7 @@ index 93b5997..155a400 100644
                  error @ CalcResult::Error { .. } => return error,
                  calc_result => {
                      seen_value = true;
-@@ -606,31 +559,6 @@ impl<'a> Model<'a> {
+@@ -606,31 +523,6 @@ impl<'a> Model<'a> {
          CalcResult::Number(result)
      }
  
@@ -8337,7 +8753,7 @@ index 93b5997..155a400 100644
      pub(crate) fn fn_round(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
          if args.len() != 2 {
              // Incorrect number of arguments
-@@ -1383,6 +1311,11 @@ fn round_to_digits(value: f64, digits: f64, mode: Rounding) -> Option<f64> {
+@@ -1383,6 +1275,11 @@ fn round_to_digits(value: f64, digits: f64, mode: Rounding) -> Option<f64> {
      result.is_finite().then_some(result)
  }
  
@@ -8398,6 +8814,23 @@ index 03543da..14429bc 100644
  mod matrix;
  mod mmult;
  mod multinomial;
+diff --git a/base/src/functions/math_and_trigonometry/multinomial.rs b/base/src/functions/math_and_trigonometry/multinomial.rs
+index 4f00706..13c2d66 100644
+--- a/base/src/functions/math_and_trigonometry/multinomial.rs
++++ b/base/src/functions/math_and_trigonometry/multinomial.rs
+@@ -44,8 +44,10 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    for row in left.row..=right.row {
+-                        for column in left.column..=right.column {
++                    // (an empty cell counts as 0, which changes nothing)
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
++                        for column in left.column..=last_column {
+                             match self.evaluate_cell(
+                                 crate::expressions::types::CellReferenceIndex {
+                                     sheet: left.sheet,
 diff --git a/base/src/functions/math_and_trigonometry/sum.rs b/base/src/functions/math_and_trigonometry/sum.rs
 index fda9699..2de403c 100644
 --- a/base/src/functions/math_and_trigonometry/sum.rs
@@ -8726,8 +9159,72 @@ index ef286bf..25edf85 100644
              Function::Geomean => self.fn_geomean(args, cell),
              Function::Year => self.fn_year(args, cell),
              Function::Day => self.fn_day(args, cell),
+diff --git a/base/src/functions/statistical/chisq.rs b/base/src/functions/statistical/chisq.rs
+index 0a650c2..8f8f6ba 100644
+--- a/base/src/functions/statistical/chisq.rs
++++ b/base/src/functions/statistical/chisq.rs
+@@ -5,6 +5,7 @@ use crate::{
+     calc_result::{CalcResult, Range},
+     expressions::parser::Node,
+     expressions::token::Error,
++    functions::math_and_trigonometry::array_size::check_size,
+     model::Model,
+ };
+ const MAX_DEGREES_OF_FREEDOM: f64 = 10_000_000_000.0;
+@@ -237,23 +238,39 @@ impl<'a> Model<'a> {
+         left: CellReferenceIndex,
+         right: CellReferenceIndex,
+     ) -> Result<Vec<Option<f64>>, CalcResult> {
++        check_size(left, right, left)?;
++        let width = (right.column - left.column + 1).max(0) as usize;
++        // (in a large range most rows are likely to be empty)
++        let is_large = (right.row - left.row + 1).max(0) as usize * width > 10_000;
++        if is_large {
++            self.record_seen_empty_range(
++                left.sheet,
++                left.row,
++                left.column,
++                right.row,
++                right.column,
++            );
++        }
+         let mut values = Vec::new();
+-        for row_offset in 0..=(right.row - left.row) {
+-            for col_offset in 0..=(right.column - left.column) {
++        for row in left.row..=right.row {
++            if is_large {
++                let sheet_data = &self.workbook.worksheets[left.sheet as usize].sheet_data;
++                let mut cells = sheet_data.cells_in_row_between(row, left.column, right.column);
++                if cells.next().is_none() {
++                    values.resize(values.len() + width, None);
++                    continue;
++                }
++            }
++            for column in left.column..=right.column {
+                 let cell_ref = CellReferenceIndex {
+                     sheet: left.sheet,
+-                    row: left.row + row_offset,
+-                    column: left.column + col_offset,
++                    row,
++                    column,
+                 };
+-                let cell_value = self.evaluate_cell(cell_ref);
+-                match cell_value {
+-                    CalcResult::Number(v) => {
+-                        values.push(Some(v));
+-                    }
++                match self.evaluate_cell(cell_ref) {
++                    CalcResult::Number(v) => values.push(Some(v)),
+                     error @ CalcResult::Error { .. } => return Err(error),
+-                    _ => {
+-                        values.push(None);
+-                    }
++                    _ => values.push(None),
+                 }
+             }
+         }
 diff --git a/base/src/functions/statistical/count_and_average.rs b/base/src/functions/statistical/count_and_average.rs
-index fd5a5c9..7a36eb9 100644
+index fd5a5c9..222a79a 100644
 --- a/base/src/functions/statistical/count_and_average.rs
 +++ b/base/src/functions/statistical/count_and_average.rs
 @@ -43,9 +43,6 @@ impl<'a> Model<'a> {
@@ -8753,18 +9250,27 @@ index fd5a5c9..7a36eb9 100644
                              }
                          }
                      }
-@@ -79,7 +76,9 @@ impl<'a> Model<'a> {
-                             right.column,
-                         )
-                         .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
+@@ -69,17 +66,8 @@ impl<'a> Model<'a> {
+                         ));
+                     }
+ 
+-                    // A whole column or row is walked only as far as the used area.
+-                    let (last_row, last_column) = self
+-                        .clip_to_used_area(
+-                            left.sheet,
+-                            left.row,
+-                            left.column,
+-                            right.row,
+-                            right.column,
+-                        )
+-                        .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
 -                    for row in left.row..=last_row {
-+                    for row in
-+                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
-+                    {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
                          for column in left.column..=last_column {
                              match self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
-@@ -111,7 +110,7 @@ impl<'a> Model<'a> {
+@@ -111,7 +99,7 @@ impl<'a> Model<'a> {
          Ok(())
      }
  
@@ -8773,7 +9279,7 @@ index fd5a5c9..7a36eb9 100644
          &mut self,
          args: &[Node],
          cell: CellReferenceIndex,
-@@ -125,10 +124,12 @@ impl<'a> Model<'a> {
+@@ -125,10 +113,12 @@ impl<'a> Model<'a> {
                  CalcResult::Number(value) => {
                      f(value);
                  }
@@ -8788,29 +9294,48 @@ index fd5a5c9..7a36eb9 100644
                      if let Some(parsed) = self.cast_number(&value) {
                          f(parsed);
                      } else {
-@@ -183,7 +184,9 @@ impl<'a> Model<'a> {
-                             right.column,
-                         )
-                         .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
+@@ -173,17 +163,8 @@ impl<'a> Model<'a> {
+                         ));
+                     }
+ 
+-                    // A whole column or row is walked only as far as the used area.
+-                    let (last_row, last_column) = self
+-                        .clip_to_used_area(
+-                            left.sheet,
+-                            left.row,
+-                            left.column,
+-                            right.row,
+-                            right.column,
+-                        )
+-                        .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
 -                    for row in left.row..=last_row {
-+                    for row in
-+                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
-+                    {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
                          for column in left.column..=last_column {
                              match self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
-@@ -274,7 +277,9 @@ impl<'a> Model<'a> {
-                         Ok(corner) => corner,
-                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
-                     };
+@@ -263,18 +244,8 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    // A whole column or row is walked only as far as the used area.
+-                    let (last_row, last_column) = match self.clip_to_used_area(
+-                        left.sheet,
+-                        left.row,
+-                        left.column,
+-                        right.row,
+-                        right.column,
+-                    ) {
+-                        Ok(corner) => corner,
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    };
 -                    for row in left.row..(last_row + 1) {
-+                    for row in
-+                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
-+                    {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
                          for column in left.column..(last_column + 1) {
                              match self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
-@@ -341,7 +346,32 @@ impl<'a> Model<'a> {
+@@ -341,7 +312,32 @@ impl<'a> Model<'a> {
                  }
                  error @ CalcResult::Error { .. } => return error,
                  CalcResult::EmptyCell | CalcResult::EmptyArg => {}
@@ -8844,18 +9369,28 @@ index fd5a5c9..7a36eb9 100644
                      return CalcResult::Error {
                          error: Error::NIMPL,
                          origin: cell,
-@@ -401,7 +431,9 @@ impl<'a> Model<'a> {
-                         Ok(corner) => corner,
-                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
-                     };
+@@ -390,18 +386,8 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    // A whole column or row is walked only over the used area
+-                    let (last_row, last_column) = match self.clip_to_used_area(
+-                        left.sheet,
+-                        left.row,
+-                        left.column,
+-                        right.row,
+-                        right.column,
+-                    ) {
+-                        Ok(corner) => corner,
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    };
 -                    for row in left.row..=last_row {
-+                    for row in
-+                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
-+                    {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
                          for column in left.column..=last_column {
                              if let CalcResult::Number(_) = self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
-@@ -413,6 +445,12 @@ impl<'a> Model<'a> {
+@@ -413,6 +399,12 @@ impl<'a> Model<'a> {
                          }
                      }
                  }
@@ -8868,34 +9403,57 @@ index fd5a5c9..7a36eb9 100644
                  _ => {
                      // Ignore everything else
                  }
-@@ -455,7 +493,9 @@ impl<'a> Model<'a> {
-                         Ok(corner) => corner,
-                         Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
-                     };
+@@ -444,18 +436,8 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    // A whole column or row is walked only over the used area
+-                    let (last_row, last_column) = match self.clip_to_used_area(
+-                        left.sheet,
+-                        left.row,
+-                        left.column,
+-                        right.row,
+-                        right.column,
+-                    ) {
+-                        Ok(corner) => corner,
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    };
 -                    for row in left.row..=last_row {
-+                    for row in
-+                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column)
-+                    {
-                         for column in left.column..=last_column {
-                             match self.evaluate_cell(CellReferenceIndex {
-                                 sheet: left.sheet,
-@@ -521,7 +561,14 @@ impl<'a> Model<'a> {
-                         |rows: i32, columns: i32| rows.max(0) as f64 * columns.max(0) as f64;
-                     result += cells(right.row - left.row + 1, right.column - left.column + 1)
-                         - cells(last_row - left.row + 1, last_column - left.column + 1);
--                    for row in left.row..=last_row {
-+                    let rows =
-+                        self.rows_to_walk(left.sheet, left.row, left.column, last_row, last_column);
-+                    // ... and so are the rows that are left out
-+                    result += cells(
-+                        last_row - left.row + 1 - rows.len() as i32,
-+                        last_column - left.column + 1,
-+                    );
++                    let (rows, last_column) = self.area_to_walk(left, right);
 +                    for row in rows {
                          for column in left.column..=last_column {
                              match self.evaluate_cell(CellReferenceIndex {
                                  sheet: left.sheet,
-@@ -545,108 +592,17 @@ impl<'a> Model<'a> {
+@@ -505,23 +487,12 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    // A whole column or row is walked only over the used area
+-                    let (last_row, last_column) = match self.clip_to_used_area(
+-                        left.sheet,
+-                        left.row,
+-                        left.column,
+-                        right.row,
+-                        right.column,
+-                    ) {
+-                        Ok(corner) => corner,
+-                        Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+-                    };
+-                    // The cells outside the used area are all blank
+-                    let cells =
+-                        |rows: i32, columns: i32| rows.max(0) as f64 * columns.max(0) as f64;
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    // The cells that are left out are all blank
++                    let cells = |rows: i32, columns: i32| f64::from(rows) * f64::from(columns);
+                     result += cells(right.row - left.row + 1, right.column - left.column + 1)
+-                        - cells(last_row - left.row + 1, last_column - left.column + 1);
+-                    for row in left.row..=last_row {
++                        - cells(rows.len() as i32, (last_column - left.column + 1).max(0));
++                    for row in rows {
+                         for column in left.column..=last_column {
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+@@ -545,108 +516,17 @@ impl<'a> Model<'a> {
          if args.is_empty() {
              return CalcResult::new_args_number_error(cell);
          }
@@ -8909,7 +9467,9 @@ index fd5a5c9..7a36eb9 100644
 -            values.push(value);
 -            *sum += value;
 -            *count += 1;
--        }
++        if let Err(error) = self.for_each_value(args, cell, |value| values.push(value)) {
++            return error;
+         }
 -
 -        for arg in args {
 -            match self.evaluate_node_in_context(arg, cell) {
@@ -8982,9 +9542,7 @@ index fd5a5c9..7a36eb9 100644
 -                    // ignore non-numeric
 -                }
 -            }
-+        if let Err(error) = self.for_each_value(args, cell, |value| values.push(value)) {
-+            return error;
-         }
+-        }
 -
 -        if count == 0 {
 -            return CalcResult::new_error(
@@ -9012,7 +9570,7 @@ index fd5a5c9..7a36eb9 100644
      }
  
      pub(crate) fn fn_median(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-@@ -741,15 +697,8 @@ impl<'a> Model<'a> {
+@@ -741,15 +621,8 @@ impl<'a> Model<'a> {
          }) {
              return e;
          }
@@ -9030,7 +9588,7 @@ index fd5a5c9..7a36eb9 100644
      }
  
      pub(crate) fn fn_maxa(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
-@@ -766,15 +715,8 @@ impl<'a> Model<'a> {
+@@ -766,15 +639,8 @@ impl<'a> Model<'a> {
          }) {
              return e;
          }
@@ -9158,7 +9716,7 @@ index d2f9a0d..8fe59c5 100644
      }
  }
 diff --git a/base/src/functions/statistical/if_ifs.rs b/base/src/functions/statistical/if_ifs.rs
-index 8f2b4df..1d8cbf7 100644
+index 8f2b4df..60f8917 100644
 --- a/base/src/functions/statistical/if_ifs.rs
 +++ b/base/src/functions/statistical/if_ifs.rs
 @@ -1,3 +1,4 @@
@@ -9166,7 +9724,7 @@ index 8f2b4df..1d8cbf7 100644
  use crate::constants::{LAST_COLUMN, LAST_ROW};
  use crate::expressions::types::CellReferenceIndex;
  use crate::functions::util::build_criteria;
-@@ -27,83 +28,190 @@ fn array_node_to_calc_result(node: &ArrayNode, cell: CellReferenceIndex) -> Calc
+@@ -27,83 +28,200 @@ fn array_node_to_calc_result(node: &ArrayNode, cell: CellReferenceIndex) -> Calc
      }
  }
  
@@ -9363,7 +9921,7 @@ index 8f2b4df..1d8cbf7 100644
 +                let width = grid.first().map_or(0, Vec::len);
 +                shape = Some((rows.max(grid.len()), columns.max(width)));
 +            }
-         }
++        }
 +        // The criteria for one element of the result. Those with one row or one
 +        // column hold for all of them.
 +        let at = |row: usize, column: usize| -> Vec<CalcResult> {
@@ -9387,13 +9945,24 @@ index 8f2b4df..1d8cbf7 100644
 +            return compute(self, &at(0, 0));
 +        };
 +        let mut result = Vec::with_capacity(rows);
++        // (in a whole column of criteria most are empty)
++        let mut of_nothing = None;
 +        for row in 0..rows {
 +            let mut line = Vec::with_capacity(columns);
 +            for column in 0..columns {
-+                line.push(calc_result_to_array_node(compute(self, &at(row, column))));
++                let criteria = at(row, column);
++                let is_nothing = criteria.iter().all(|c| matches!(c, CalcResult::EmptyCell));
++                let value = match &of_nothing {
++                    Some(value) if is_nothing => ArrayNode::clone(value),
++                    _ => calc_result_to_array_node(compute(self, &criteria)),
++                };
++                if is_nothing && of_nothing.is_none() {
++                    of_nothing = Some(value.clone());
++                }
++                line.push(value);
 +            }
 +            result.push(line);
-+        }
+         }
 +        CalcResult::Array(result)
 +    }
 +
@@ -9404,7 +9973,6 @@ index 8f2b4df..1d8cbf7 100644
 +        criteria: &[CalcResult],
 +        cell: CellReferenceIndex,
 +    ) -> CalcResult {
-+        let case_count = ranges.len();
 +        let fn_criteria: Vec<Criterion> = criteria
 +            .iter()
 +            .map(|criterion| build_criteria(criterion, self.locale, self.date_system()))
@@ -9412,17 +9980,84 @@ index 8f2b4df..1d8cbf7 100644
  
          let mut total = 0.0;
          let first_range = &ranges[0];
-@@ -149,6 +257,32 @@ impl<'a> Model<'a> {
+@@ -115,81 +233,73 @@ impl<'a> Model<'a> {
+         // The ranges can be on different sheets: past the used area of all of
+         // them, every cell of every range is empty.
+         let mut max_row = 0;
+-        let mut max_column = 0;
+         for range in ranges.iter() {
+-            let (row, column) = match self.used_area(range.left.sheet) {
+-                Ok(area) => area,
++            match self.used_area(range.left.sheet) {
++                Ok((row, _)) => max_row = max_row.max(row),
+                 Err(message) => return CalcResult::new_error(Error::ERROR, cell, message),
+             };
+-            max_row = max_row.max(row);
+-            max_column = max_column.max(column);
+         }
+-
+         let open_row = left_row == 1 && right_row == LAST_ROW;
+-        let open_column = left_column == 1 && right_column == LAST_COLUMN;
+ 
+         // The cells beyond the used area are taken as empty without being
+         // read; every range depends on them, so they go on record first.
+-        for range in ranges.iter() {
+-            let sheet = range.left.sheet;
+-            let (top, left) = (range.left.row, range.left.column);
+-            let (bottom, right) = (range.right.row, range.right.column);
+-            if open_row {
+-                let first_skipped = top + (max_row + 1 - left_row);
+-                self.record_seen_empty_range(sheet, first_skipped, left, bottom, right);
+-            }
+-            if open_column {
+-                let first_skipped = left + (max_column + 1 - left_column);
+-                let last_walked_row = if open_row {
+-                    top + (max_row - left_row)
+-                } else {
+-                    bottom
+-                };
+-                self.record_seen_empty_range(sheet, top, first_skipped, last_walked_row, right);
++        if open_row {
++            for range in ranges.iter() {
++                self.record_seen_empty_range(
++                    range.left.sheet,
++                    range.left.row + max_row,
++                    range.left.column,
++                    range.right.row,
++                    range.right.column,
++                );
              }
          }
  
+-        for row in left_row..right_row + 1 {
+-            if open_row && row > max_row {
+-                // If the row is larger than the max row in the sheet then all cells are empty.
+-                // We compute it only once
+-                let mut is_true = true;
+-                for fn_criterion in fn_criteria.iter() {
+-                    if !fn_criterion(&CalcResult::EmptyCell) {
+-                        is_true = false;
+-                        break;
+-                    }
+-                }
+-                if is_true {
+-                    total += ((LAST_ROW - max_row) * (right_column - left_column + 1)) as f64;
+-                }
+-                break;
+-            }
+-            for column in left_column..right_column + 1 {
+-                if open_column && column > max_column {
+-                    // If the column is larger than the max column in the sheet then all cells are empty.
+-                    // We compute it only once
 +        // A criterion that asks for a value is met in a few rows only. (Blank
 +        // cells never meet it, so nothing has to be counted beyond the used area.)
 +        let last_row = if open_row { max_row } else { right_row };
 +        if left_column == right_column {
 +            if let Some(rows) = self.rows_to_check(ranges, criteria, last_row - left_row + 1) {
 +                for row in rows {
-+                    let mut is_true = true;
+                     let mut is_true = true;
+-                    for fn_criterion in fn_criteria.iter() {
+-                        if !fn_criterion(&CalcResult::EmptyCell) {
 +                    for (range, fn_criterion) in ranges.iter().zip(fn_criteria.iter()) {
 +                        let value = self.evaluate_cell(CellReferenceIndex {
 +                            sheet: range.left.sheet,
@@ -9430,22 +10065,48 @@ index 8f2b4df..1d8cbf7 100644
 +                            column: range.left.column,
 +                        });
 +                        if !fn_criterion(&value) {
-+                            is_true = false;
-+                            break;
-+                        }
-+                    }
-+                    if is_true {
+                             is_true = false;
+                             break;
+                         }
+                     }
+                     if is_true {
+-                        total += (LAST_COLUMN - max_column) as f64;
 +                        total += 1.0;
-+                    }
-+                }
+                     }
+-                    break;
+                 }
 +                return CalcResult::Number(total);
 +            }
 +        }
 +
-         for row in left_row..right_row + 1 {
-             if open_row && row > max_row {
-                 // If the row is larger than the max row in the sheet then all cells are empty.
-@@ -204,53 +338,53 @@ impl<'a> Model<'a> {
++        let height = right_row - left_row + 1;
++        let width = right_column - left_column + 1;
++        let (rows, columns) = self.places_to_check(ranges, height, width);
++        // The places that are left out are empty in all ranges
++        if fn_criteria
++            .iter()
++            .all(|meets| meets(&CalcResult::EmptyCell))
++        {
++            total += f64::from(height) * f64::from(width) - rows.len() as f64 * f64::from(columns);
++        }
++        for row in rows {
++            for column in 0..columns {
+                 let mut is_true = true;
+-                for case_index in 0..case_count {
++                for (range, fn_criterion) in ranges.iter().zip(fn_criteria.iter()) {
+                     // We check if value in range n meets criterion n
+-                    let range = &ranges[case_index];
+-                    let fn_criterion = &fn_criteria[case_index];
+                     let value = self.evaluate_cell(CellReferenceIndex {
+                         sheet: range.left.sheet,
+-                        row: range.left.row + row - first_range.left.row,
+-                        column: range.left.column + column - first_range.left.column,
++                        row: range.left.row + row,
++                        column: range.left.column + column,
+                     });
+                     if !fn_criterion(&value) {
+                         is_true = false;
+@@ -204,53 +314,53 @@ impl<'a> Model<'a> {
          CalcResult::Number(total)
      }
  
@@ -9536,26 +10197,70 @@ index 8f2b4df..1d8cbf7 100644
          fn_criteria: &[Criterion<'_>],
          cell: CellReferenceIndex,
          mut apply: F,
-@@ -286,7 +420,17 @@ impl<'a> Model<'a> {
+@@ -286,8 +396,24 @@ impl<'a> Model<'a> {
              Err(message) => return Err(CalcResult::new_error(Error::ERROR, cell, message)),
          }
  
 -        for row in left_row..right_row + 1 {
+-            for column in left_column..right_column + 1 {
 +        // A criterion that asks for a value is met in a few rows only
 +        let rows = if left_column == right_column {
 +            self.rows_to_check(ranges, criteria, right_row - left_row + 1)
 +        } else {
 +            None
 +        };
-+        let rows: Box<dyn Iterator<Item = i32>> = match rows {
-+            Some(rows) => Box::new(rows.into_iter().map(move |row| left_row + row)),
-+            None => Box::new(left_row..right_row + 1),
++        // ... and where there is no value nothing has to be checked
++        let (rows, columns) = match rows {
++            Some(rows) => (rows, right_column - left_column + 1),
++            None => self.places_to_check(
++                std::slice::from_ref(sum_range),
++                right_row - left_row + 1,
++                right_column - left_column + 1,
++            ),
 +        };
 +        for row in rows {
-             for column in left_column..right_column + 1 {
++            let row = left_row + row;
++            for column in left_column..left_column + columns {
                  let mut is_true = true;
                  for (range, fn_criterion) in ranges.iter().zip(fn_criteria.iter()) {
-@@ -373,142 +517,4 @@ impl<'a> Model<'a> {
+                     // We check if value in range n meets criterion n
+@@ -318,6 +444,35 @@ impl<'a> Model<'a> {
+         Ok(())
+     }
+ 
++    /// The places to look at in ranges of the same size that are side by side:
++    /// rows, and a number of columns, counted from the first of each range. In
++    /// large ones places where none of the ranges has a cell are left out.
++    /// The ranges are then put on record as read empty (see `area_to_walk`).
++    fn places_to_check(&mut self, ranges: &[Range], height: i32, width: i32) -> (Vec<i32>, i32) {
++        if i64::from(height) * i64::from(width) <= 10_000 {
++            return ((0..height).collect(), width);
++        }
++        let mut rows = Vec::new();
++        let mut columns = 0;
++        for Range { left, .. } in ranges {
++            let (last_row, last_column) = (left.row + height - 1, left.column + width - 1);
++            let (used_row, used_column) = self
++                .used_area(left.sheet)
++                .unwrap_or((LAST_ROW, LAST_COLUMN));
++            self.record_seen_empty_range(left.sheet, left.row, left.column, last_row, last_column);
++            if let Ok(worksheet) = self.workbook.worksheet(left.sheet) {
++                let used = worksheet
++                    .sheet_data
++                    .rows_between(left.row, last_row.min(used_row));
++                rows.extend(used.into_iter().map(|row| row - left.row));
++            }
++            columns = columns.max(last_column.min(used_column) - left.column + 1);
++        }
++        rows.sort_unstable();
++        rows.dedup();
++        (rows, columns)
++    }
++
+     /// The range that is tested and the range of the values of SUMIF and
+     /// AVERAGEIF.
+     ///
+@@ -373,142 +528,4 @@ impl<'a> Model<'a> {
              ))
          }
      }
@@ -10568,7 +11273,7 @@ index fdfcf66..1b7874b 100644
      }
  }
 diff --git a/base/src/functions/subtotal.rs b/base/src/functions/subtotal.rs
-index f107773..f7535dc 100644
+index f107773..d85ae18 100644
 --- a/base/src/functions/subtotal.rs
 +++ b/base/src/functions/subtotal.rs
 @@ -125,6 +125,7 @@ fn contains_subtotal(node: &Node) -> bool {
@@ -10602,12 +11307,19 @@ index f107773..f7535dc 100644
          {
              Ok(CellTableStatus::Filtered)
          } else {
-@@ -365,7 +361,7 @@ impl<'a> Model<'a> {
-             .clip_to_used_area(left.sheet, row1, column1, right.row, right.column)
-             .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
- 
+@@ -359,13 +355,9 @@ impl<'a> Model<'a> {
+                 "Ranges are in different sheets".to_string(),
+             ));
+         }
+-        let row1 = left.row;
+         let column1 = left.column;
+-        let (row2, column2) = self
+-            .clip_to_used_area(left.sheet, row1, column1, right.row, right.column)
+-            .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?;
+-
 -        for row in row1..=row2 {
-+        for row in self.rows_to_walk(left.sheet, row1, column1, row2, column2) {
++        let (rows, column2) = self.area_to_walk(left, right);
++        for row in rows {
              let skip_row = match self
                  .cell_hidden_status(left.sheet, row, column1)
                  .map_err(|message| CalcResult::new_error(Error::ERROR, cell, message))?
@@ -10897,10 +11609,15 @@ index 20aa56c..98a0d1e 100644
  
      /// UNICHAR(number) — Returns the Unicode character for the given code point.
 diff --git a/base/src/functions/text/common.rs b/base/src/functions/text/common.rs
-index 181f3d4..664ec5d 100644
+index 181f3d4..f023be4 100644
 --- a/base/src/functions/text/common.rs
 +++ b/base/src/functions/text/common.rs
-@@ -7,8 +7,9 @@ use crate::{
+@@ -1,3 +1,4 @@
++use crate::functions::util::{is_too_long, LONGEST};
+ use crate::{
+     arithmetic::{array_of_errors, bcast_idx},
+     calc_result::CalcResult,
+@@ -7,8 +8,9 @@ use crate::{
          token::Error,
          types::CellReferenceIndex,
      },
@@ -10911,7 +11628,7 @@ index 181f3d4..664ec5d 100644
          text::util::{lowercase, substitute, text_after, text_before, uppercase_char, Case},
          util::from_wildcard_to_regex,
      },
-@@ -59,8 +60,8 @@ impl TextArg {
+@@ -59,8 +61,8 @@ impl TextArg {
  }
  
  /// Coerces a single array element to a number for the start/length arguments of
@@ -10922,7 +11639,7 @@ index 181f3d4..664ec5d 100644
  /// errors propagate.
  fn text_num_arg(node: &ArrayNode) -> Result<f64, Error> {
      match node {
-@@ -71,7 +72,7 @@ fn text_num_arg(node: &ArrayNode) -> Result<f64, Error> {
+@@ -71,7 +73,7 @@ fn text_num_arg(node: &ArrayNode) -> Result<f64, Error> {
              Ok(v) if v.is_finite() => Ok(v),
              _ => Err(Error::VALUE),
          },
@@ -10931,7 +11648,7 @@ index 181f3d4..664ec5d 100644
      }
  }
  
-@@ -190,7 +191,7 @@ fn rept_element(text: &ArrayNode, number_times: Result<f64, Error>) -> Result<Ar
+@@ -190,7 +192,7 @@ fn rept_element(text: &ArrayNode, number_times: Result<f64, Error>) -> Result<Ar
      let number_times = number_times?.floor();
      // We normally don't follow Excel's sometimes archaic size's restrictions
      // But this might be a security issue
@@ -10940,7 +11657,27 @@ index 181f3d4..664ec5d 100644
          return Err(Error::VALUE);
      }
      Ok(ArrayNode::String(text.repeat(number_times as usize)))
-@@ -272,6 +273,9 @@ pub(super) fn broadcast_text(
+@@ -220,10 +222,17 @@ fn substitute_element(
+     if old_text.is_empty() {
+         return Ok(ArrayNode::String(text));
+     }
+-    Ok(ArrayNode::String(match instance_num {
++    let result = match instance_num {
+         Some(n) => substitute(&text, &old_text, &new_text, n),
++        None if text.matches(&old_text).count() * new_text.len() > 4 * LONGEST => {
++            return Err(Error::VALUE);
++        }
+         None => text.replace(&old_text, &new_text),
+-    }))
++    };
++    if is_too_long(&result) {
++        return Err(Error::VALUE);
++    }
++    Ok(ArrayNode::String(result))
+ }
+ 
+ /// Computes a single EXACT result from one element of each argument.
+@@ -272,6 +281,9 @@ pub(super) fn broadcast_text(
          };
      }
  
@@ -10950,7 +11687,54 @@ index 181f3d4..664ec5d 100644
      let mut result = Vec::with_capacity(rows);
      for i in 0..rows {
          let mut data_row = Vec::with_capacity(cols);
-@@ -427,7 +431,6 @@ impl<'a> Model<'a> {
+@@ -332,6 +344,15 @@ fn array_node_into_calc_result(node: ArrayNode, cell: CellReferenceIndex) -> Cal
+     }
+ }
+ 
++/// Excel returns #CALC! here (stored as #VALUE! for old readers)
++fn too_long(cell: CellReferenceIndex) -> CalcResult {
++    CalcResult::new_error(
++        Error::CALC,
++        cell,
++        format!("The result exceeds {LONGEST} characters"),
++    )
++}
++
+ fn concat_number(result: String, value: f64) -> String {
+     result + &number_to_text(value)
+ }
+@@ -362,8 +383,12 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".to_string(),
+                         );
+                     }
+-                    for row in left.row..(right.row + 1) {
+-                        for column in left.column..(right.column + 1) {
++                    let (rows, last_column) = self.area_to_walk(left, right);
++                    for row in rows {
++                        for column in left.column..=last_column {
++                            if result.len() > 4 * LONGEST {
++                                return too_long(cell);
++                            }
+                             match self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+                                 row,
+@@ -400,6 +425,9 @@ impl<'a> Model<'a> {
+                 // Elements are concatenated row by row, like a range.
+                 CalcResult::Array(array) => {
+                     for row in array {
++                        if result.len() > 4 * LONGEST {
++                            return too_long(cell);
++                        }
+                         for node in row {
+                             match node {
+                                 ArrayNode::String(value) => result.push_str(&value),
+@@ -424,10 +452,12 @@ impl<'a> Model<'a> {
+                 }
+             };
+         }
++        if is_too_long(&result) {
++            return too_long(cell);
++        }
          CalcResult::String(result)
      }
      pub(crate) fn fn_text(&mut self, args: &[Node], cell: CellReferenceIndex) -> CalcResult {
@@ -10958,7 +11742,7 @@ index 181f3d4..664ec5d 100644
          if args.len() != 2 {
              return CalcResult::new_args_number_error(cell);
          }
-@@ -452,36 +455,13 @@ impl<'a> Model<'a> {
+@@ -452,36 +482,13 @@ impl<'a> Model<'a> {
                          })
                      }
                  };
@@ -11000,7 +11784,7 @@ index 181f3d4..664ec5d 100644
                  }
                  CalcResult::Array(output)
              }
-@@ -494,37 +474,55 @@ impl<'a> Model<'a> {
+@@ -494,37 +501,55 @@ impl<'a> Model<'a> {
                      Err(s) => return s,
                  };
                  let value = match other {
@@ -11078,7 +11862,7 @@ index 181f3d4..664ec5d 100644
      /// FIND(find_text, within_text, [start_num])
      ///  * FIND and FINDB are case sensitive and don't allow wildcard characters.
      ///  * If find_text is "" (empty text), FIND matches the first character in the search string (that is, the character numbered start_num or 1).
-@@ -589,7 +587,7 @@ impl<'a> Model<'a> {
+@@ -589,7 +614,7 @@ impl<'a> Model<'a> {
      /// can hand over an infinity or a NaN: they are not positions or counts,
      /// and every comparison with a NaN is false, so no check of a range would
      /// stop one.
@@ -11087,6 +11871,80 @@ index 181f3d4..664ec5d 100644
          let number = match node {
              ArrayNode::Number(v) => *v,
              ArrayNode::Boolean(b) => {
+@@ -1077,8 +1102,12 @@ impl<'a> Model<'a> {
+                         "Ranges are in different sheets".into(),
+                     );
+                 }
+-                for row in left.row..=right.row {
++                'cells: for row in left.row..=right.row {
+                     for column in left.column..=right.column {
++                        // (no more than that can be used)
++                        if delimiters.len() > LONGEST {
++                            break 'cells;
++                        }
+                         match to_text(self.evaluate_cell(CellReferenceIndex {
+                             sheet: left.sheet,
+                             row,
+@@ -1131,13 +1160,8 @@ impl<'a> Model<'a> {
+                 delimiters[(count - 1) % delimiters.len()].as_str()
+             };
+             length += delimiter.chars().count() + text.chars().count();
+-            if length > 32767 {
+-                // Excel returns #CALC! here (stored as #VALUE! for old readers)
+-                return Err(CalcResult::new_error(
+-                    Error::CALC,
+-                    cell,
+-                    "TEXTJOIN result exceeds 32767 characters".into(),
+-                ));
++            if length > LONGEST {
++                return Err(too_long(cell));
+             }
+             result.push_str(delimiter);
+             result.push_str(&text);
+@@ -1154,20 +1178,15 @@ impl<'a> Model<'a> {
+                             "Ranges are in different sheets".into(),
+                         );
+                     }
+-                    let (mut row2, mut col2) = (right.row, right.column);
+-                    // Clipping is safe only when omitted blanks contribute no delimiters.
+-                    if ignore_empty || no_delimiter {
+-                        match self.clip_to_used_area(left.sheet, left.row, left.column, row2, col2)
+-                        {
+-                            Ok((r, c)) => {
+-                                row2 = r;
+-                                col2 = c;
+-                            }
+-                            Err(e) => return CalcResult::new_error(Error::ERROR, cell, e),
+-                        }
+-                    }
+-                    for row in left.row..=row2 {
+-                        for column in left.column..=col2 {
++                    // Blanks can be left out only when they contribute no delimiters. (If they
++                    // do, a large area soon makes a text that is too long.)
++                    let (rows, last_column) = if ignore_empty || no_delimiter {
++                        self.area_to_walk(left, right)
++                    } else {
++                        ((left.row..=right.row).collect(), right.column)
++                    };
++                    for row in rows {
++                        for column in left.column..=last_column {
+                             if let Err(e) = append(self.evaluate_cell(CellReferenceIndex {
+                                 sheet: left.sheet,
+                                 row,
+@@ -1252,7 +1271,12 @@ impl<'a> Model<'a> {
+             };
+             text_array.push(text)
+         }
+-        CalcResult::String(text_array.join(""))
++        let text = text_array.concat();
++        if is_too_long(&text) {
++            let message = "The text is too long".to_string();
++            return CalcResult::new_error(Error::VALUE, cell, message);
++        }
++        CalcResult::String(text)
+     }
+ 
+     // EXACT(text1, text2)
 diff --git a/base/src/functions/text/regex_functions.rs b/base/src/functions/text/regex_functions.rs
 index 2ed1d41..1bd38e2 100644
 --- a/base/src/functions/text/regex_functions.rs
@@ -11252,7 +12110,7 @@ index cc9afa8..3f8ecaa 100644
  
      /// NUMBERVALUE(text, [decimal_separator], [group_separator])
 diff --git a/base/src/functions/util.rs b/base/src/functions/util.rs
-index 4857a68..2af2425 100644
+index 4857a68..8f2eed9 100644
 --- a/base/src/functions/util.rs
 +++ b/base/src/functions/util.rs
 @@ -1,28 +1,33 @@
@@ -11468,6 +12326,19 @@ index 4857a68..2af2425 100644
                  } else {
                      Box::new(move |x| result_is_equal_to_string(x, &v.to_lowercase()))
                  }
+@@ -472,3 +493,12 @@ pub(crate) fn build_criteria<'a>(
+         CalcResult::EmptyCell | CalcResult::EmptyArg => Box::new(result_is_equal_to_empty),
+     }
+ }
++
++/// The most characters a cell can hold
++pub(crate) const LONGEST: usize = 32767;
++
++/// Whether a text is longer than a cell can hold. (Each of a few cells that
++/// double the one before would soon fill the memory.)
++pub(crate) fn is_too_long(text: &str) -> bool {
++    text.len() > LONGEST && text.encode_utf16().count() > LONGEST
++}
 diff --git a/base/src/functions/xlookup.rs b/base/src/functions/xlookup.rs
 index ea90b2b..abab821 100644
 --- a/base/src/functions/xlookup.rs
@@ -11910,7 +12781,7 @@ index 3140838..da604fa 100644
 +pub use user_model::{CellContent, ContentKind, SearchOptions, Summary};
  pub use utils::get_all_timezones;
 diff --git a/base/src/model.rs b/base/src/model.rs
-index bf01650..073edd3 100644
+index bf01650..58ca1a9 100644
 --- a/base/src/model.rs
 +++ b/base/src/model.rs
 @@ -11,7 +11,7 @@ use crate::{
@@ -12230,17 +13101,117 @@ index bf01650..073edd3 100644
                  Error::ERROR,
                  cell,
                  format!("Error parsing {}: {}", error.formula, error.message),
-@@ -1880,6 +2038,9 @@ impl<'a> Model<'a> {
+@@ -1579,6 +1737,10 @@ impl<'a> Model<'a> {
+         if row + height - 1 > LAST_ROW || column + width - 1 > LAST_COLUMN {
+             return Ok(spill_error("Spill would exceed worksheet bounds"));
+         }
++        // Each of its cells is kept, and written into the file
++        if height > 4 * LAST_ROW / width {
++            return Ok(spill_error("The result is too large"));
++        }
+ 
+         // Is the area free? Another array's spill cell blocks, whichever anchor
+         // came first in the sheet: the spill that exists keeps its cells, as in
+@@ -1880,12 +2042,32 @@ impl<'a> Model<'a> {
      ) -> Vec<Vec<ArrayNode>> {
          let width = (right.column - left.column + 1).max(0) as usize;
          let height = (right.row - left.row + 1).max(0) as usize;
 +        if is_too_large(height, width) {
 +            return vec![vec![ArrayNode::Error(Error::NUM)]];
 +        }
++        // A record for each empty cell would take more memory than the values:
++        // a large range is put on record as one (see `area_to_walk`).
++        let is_large = height * width > 10_000;
++        if is_large {
++            self.record_seen_empty_range(
++                left.sheet,
++                left.row,
++                left.column,
++                right.row,
++                right.column,
++            );
++        }
          let mut result = Vec::with_capacity(height);
          for row in left.row..=right.row {
              let mut row_result = Vec::with_capacity(width);
-@@ -2162,6 +2323,7 @@ impl<'a> Model<'a> {
+-            self.read_row(left.sheet, row, left.column, right.column, &mut |value| {
+-                row_result.push(value)
+-            });
++            self.read_row(
++                left.sheet,
++                row,
++                left.column,
++                right.column,
++                !is_large,
++                &mut |value| row_result.push(value),
++            );
+             result.push(row_result);
+         }
+         result
+@@ -1907,6 +2089,9 @@ impl<'a> Model<'a> {
+     ) -> Option<Vec<f64>> {
+         let width = (right.column - left.column + 1).max(0) as usize;
+         let height = (right.row - left.row + 1).max(0) as usize;
++        if is_too_large(height, width) {
++            return None;
++        }
+         let mut numbers = Vec::with_capacity(width * height);
+         let mut only_numbers = true;
+         for row in left.row..=right.row {
+@@ -1926,6 +2111,7 @@ impl<'a> Model<'a> {
+                 row,
+                 left.column,
+                 right.column,
++                true,
+                 &mut |value| match value {
+                     ArrayNode::Number(number) => numbers.push(number),
+                     _ => only_numbers = false,
+@@ -1939,20 +2125,23 @@ impl<'a> Model<'a> {
+     }
+ 
+     /// Evaluates the cells of a row from `first_column` to `last_column`, in
+-    /// order, and hands the value of each to `push`.
++    /// order, and hands the value of each to `push`. `is_recorded`: positions
++    /// without a cell are put on record as read empty.
+     fn read_row(
+         &mut self,
+         sheet: u32,
+         row: i32,
+         first_column: i32,
+         last_column: i32,
++        is_recorded: bool,
+         push: &mut impl FnMut(ArrayNode),
+     ) {
+         let mut column = first_column;
+         while column <= last_column {
+             // Constants are read straight from the sheet; what is left,
+             // formulas and the cells they write, is evaluated cell by cell.
+-            let (stop, resume) = self.read_constants(sheet, row, column, last_column, push);
++            let (stop, resume) =
++                self.read_constants(sheet, row, column, last_column, is_recorded, push);
+             for c in stop..resume {
+                 let cell_reference = CellReferenceIndex {
+                     sheet,
+@@ -1998,6 +2187,7 @@ impl<'a> Model<'a> {
+         row: i32,
+         column: i32,
+         last_column: i32,
++        is_recorded: bool,
+         push: &mut impl FnMut(ArrayNode),
+     ) -> (i32, i32) {
+         let evaluation = &mut self.evaluation;
+@@ -2014,7 +2204,9 @@ impl<'a> Model<'a> {
+         // A position without a cell holds nothing, like an empty cell.
+         let mut read_empty = |from: i32, to: i32, push: &mut dyn FnMut(ArrayNode)| {
+             for column in from..to {
+-                evaluation.record_seen(CellReferenceIndex { sheet, row, column }, Seen::Empty);
++                if is_recorded {
++                    evaluation.record_seen(CellReferenceIndex { sheet, row, column }, Seen::Empty);
++                }
+                 push(ArrayNode::Empty);
+             }
+         };
+@@ -2162,6 +2354,7 @@ impl<'a> Model<'a> {
          let mut model = Model {
              workbook,
              parsed_formulas,
@@ -12248,7 +13219,7 @@ index bf01650..073edd3 100644
              shared_formula_lookup: Vec::new(),
              shared_strings,
              parsed_defined_names: HashMap::new(),
-@@ -2357,11 +2519,7 @@ impl<'a> Model<'a> {
+@@ -2357,11 +2550,7 @@ impl<'a> Model<'a> {
          let cell = self.workbook.worksheet(sheet)?.cell(row, column);
          let result = match cell {
              Some(cell) => match cell.get_formula() {
@@ -12261,7 +13232,7 @@ index bf01650..073edd3 100644
                  Some(i) => {
                      let (formula, _static_result) =
                          &self.parsed_formulas[sheet as usize][i as usize];
-@@ -2845,10 +3003,14 @@ impl<'a> Model<'a> {
+@@ -2845,10 +3034,14 @@ impl<'a> Model<'a> {
          // If value starts with "'" then we force the style to be quote_prefix
          let style_index = self.get_cell_style_index(sheet, row, column)?;
          if let Some(new_value) = value.strip_prefix('\'') {
@@ -12280,7 +13251,7 @@ index bf01650..073edd3 100644
              self.set_cell_with_string(sheet, row, column, new_value, new_style)?;
          } else {
              let mut new_style_index = style_index;
-@@ -2874,17 +3036,8 @@ impl<'a> Model<'a> {
+@@ -2874,17 +3067,8 @@ impl<'a> Model<'a> {
                      self.set_cell_style(sheet, row, column, &style)?;
                  }
              } else {
@@ -12299,7 +13270,7 @@ index bf01650..073edd3 100644
                      if let Some(num_fmt) = number_format {
                          // Should not apply the format in the following cases:
                          // - we assign a date to already date-formatted cell
-@@ -3378,7 +3531,7 @@ impl<'a> Model<'a> {
+@@ -3378,7 +3562,7 @@ impl<'a> Model<'a> {
          let formatted = match cell.value(&self.workbook.shared_strings, self.language) {
              CellValue::Number(value) => {
                  let format = self.get_style_for_cell(sheet_index, row, column)?.num_fmt;
@@ -12308,7 +13279,7 @@ index bf01650..073edd3 100644
                  FormattedCell {
                      text: formatted.text,
                      color: formatted.color.and_then(get_number_format_color),
-@@ -3388,7 +3541,21 @@ impl<'a> Model<'a> {
+@@ -3388,7 +3572,21 @@ impl<'a> Model<'a> {
                  text: "".to_string(),
                  color: None,
              },
@@ -12331,7 +13302,7 @@ index bf01650..073edd3 100644
              CellValue::Boolean(value) => {
                  let booleans = &self.language.booleans;
                  let text = if value {
-@@ -3424,6 +3591,48 @@ impl<'a> Model<'a> {
+@@ -3424,6 +3622,48 @@ impl<'a> Model<'a> {
          sheet: u32,
          row: i32,
          column: i32,
@@ -12380,7 +13351,7 @@ index bf01650..073edd3 100644
      ) -> Result<String, String> {
          let worksheet = self.workbook.worksheet(sheet)?;
          let cell = match worksheet.cell(row, column) {
-@@ -3446,32 +3655,31 @@ impl<'a> Model<'a> {
+@@ -3446,32 +3686,31 @@ impl<'a> Model<'a> {
              None => {
                  let style_index = cell.get_style();
                  let style = self.workbook.styles.get_style(style_index)?;
@@ -12433,34 +13404,54 @@ index bf01650..073edd3 100644
                  }
              }
          }
-@@ -3528,7 +3736,11 @@ impl<'a> Model<'a> {
+@@ -3526,9 +3765,14 @@ impl<'a> Model<'a> {
+             return Err("Cannot clear the range because it contains array formulas".to_string());
+         }
          let sheet = range.sheet;
++        let last_column = range.column + range.width - 1;
          let ws = self.workbook.worksheet_mut(sheet)?;
          for row in range.row..range.row + range.height {
 -            for column in range.column..range.column + range.width {
 +            // Only the cells that exist: the area can be a whole sheet.
-+            for column in ws.sheet_data.columns_in_row(row) {
-+                if column < range.column || column >= range.column + range.width {
-+                    continue;
-+                }
++            for column in ws
++                .sheet_data
++                .columns_in_row_between(row, range.column, last_column)
++            {
                  let structure = ws.get_cell_structure(row, column)?;
                  match structure {
                      CellStructure::DynamicFormula { range }
-@@ -3560,8 +3772,12 @@ impl<'a> Model<'a> {
+@@ -3560,8 +3804,10 @@ impl<'a> Model<'a> {
      // false otherwise.
      pub(crate) fn can_clear_range(&self, range: &Area) -> Result<bool, String> {
          let sheet = range.sheet;
++        let last_column = range.column + range.width - 1;
 +        let data = &self.workbook.worksheet(sheet)?.sheet_data;
          for row in range.row..range.row + range.height {
 -            for column in range.column..range.column + range.width {
-+            for column in data.columns_in_row(row) {
-+                if column < range.column || column >= range.column + range.width {
-+                    continue;
-+                }
++            for column in data.columns_in_row_between(row, range.column, last_column) {
                  match self.get_cell_structure(sheet, row, column)? {
                      CellStructure::ArrayFormula { range: r } => {
                          let (width, height) = r;
-@@ -3726,13 +3942,9 @@ impl<'a> Model<'a> {
+@@ -3627,16 +3873,14 @@ impl<'a> Model<'a> {
+         if !self.can_clear_range(area)? {
+             return Err("Cannot clear the range because it contains array formulas".to_string());
+         }
++        let last_column = area.column + area.width - 1;
+         let worksheet = self.workbook.worksheet_mut(area.sheet)?;
+ 
+         let sheet_data = &mut worksheet.sheet_data;
+         let mut cells_to_clear = Vec::new();
+         for row in area.row..area.row + area.height {
+             // Only the cells that exist: the area can be a whole row.
+-            for column in sheet_data.columns_in_row(row) {
+-                if column < area.column || column >= area.column + area.width {
+-                    continue;
+-                }
++            for column in sheet_data.columns_in_row_between(row, area.column, last_column) {
+                 // If it is part of a dynamic array we need to clear the spill
+                 if let Some(Cell::ArrayFormula {
+                     r,
+@@ -3726,13 +3970,9 @@ impl<'a> Model<'a> {
          match cell {
              Some(cell) => Ok(cell.get_style()),
              None => {
@@ -12477,7 +13468,7 @@ index bf01650..073edd3 100644
                      }
                  }
                  let cols = &self.workbook.worksheet(sheet)?.cols;
-@@ -3957,14 +4169,10 @@ impl<'a> Model<'a> {
+@@ -3957,14 +4197,10 @@ impl<'a> Model<'a> {
      /// Returns the style object of a row, if any
      pub fn get_row_style(&self, sheet: u32, row: i32) -> Result<Option<Style>, String> {
          if let Some(worksheet) = self.workbook.worksheets.get(sheet as usize) {
@@ -12495,7 +13486,7 @@ index bf01650..073edd3 100644
          } else {
              Err("Invalid sheet".to_string())
          }
-@@ -4284,3 +4492,28 @@ mod tests {
+@@ -4284,3 +4520,28 @@ mod tests {
          assert_eq!(model._get_formula("A1"), *"=-A2*2");
      }
  }
@@ -12566,10 +13557,10 @@ index 0a741c6..923835b 100644
              parsed_named_functions: HashMap::new(),
 diff --git a/base/src/saved_results.rs b/base/src/saved_results.rs
 new file mode 100644
-index 0000000..47b3c34
+index 0000000..97b0593
 --- /dev/null
 +++ b/base/src/saved_results.rs
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,298 @@
 +//! What a file says of the formulas that cannot be worked out here: those with
 +//! cells of other files, `'[1]Prices'!B2`, and those with functions there are
 +//! only in the program that saved the file. Excel shows the values it had last
@@ -12836,10 +13827,8 @@ index 0000000..47b3c34
 +            }
 +        }
 +        let mut hasher = DefaultHasher::new();
-+        let (row, column) = self
-+            .clip_to_used_area(left.sheet, left.row, left.column, right.row, right.column)
-+            .unwrap_or((left.row, left.column));
-+        for r in self.rows_to_walk(left.sheet, left.row, left.column, row, column) {
++        let (rows, column) = self.area_to_walk(left, right);
++        for r in rows {
 +            for c in left.column..=column {
 +                let value = self.evaluate_cell(CellReferenceIndex {
 +                    sheet: left.sheet,
@@ -12871,7 +13860,7 @@ index 0000000..47b3c34
 +    }
 +}
 diff --git a/base/src/sheet_data/chunks.rs b/base/src/sheet_data/chunks.rs
-index 7acdc18..2800bb7 100644
+index 7acdc18..066fef1 100644
 --- a/base/src/sheet_data/chunks.rs
 +++ b/base/src/sheet_data/chunks.rs
 @@ -148,11 +148,63 @@ impl SheetData {
@@ -12938,6 +13927,26 @@ index 7acdc18..2800bb7 100644
      /// The columns of a row that have cells, in ascending order.
      pub fn columns_in_row(&self, row: i32) -> Vec<i32> {
          match self.row(row) {
+@@ -161,6 +213,19 @@ impl SheetData {
+         }
+     }
+ 
++    /// The columns of a row from `first_column` to `last_column`, both
++    /// included, that have cells, in ascending order.
++    pub fn columns_in_row_between(
++        &self,
++        row: i32,
++        first_column: i32,
++        last_column: i32,
++    ) -> Vec<i32> {
++        self.cells_in_row_between(row, first_column, last_column)
++            .map(|(column, _)| column)
++            .collect()
++    }
++
+     /// The cells of a row with their column, in ascending order of column.
+     pub fn cells_in_row(&self, row: i32) -> Vec<(i32, Cow<'_, Cell>)> {
+         match self.row(row) {
 diff --git a/base/src/sheet_data/row.rs b/base/src/sheet_data/row.rs
 index cbceed2..58d40f1 100644
 --- a/base/src/sheet_data/row.rs
@@ -12962,16 +13971,30 @@ index cbceed2..58d40f1 100644
          match self {
              Row::Cells(cells) => cells.is_empty(),
 diff --git a/base/src/test/dynamic_evaluation/test_range_reads.rs b/base/src/test/dynamic_evaluation/test_range_reads.rs
-index cece428..4102f88 100644
+index cece428..3baeb81 100644
 --- a/base/src/test/dynamic_evaluation/test_range_reads.rs
 +++ b/base/src/test/dynamic_evaluation/test_range_reads.rs
-@@ -238,3 +238,56 @@ fn the_used_area_kept_for_the_pass_takes_in_a_cse_area() {
+@@ -163,10 +163,11 @@ fn a_subtotal_over_a_whole_column_or_row_records_one_rectangle() {
+     assert_eq!(model._get_text("B1"), "2");
+     assert_eq!(model._get_text("B2"), "1");
+     assert_eq!(model._get_text("B3"), "1");
+-    // the empty cells that were visited: D1:D4 and A6:C6
++    // the empty cells that were visited: A6:C6. The rows without a cell above
++    // D5 are left out.
+     assert_eq!(
+         model.evaluation.seen.len(),
+-        7,
++        3,
+         "{:?}",
+         model.evaluation.seen
+     );
+@@ -238,3 +239,86 @@ fn the_used_area_kept_for_the_pass_takes_in_a_cse_area() {
      model.evaluate();
      assert_eq!(model._get_text("K1"), "30");
  }
 +
 +// A large area with next to nothing in it: rows without any cell are left out
-+// of the walk (`rows_to_walk`).
++// of the walk (`area_to_walk`).
 +#[test]
 +fn a_large_area_with_few_cells() {
 +    let mut model = new_empty_model();
@@ -13008,9 +14031,9 @@ index cece428..4102f88 100644
 +#[test]
 +fn a_spill_into_rows_left_out_restarts_the_anchor_that_summed_them() {
 +    let mut model = new_empty_model();
-+    model._set("A1", "=SEQUENCE(1,1,SUM(D1:D5000))");
-+    model._set("B1", "=SEQUENCE(1,1,SUM(D1:E5000))");
-+    model._set("D5000", "1000");
++    model._set("A1", "=SEQUENCE(1,1,SUM(D1:D50000))");
++    model._set("B1", "=SEQUENCE(1,1,SUM(D1:E50000))");
++    model._set("D50000", "1000");
 +    model._set("D40", "=SEQUENCE(5)");
 +    model.evaluate();
 +    assert_eq!(model._get_text("A1"), "1015");
@@ -13021,6 +14044,36 @@ index cece428..4102f88 100644
 +    model.evaluate();
 +    assert_eq!(model._get_text("A1"), "1015");
 +    assert_eq!(restarts(&model), 0);
++}
++
++// A large range that is read into an array is one record as well.
++#[test]
++fn a_large_array_is_one_record() {
++    let mut model = new_empty_model();
++    model._set("A1", "=SUM(D1:E40000*2)");
++    model._set("B1", "=SEQUENCE(1,1,SUM(D1:E40000*1))");
++    model._set("D40000", "1000");
++    model._set("D40", "=SEQUENCE(5)");
++    model.evaluate();
++    assert_eq!(model._get_text("A1"), "2030");
++    assert_eq!(model._get_text("B1"), "1015");
++    assert_eq!(super::oracle::violations(&mut model), Vec::<String>::new());
++    assert!(model.evaluation.seen.len() < 100);
++    model.evaluate();
++    assert_eq!(model._get_text("B1"), "1015");
++    assert_eq!(restarts(&model), 0);
++}
++
++#[test]
++fn a_spill_of_very_many_cells_is_too_large() {
++    let mut model = new_empty_model();
++    model._set("B1", "=Sheet1!H:L*1");
++    model.evaluate();
++    assert_eq!(model._get_text("B1"), "#SPILL!");
++    model._set("B1", "=H:H*1");
++    model._set("H7", "3");
++    model.evaluate();
++    assert_eq!(model._get_text("B7"), "3");
 +}
 diff --git a/base/src/test/engineering/test_convert.rs b/base/src/test/engineering/test_convert.rs
 index 395d5d3..c7b0947 100644
@@ -14854,6 +15907,38 @@ index 1fc1d5e..98f5396 100644
 +            model._get_formula(&format!("C{row}"))
 +        );
 +    }
++}
+diff --git a/base/src/test/text_functions/fn_textjoin.rs b/base/src/test/text_functions/fn_textjoin.rs
+index 009d77a..f6e04f3 100644
+--- a/base/src/test/text_functions/fn_textjoin.rs
++++ b/base/src/test/text_functions/fn_textjoin.rs
+@@ -162,3 +162,27 @@ fn textjoin_many_delimiters() {
+     );
+     assert_eq!(model._get_text("B4"), *"#N/A");
+ }
++
++// No text gets longer than what a cell can hold: a few formulas that double
++// the text before them, or replace each letter by a long text, would fill any
++// memory.
++#[test]
++fn texts_have_a_limit() {
++    let mut model = new_empty_model();
++    model._set("A1", r#"=REPT("a",32767)"#);
++    model._set("A2", r#"=LEN(A1&"")"#);
++    model._set("A3", r#"=A1&"b""#);
++    model._set("A4", r#"=CONCATENATE(A1,"b")"#);
++    model._set("A5", r#"=CONCAT(A1,"b")"#);
++    model._set("A6", r#"=SUBSTITUTE(A1,"a",A1)"#);
++    model._set("A7", r#"=LEN(SUBSTITUTE(A1,"a","é"))"#);
++    model._set("A8", r#"=INDEX(A1:A2&"b",1,1)"#);
++    model.evaluate();
++    let shown: Vec<String> = (2..=8)
++        .map(|row| model._get_text(&format!("A{row}")))
++        .collect();
++    assert_eq!(
++        shown,
++        ["32767", "#VALUE!", "#VALUE!", "#CALC!", "#VALUE!", "32767", "#VALUE!"]
++    );
 +}
 diff --git a/base/src/test/text_functions/mod.rs b/base/src/test/text_functions/mod.rs
 index d60d88a..8cd7d8c 100644

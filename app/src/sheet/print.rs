@@ -10,6 +10,7 @@ use crate::paper::PAPERS;
 use crate::text::{FALLBACK, Look, TextEngine};
 use crate::tools::chooser;
 use egui::{Rect, Ui, Vec2, pos2, vec2};
+use std::rc::Rc;
 
 /// Pixels of the screen in points of the paper
 const POINT: f32 = 0.75;
@@ -41,9 +42,10 @@ pub struct Setup {
     pages_of: Option<(usize, bool, bool, bool)>,
 }
 
+/// (pages below and beside each other share their columns and rows)
 struct SheetPage {
-    rows: Vec<Line>,
-    columns: Vec<Line>,
+    rows: Rc<[Line]>,
+    columns: Rc<[Line]>,
     zoom: f32,
 }
 
@@ -215,15 +217,15 @@ impl Setup {
                         at += size;
                         line
                     })
-                    .collect::<Vec<_>>()
+                    .collect::<Rc<[Line]>>()
             };
             // first all that is below each other, as Excel does
+            let down: Vec<_> = down.iter().map(|rows| lines(rows, self.margins[2])).collect();
             for columns in &across {
                 let wide: f32 = columns.iter().map(|c| c.1).sum();
                 let left = self.margins[0] + if self.centered { ((room.x - wide) / 2.0).max(0.0) } else { 0.0 };
-                for rows in &down {
-                    self.pages.push(SheetPage { rows: lines(rows, self.margins[2]), columns: lines(columns, left), zoom: zoom * POINT });
-                }
+                let columns = lines(columns, left);
+                self.pages.extend(down.iter().map(|rows| SheetPage { rows: rows.clone(), columns: columns.clone(), zoom: zoom * POINT }));
             }
         }
     }
