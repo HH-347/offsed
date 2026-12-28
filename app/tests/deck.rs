@@ -142,6 +142,10 @@ fn adds_copies_moves_and_deletes_slides() {
     std::fs::write(&f, bytes).unwrap();
     let mut again = open(f.to_str().unwrap());
     assert_eq!(count(&mut again), 2);
+    // with the menu of the list
+    again.right_click(110.0, 170.0).press("Delete this slide");
+    let (m, _) = saved(&mut again);
+    assert_eq!((count(&mut again), shape_text(&m, 0, 0)), (1, "ACME Quarterly Review".into()));
 }
 
 #[test]

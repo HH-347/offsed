@@ -243,6 +243,12 @@ impl Workbook {
         area
     }
 
+    /// Of whole columns and rows the part that is used: nobody wants a million cells filled.
+    fn used_of(&self, [r1, c1, r2, c2]: [i32; 4]) -> [i32; 4] {
+        let (rows, columns) = self.used(self.sheet());
+        [r1, c1, if r2 == LAST_ROW { rows.max(r1) } else { r2 }, if c2 == LAST_COLUMN { columns.max(c1) } else { c2 }]
+    }
+
     /// Notices what the engine has changed.
     fn poll(&mut self) {
         if self.m.take_changes() {
@@ -516,8 +522,8 @@ impl Workbook {
 
     /// Copies the first row or column of the selection into the others.
     fn fill_from_edge(&mut self, down: bool) {
-        let to = self.range();
-        let [r1, c1, r2, c2] = to;
+        let all = self.range();
+        let [r1, c1, r2, c2] = self.used_of(all);
         if if down { r1 == r2 } else { c1 == c2 } {
             return;
         }
@@ -529,7 +535,7 @@ impl Workbook {
             let (sheet, data) = (own.sheet, own.data);
             b.tile(sheet, (edge[0], edge[1], edge[2], edge[3]), &data, if down { [r1 + 1, c1, r2, c2] } else { [r1, c1 + 1, r2, c2] })?;
             b.m.set_selected_cell(r1, c1)?;
-            b.m.set_selected_range(r1, c1, r2, c2)
+            b.m.set_selected_range(r1, c1, all[2], all[3])
         });
     }
 
@@ -687,7 +693,7 @@ impl Workbook {
         if let Some(own) = own.filter(|_| !values) {
             let (r1, c1, r2, c2) = own.range;
             let (height, width) = (r2 - r1 + 1, c2 - c1 + 1);
-            let to = self.range();
+            let to = self.used_of(self.range());
             let (rows, columns) = (to[2] - to[0] + 1, to[3] - to[1] + 1);
             // cells that are selected and that it fits into several times are filled with it
             let several = !own.cut && (rows, columns) != (height, width) && rows % height == 0 && columns % width == 0 && i64::from(rows) * i64::from(columns) <= 200_000;

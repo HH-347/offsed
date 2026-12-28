@@ -259,6 +259,42 @@ fn filling() {
     select(&mut d, "F1", "F3");
     d.key("Ctrl+D").settle();
     assert_eq!(column(&mut d, "F", 4), "7 7 7 ");
+    // whole columns only as far as there is something in the sheet
+    d.click_on("G1");
+    d.text("8").key("Enter").settle();
+    d.click_on("G:");
+    d.key("Ctrl+D").settle();
+    d.click_on("A2");
+    d.key("Ctrl+C").settle();
+    d.click_on("H:");
+    d.key("Ctrl+V").settle();
+    assert_eq!((column(&mut d, "G", 6), column(&mut d, "H", 6)), ("8 8 8 8 8 ".into(), "2 2 2 2 2 ".into()));
+}
+
+#[test]
+fn new_sheets_are_saved_even_if_nothing_is_in_them() {
+    let mut d = with(&["1"]);
+    let names = |bytes: Vec<u8>| Workbook::open(bytes, "x.xlsx").unwrap().m.get_worksheets_properties().into_iter().map(|s| s.name).collect::<Vec<_>>();
+    d.press("New sheet").press("New sheet");
+    let bytes = d.shell.app.doc.as_mut().unwrap().build("xlsx").unwrap().bytes;
+    assert_eq!(names(bytes.clone()), ["Sheet1", "Sheet2", "Sheet3"]);
+    // the way early versions left them
+    let path = folder("empty").join("a.xlsx");
+    std::fs::write(&path, &bytes).unwrap();
+    let file = offsed::Package::open(&path).unwrap();
+    let mut out = offsed::Bundle::new();
+    for n in &file.names {
+        let part = file.read(n).unwrap();
+        out.add(n, if n.ends_with("sheet2.xml") { b"" } else { &part }).unwrap();
+    }
+    let (mut d, _) = open("empty", "b.xlsx", &out.finish().unwrap());
+    d.key("Ctrl+B").settle();
+    let bytes = d.shell.app.doc.as_mut().unwrap().build("xlsx").unwrap().bytes;
+    std::fs::write(&path, &bytes).unwrap();
+    let file = offsed::Package::open(&path).unwrap();
+    let empty: Vec<_> = file.names.iter().filter(|n| !n.ends_with('/') && file.read(n).unwrap().is_empty()).collect();
+    assert!(empty.is_empty(), "{empty:?}");
+    assert_eq!(names(bytes), ["Sheet1", "Sheet2", "Sheet3"]);
 }
 
 #[test]

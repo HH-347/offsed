@@ -177,6 +177,13 @@ impl<'a> Parts<'a> {
         parse(self.text(name)?.as_bytes())
     }
 
+    /// A sheet. Early versions of offsed wrote nothing at all for a new one that was never
+    /// looked at again.
+    fn sheet(&self, name: &str) -> Result<String> {
+        let xml = self.text(name)?;
+        Ok(if xml.trim().is_empty() { EMPTY_SHEET.to_string() } else { xml })
+    }
+
     fn put(&mut self, name: &str, data: Vec<u8>) {
         let name = self.real(name);
         self.gone.remove(&name);
@@ -591,8 +598,12 @@ pub fn merge(
     for (i, t) in tabs.iter().enumerate() {
         let path = t.from.map(|f| book.sheets[origin[f].unwrap()].path.clone());
         let xml = match &path {
-            Some(p) => parts.text(p)?,
+            Some(p) => parts.sheet(p)?,
             None => EMPTY_SHEET.to_string(),
+        };
+        let missing = match &path {
+            Some(p) => parts.get(p).is_none_or(|b| b.is_empty()),
+            None => true,
         };
         let bxml = match t.from {
             Some(f) => bp.text(&bb.sheets[f].path)?,
@@ -629,6 +640,7 @@ pub fn merge(
             },
             color: (cb != ca).then_some(ca),
             source: path.filter(|_| t.copy),
+            missing,
             filters,
             own_filter,
         });
@@ -786,6 +798,8 @@ struct Todo {
     color: Option<Value>,
     /// the part this sheet is a copy of
     source: Option<String>,
+    /// there is nothing in the file for it yet
+    missing: bool,
     /// its filters, if the page says
     filters: Option<Vec<Filter>>,
     /// whether the sheet itself (not a table on it) has a filter, or had one
@@ -927,7 +941,7 @@ fn one_sheet(
     if rels.changed {
         parts.put_rels(&d.part, &rels);
     }
-    if cells_same && doc.root == was && d.source.is_none() {
+    if cells_same && doc.root == was && d.source.is_none() && !d.missing {
         return Ok(out);
     }
     let whole = if doc.root == was {
@@ -2522,7 +2536,7 @@ pub fn info(bytes: &[u8]) -> Result<Info> {
     let (mut filters, mut pages) = (Vec::new(), Vec::new());
     for s in book.sheets.iter().filter(|s| s.cells) {
         let Ok(id) = s.id.parse() else { continue };
-        let xml = parts.text(&s.path)?;
+        let xml = parts.sheet(&s.path)?;
         if let Some(f) = scan::split(&xml) {
             let root = frame(&f)?.root;
             filters.extend(filters::of_sheet(&root, id));
@@ -2647,7 +2661,7 @@ pub fn for_engine(bytes: &[u8]) -> Result<Vec<u8>> {
 
     let mut tables = 0;
     for (n, (_, s)) in sheets.iter().enumerate() {
-        let xml = parts.text(&s.path)?;
+        let xml = parts.sheet(&s.path)?;
         let part = format!("xl/worksheets/sheet{}.xml", n + 1);
         out.add(&part, without_filter(plain_sheet(&xml)?).as_bytes())?;
         let mut own = Rels::parse(None)?;

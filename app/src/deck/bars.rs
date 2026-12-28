@@ -267,7 +267,8 @@ impl Deck {
                     if !ui.is_rect_visible(row) {
                         continue;
                     }
-                    let slide = self.slides[i].clone();
+                    // (the menu of one before can have deleted it)
+                    let Some(slide) = self.slides.get(i).cloned() else { break };
                     let place = Rect::from_min_size(pos2(row.max.x - across - 2.0, row.min.y + 5.0), vec2(across, high));
                     ui.painter().text(pos2(place.min.x - 6.0, place.min.y + 1.0), egui::Align2::RIGHT_TOP, i + 1, FontId::proportional(11.0), theme.mute);
                     let pixels = (across * ui.ctx().pixels_per_point()).round() as u16;
