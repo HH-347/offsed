@@ -22,11 +22,13 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:clap", "dep:glob"]
+cli = ["tables", "dep:clap", "dep:glob"]
+# lists for `fill` from Excel files
+tables = ["dep:calamine"]
 
 [dependencies]
 anyhow = "1.0.105"
-calamine = "0.40.0"
+calamine = { version = "0.40.0", optional = true }
 clap = { version = "4.6.10", features = ["derive"], optional = true }
 csv = "1.4.0"
 glob = { version = "0.3.4", optional = true }
@@ -34,7 +36,7 @@ quick-xml = { version = "0.43", default-features = false }
 regex = "1.13.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
 lto = true

@@ -1,386 +1,190 @@
-//! offsed desktop app: one window showing the editor page (editor/dist), plus the
-//! few things a web page cannot do on its own: open and save files by path,
-//! show the system's file dialogs, and ask before closing with unsaved changes.
+//! The window: it hands over what happens in it, and shows the picture that comes back.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod recovery;
+use offsed_app::{Shell, host::Desktop};
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicPtr, Ordering};
+use std::time::Instant;
+use winit::application::ApplicationHandler;
+use winit::event::{StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Fullscreen, Window, WindowId};
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 
-use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::webview::NewWindowResponse;
-use tauri::{
-    AppHandle, Emitter, Manager, State, Url, WebviewWindow, WebviewWindowBuilder, WindowEvent,
-};
-use tauri_plugin_dialog::DialogExt;
-
-use recovery::{Meta, Recovery};
-
-/// File types the editor opens.
-const EDITABLE: &[&str] = &[
-    "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "csv", "tsv", "pptx", "pptm",
-    "ppsx", "ppsm", "potx", "potm",
-];
-/// Old ones, for which it says what to do.
-const OLD: &[&str] = &["doc", "dot", "xls", "xlt", "ppt", "pps", "pot"];
-
-#[derive(Default)]
-struct AppState {
-    /// the file named on the command line ("Open with offsed", or dropped on the .exe)
-    startup: Mutex<Option<String>>,
-    /// files the person chose in this session; only these can be written
-    granted: Mutex<HashSet<PathBuf>>,
-    /// the page is running and will answer when the window is about to close
-    ready: AtomicBool,
-    recovery: Recovery,
+struct Program {
+    shell: Shell,
+    window: Option<(Rc<Window>, Surface, egui_winit::State)>,
+    first: Option<PathBuf>,
+    /// This one goes on where another had to end; with what, if there was something open
+    after: Option<Option<String>>,
+    title: String,
 }
 
-impl AppState {
-    fn grant(&self, p: &Path) {
-        self.granted.lock().unwrap().insert(p.to_path_buf());
+impl Program {
+    fn give_up(&mut self, el: &ActiveEventLoop, problem: &str) {
+        offsed_app::host::tell(problem);
+        el.exit();
     }
-}
 
-fn openable(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        EDITABLE
-            .iter()
-            .chain(OLD)
-            .any(|x| x.eq_ignore_ascii_case(e))
-    })
-}
-
-#[tauri::command]
-fn read_file(path: String, state: State<'_, AppState>) -> Result<Response, String> {
-    let p = PathBuf::from(&path);
-    if !openable(&p) {
-        return Err(format!("not a document: {path}"));
-    }
-    let data = std::fs::read(&p).map_err(|e| e.to_string())?;
-    state.grant(&p);
-    Ok(Response::new(data))
-}
-
-/// The body is the file's bytes; the `path` header (URI-encoded) says where they go.
-#[tauri::command]
-fn write_file(request: Request<'_>, state: State<'_, AppState>) -> Result<(), String> {
-    let InvokeBody::Raw(data) = request.body() else {
-        return Err("expected the file's bytes".into());
-    };
-    let path = request
-        .headers()
-        .get("path")
-        .and_then(|v| v.to_str().ok())
-        .ok_or("no path given")?;
-    let p = PathBuf::from(percent_decode(path)?);
-    if !state.granted.lock().unwrap().contains(&p) {
-        return Err("this file was not chosen in offsed".into());
-    }
-    // write next to the file first, so a failed save never leaves half a document
-    let tmp = p.with_extension("offsed-tmp");
-    std::fs::write(&tmp, data).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &p).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
-}
-
-#[tauri::command]
-async fn pick_open(
-    app: AppHandle,
-    lang: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<Option<String>, String> {
-    let zh = lang.as_deref() == Some("zh");
-    let picked = app
-        .dialog()
-        .file()
-        .add_filter(
-            if zh {
-                "Word、Excel、PowerPoint 文件"
-            } else {
-                "Word, Excel and PowerPoint files"
-            },
-            EDITABLE,
-        )
-        .add_filter(if zh { "所有文件" } else { "All files" }, &["*"])
-        .blocking_pick_file();
-    let Some(p) = picked.and_then(|f| f.into_path().ok()) else {
-        return Ok(None);
-    };
-    state.grant(&p);
-    Ok(Some(p.to_string_lossy().into_owned()))
-}
-
-/// Asks where a file goes. `types` are the kinds to offer, as name and ending;
-/// the first one is used if the name has none of these endings.
-#[tauri::command]
-async fn pick_save(
-    app: AppHandle,
-    name: String,
-    types: Vec<(String, String)>,
-    state: State<'_, AppState>,
-) -> Result<Option<String>, String> {
-    let mut dialog = app.dialog().file().set_file_name(&name);
-    for (label, ext) in &types {
-        dialog = dialog.add_filter(label, &[ext]);
-    }
-    let Some(mut p) = dialog.blocking_save_file().and_then(|f| f.into_path().ok()) else {
-        return Ok(None);
-    };
-    let known = |p: &Path| {
-        p.extension()
-            .is_some_and(|e| types.iter().any(|(_, x)| e.eq_ignore_ascii_case(x)))
-    };
-    if let Some((_, ext)) = types.first().filter(|_| !known(&p)) {
-        p.as_mut_os_string().push(format!(".{ext}"));
-    }
-    state.grant(&p);
-    Ok(Some(p.to_string_lossy().into_owned()))
-}
-
-/// How dates are written where the person is.
-#[derive(serde::Serialize)]
-struct Region {
-    /// the system's short date, such as `dd/MM/yyyy`
-    pattern: Option<String>,
-    /// or a language tag
-    tag: Option<String>,
-}
-
-#[tauri::command]
-fn region() -> Region {
-    Region {
-        pattern: short_date(),
-        tag: ["LC_ALL", "LC_TIME", "LANG"]
-            .iter()
-            .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
-            .and_then(|v| language_tag(&v)),
-    }
-}
-
-#[cfg(windows)]
-fn short_date() -> Option<String> {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetLocaleInfoEx(name: *const u16, kind: u32, data: *mut u16, len: i32) -> i32;
-    }
-    const LOCALE_SSHORTDATE: u32 = 0x1F;
-    let mut buf = [0u16; 80];
-    // no name means the settings of the person who is signed in
-    let n = unsafe {
-        GetLocaleInfoEx(
-            std::ptr::null(),
-            LOCALE_SSHORTDATE,
-            buf.as_mut_ptr(),
-            buf.len() as i32,
-        )
-    };
-    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
-}
-
-#[cfg(not(windows))]
-fn short_date() -> Option<String> {
-    None
-}
-
-/// `en_SG.UTF-8` as `en-SG`.
-fn language_tag(locale: &str) -> Option<String> {
-    let name = locale.split(['.', '@']).next()?;
-    (name.len() > 1 && name != "POSIX").then(|| name.replace('_', "-"))
-}
-
-#[tauri::command]
-fn initial_file(state: State<'_, AppState>) -> Option<String> {
-    state.startup.lock().unwrap().take()
-}
-
-#[tauri::command]
-fn set_title(window: WebviewWindow, title: String) {
-    let _ = window.set_title(&title);
-}
-
-#[tauri::command]
-fn ready(state: State<'_, AppState>) {
-    state.ready.store(true, Ordering::SeqCst);
-}
-
-#[tauri::command]
-fn quit(app: AppHandle) {
-    if let Ok(dir) = recovery_dir(&app) {
-        app.state::<AppState>().recovery.close(&dir);
-    }
-    app.exit(0);
-}
-
-fn recovery_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_local_data_dir()
-        .map(|d| d.join("recovery"))
-        .map_err(|e| e.to_string())
-}
-
-/// The body is the file; the `meta` header (URI-encoded JSON) says what it is.
-#[tauri::command]
-fn recovery_keep(
-    app: AppHandle,
-    request: Request<'_>,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    let InvokeBody::Raw(data) = request.body() else {
-        return Err("expected the file's bytes".into());
-    };
-    let meta = request
-        .headers()
-        .get("meta")
-        .and_then(|v| v.to_str().ok())
-        .ok_or("no description given")?;
-    let meta: Meta = serde_json::from_str(&percent_decode(meta)?).map_err(|e| e.to_string())?;
-    state.recovery.keep(&recovery_dir(&app)?, meta, data)
-}
-
-#[tauri::command]
-fn recovery_clear(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
-    state.recovery.clear(&recovery_dir(&app)?);
-    Ok(())
-}
-
-#[tauri::command]
-fn recovery_list(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Meta>, String> {
-    Ok(state.recovery.list(&recovery_dir(&app)?))
-}
-
-#[tauri::command]
-fn recovery_read(
-    app: AppHandle,
-    id: String,
-    state: State<'_, AppState>,
-) -> Result<Response, String> {
-    let (meta, data) = state.recovery.read(&recovery_dir(&app)?, &id)?;
-    // saving it goes back to where the file was opened from
-    if let Some(p) = meta.path.map(PathBuf::from).filter(|p| openable(p)) {
-        state.grant(&p);
-    }
-    Ok(Response::new(data))
-}
-
-#[tauri::command]
-fn recovery_drop(app: AppHandle, id: String, state: State<'_, AppState>) -> Result<(), String> {
-    state.recovery.drop_copy(&recovery_dir(&app)?, &id)
-}
-
-fn percent_decode(s: &str) -> Result<String, String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let hex = b
-                .get(i + 1..i + 3)
-                .and_then(|h| std::str::from_utf8(h).ok())
-                .ok_or("bad path")?;
-            out.push(u8::from_str_radix(hex, 16).map_err(|_| "bad path")?);
-            i += 3;
+    fn frame(&mut self, el: &ActiveEventLoop) {
+        let Some((window, surface, state)) = &mut self.window else { return };
+        let size = window.inner_size();
+        let (Some(w), Some(h)) = (NonZeroU32::new(size.width.min(16000)), NonZeroU32::new(size.height.min(16000))) else { return };
+        let input = state.take_egui_input(window);
+        if surface.resize(w, h).is_err() {
+            return;
+        }
+        let Ok(mut buffer) = surface.buffer_mut() else { return };
+        let frame = self.shell.frame(input, &mut buffer, w.get() as usize, h.get() as usize);
+        window.pre_present_notify();
+        let _ = buffer.present();
+        state.handle_platform_output(window, frame.output);
+        let title = self.shell.app.title();
+        if title != self.title {
+            window.set_title(&title);
+            self.title = title;
+        }
+        let full = self.shell.app.full_screen();
+        if full != window.fullscreen().is_some() {
+            window.set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
+        }
+        // dialogs of the system and the like, now that the picture is shown
+        if self.shell.app.work() {
+            window.request_redraw();
+        }
+        if self.shell.app.quit {
+            el.exit();
+        }
+        if frame.again.is_zero() {
+            window.request_redraw();
         } else {
-            out.push(b[i]);
-            i += 1;
+            el.set_control_flow(match Instant::now().checked_add(frame.again) {
+                Some(at) => ControlFlow::WaitUntil(at),
+                None => ControlFlow::Wait,
+            });
         }
     }
-    String::from_utf8(out).map_err(|e| e.to_string())
 }
 
-/// offsed's own page. The window shows nothing else, whatever a document links to.
-fn own_page(url: &Url) -> bool {
-    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+impl ApplicationHandler for Program {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        // in the middle of the screen, and not larger than it
+        let screen = el.primary_monitor().or_else(|| el.available_monitors().next());
+        let screen = screen.map(|m| (m.position(), m.size(), m.scale_factor())).filter(|m| m.1.width > 0);
+        let mut size = winit::dpi::LogicalSize::<f64>::new(1280.0, 860.0);
+        let mut attributes = Window::default_attributes().with_title("offsed").with_window_icon(icon()).with_min_inner_size(winit::dpi::LogicalSize::new(420.0, 320.0));
+        if let Some((at, all, scale)) = screen {
+            let all = all.to_logical::<f64>(scale);
+            size = winit::dpi::LogicalSize::new(size.width.min(all.width * 0.92), size.height.min(all.height * 0.84));
+            let (x, y) = ((all.width - size.width) / 2.0 * scale, (all.height * 0.96 - size.height) / 2.0 * scale);
+            attributes = attributes.with_position(winit::dpi::PhysicalPosition::new(f64::from(at.x) + x, f64::from(at.y) + (y - 20.0 * scale).max(0.0)));
+        }
+        let window = match el.create_window(attributes.with_inner_size(size)) {
+            Ok(w) => Rc::new(w),
+            Err(e) => return self.give_up(el, &e.to_string()),
+        };
+        window.set_ime_allowed(true);
+        let surface = match softbuffer::Context::new(window.clone()).and_then(|c| softbuffer::Surface::new(&c, window.clone())) {
+            Ok(s) => s,
+            Err(e) => return self.give_up(el, &e.to_string()),
+        };
+        let state = egui_winit::State::new(self.shell.ctx.clone(), egui::ViewportId::ROOT, el, Some(window.scale_factor() as f32), window.theme(), Some(8192));
+        let mut host = Desktop::new();
+        host.window = Some(window.clone());
+        self.shell.app.host = Box::new(host);
+        self.window = Some((window, surface, state));
+        self.shell.app.start(self.first.take());
+        if let Some(with) = self.after.take() {
+            self.shell.app.go_on(with);
+        }
+        self.frame(el);
+    }
+
+    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
+        if let (StartCause::ResumeTimeReached { .. }, Some((window, ..))) = (cause, &self.window) {
+            window.request_redraw();
+        }
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let Some((window, _, state)) = &mut self.window else { return };
+        if state.on_window_event(window, &event).repaint {
+            window.request_redraw();
+        }
+        match event {
+            WindowEvent::CloseRequested => {
+                self.shell.app.close();
+                window.request_redraw();
+            }
+            WindowEvent::RedrawRequested => self.frame(el),
+            _ => {}
+        }
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.shell.app.end();
+    }
 }
 
-/// The project's page, in the browser of the system.
-#[tauri::command]
-fn open_site() -> Result<(), String> {
-    open::that_detached(env!("CARGO_PKG_REPOSITORY")).map_err(|e| e.to_string())
+fn icon() -> Option<winit::window::Icon> {
+    let image = image::load_from_memory(include_bytes!("../icon.png")).ok()?.into_rgba8();
+    let (w, h) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
+}
+
+/// Where the program is, for the case that it has to be rescued
+static SHELL: AtomicPtr<Shell> = AtomicPtr::new(std::ptr::null_mut());
+
+/// A mistake in the program must not cost anybody's work: what is unsaved is kept, and the
+/// program starts again with it. `after` says that this has just happened.
+fn prepare_for_mistakes(after: bool) {
+    let (thread, start) = (std::thread::current().id(), Instant::now());
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        usual(info);
+        if std::thread::current().id() != thread {
+            return;
+        }
+        // (only the first time: what follows could go wrong, too)
+        let shell = SHELL.swap(std::ptr::null_mut(), Ordering::AcqRel);
+        if shell.is_null() {
+            return;
+        }
+        // SAFETY: it belongs to this thread, and what was under way in it does not go on:
+        // the program ends here.
+        let app = unsafe { &mut (*shell).app };
+        if let (Some(folder), Some(place)) = (app.host.folder(), info.location()) {
+            // where it was in the program, and nothing of what was in the document
+            let _ = std::fs::write(folder.join("problem.txt"), format!("offsed {} on {}: {place}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
+        }
+        let with = app.rescue();
+        if after && start.elapsed().as_secs() < 20 {
+            // again, and at once
+            offsed_app::host::tell(offsed_app::i18n::t().gives_up);
+        } else if let Ok(program) = std::env::current_exe() {
+            let _ = std::process::Command::new(program).arg("--after").args(with).spawn();
+        }
+        std::process::exit(1);
+    }));
 }
 
 fn main() {
-    let state = AppState::default();
-    if let Some(arg) = std::env::args().nth(1) {
-        let p = PathBuf::from(&arg);
-        if p.is_file() {
-            state.grant(&p);
-            *state.startup.lock().unwrap() = Some(arg);
-        }
-    }
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .manage(state)
-        .invoke_handler(tauri::generate_handler![
-            read_file,
-            write_file,
-            pick_open,
-            pick_save,
-            initial_file,
-            region,
-            set_title,
-            ready,
-            quit,
-            recovery_keep,
-            recovery_clear,
-            recovery_list,
-            recovery_read,
-            recovery_drop,
-            open_site
-        ])
-        .setup(|app| {
-            let window = app.config().app.windows[0].clone();
-            WebviewWindowBuilder::from_config(app, &window)?
-                .on_navigation(own_page)
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .build()?;
-            Ok(())
-        })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                // let the page ask about unsaved changes; it calls `quit` when done
-                if window.state::<AppState>().ready.load(Ordering::SeqCst) {
-                    api.prevent_close();
-                    let _ = window.emit("close-requested", ());
-                }
-            }
-        })
-        .run(tauri::generate_context!())
-        .expect("offsed could not start");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_its_own_page() {
-        let ok = |u: &str| own_page(&u.parse().unwrap());
-        assert!(ok("tauri://localhost/") && ok("http://tauri.localhost/index.html"));
-        assert!(!ok("https://example.com/") && !ok("file:///C:/x.html"));
-        assert!(!ok("https://tauri.localhost.example.com/"));
-    }
-
-    #[test]
-    fn decodes_paths() {
-        assert_eq!(
-            percent_decode("C%3A%5CUsers%5C%E6%96%87%E6%A1%A3.docx").unwrap(),
-            "C:\\Users\\文档.docx"
-        );
-        assert_eq!(percent_decode("plain").unwrap(), "plain");
-        assert!(percent_decode("%zz").is_err());
-    }
-
-    #[test]
-    fn reads_the_region() {
-        assert_eq!(language_tag("en_SG.UTF-8").as_deref(), Some("en-SG"));
-        assert_eq!(language_tag("C"), None);
-        assert_eq!(language_tag("POSIX"), None);
-        #[cfg(windows)]
-        assert!(short_date().unwrap().contains('y'));
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    let after = (first.as_deref() == Some("--after".as_ref())).then(|| args.next().map(|a| a.to_string_lossy().into_owned()));
+    prepare_for_mistakes(after.is_some());
+    let shell = Shell::new(Box::new(Desktop::new()));
+    let mut program = Program { shell, window: None, first: first.map(PathBuf::from).filter(|p| p.is_file()), after, title: String::new() };
+    SHELL.store(&mut program.shell, Ordering::Release);
+    let result = EventLoop::new().and_then(|el| el.run_app(&mut program));
+    SHELL.store(std::ptr::null_mut(), Ordering::Release);
+    if let Err(e) = result {
+        offsed_app::host::tell(&e.to_string());
     }
 }

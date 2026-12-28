@@ -1,1 +1,4 @@
 *.bat text eol=crlf
+# (on Windows, too)
+*.sh text eol=lf
+*.patch -text

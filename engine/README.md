@@ -4,7 +4,8 @@ offsed's spreadsheets run on [IronCalc](https://github.com/ironcalc/IronCalc), a
 
 - `ironcalc.rev` has the two commits it starts from: a recent one for the engine, and an older one for the view (`webapp/`), which is smaller and has all we need.
 - `patches/offsed.patch` is what offsed changes, in one patch.
-- `build.sh` fetches those commits, puts them together, applies the patch and builds everything into `editor/engine/`.
+- `fetch.sh` fetches those commits, puts them together and applies the patch: the result is in `build/ironcalc`, and the program in `../app` is built with it.
+- `build.sh` does the same and then builds the engine and its view for the web page, into `editor/engine/`.
 
 What the patch does, roughly:
 
@@ -13,8 +14,9 @@ What the patch does, roughly:
 - **Rows, columns, copy and paste.** Text that looks like a number ("00123", an 18-digit ID) stays text when it is moved, copied or filled. Ranges, named ranges and conditional formats follow when their first or last row is deleted or moved.
 - **What you type.** Phone numbers, codes and dates are read the way Excel reads them, with the date order of your region.
 - **Speed.** Lookups over whole columns no longer look at a million empty cells.
-- **New.** Sorting, filters, searching, input methods such as Pinyin typed straight into a cell, and saving a cell you are still typing in.
+- **New.** Sorting, filters, searching, input methods such as Pinyin typed straight into a cell, and saving a cell you are still typing in. Filling goes on with dates, times, `Item 1` and the names of days and months, in Chinese too.
+- **Size.** Without its feature `full` the engine leaves out the tables of all time zones and the large regular expressions; the program needs neither.
 
 Loading and saving files is done by offsed itself ([`src/xlsx`](../src/xlsx)): only the cells you changed go into the file, everything else in it stays as it was.
 
-To work on the engine, run `engine/build.sh` once: `engine/build/ironcalc` is then a copy with the patch applied. Change it there, or move it elsewhere, and build it with `IRONCALC=/path/to/it engine/build.sh`.
+To work on the engine, run `engine/fetch.sh` once: `engine/build/ironcalc` is then a copy with the patch applied, and stays as it is until the patch changes. Change it there; `IRONCALC=/path/to/it engine/build.sh` builds a copy somewhere else for the web page.

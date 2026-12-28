@@ -4,7 +4,7 @@ A small, free editor for Word, Excel and PowerPoint files that you don't have to
 
 Most people don't actually need Office. They need to open the file someone emailed them, fix a typo, change a date, update a few numbers or swap a name on a slide, and send it back. The usual options for that are paying for Microsoft 365, installing a few gigabytes of LibreOffice, putting up with WPS and its ads, or uploading the file to some website and hoping it comes back looking the same.
 
-offsed is what I wanted instead. It's a single `offsed.exe` of about 6.5 MB. Double-click it and you're editing. It doesn't install anything, doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back. What offsed can't show or edit, like a chart, stays in the file.
+offsed is what I wanted instead. It's a single `offsed.exe` of about SIZE MB, and that is all of it: no Office, no browser engine, no .NET, no installer. Double-click it and you're editing. It doesn't need the internet, doesn't ask you to sign in and never sends your files anywhere. When you save, you get a normal `.docx`, `.xlsx` or `.pptx` back. What offsed can't show or edit, like a chart, stays in the file.
 
 It's free and open source. I made it because I had this problem myself, not to sell anything.
 
@@ -45,9 +45,9 @@ Better you hear it from me than find out halfway through:
 
 Download `offsed-…-windows-x64.exe` from [Releases](../../releases) and double-click it. That's the whole setup.
 
-It needs Microsoft's WebView2, which already comes with Windows 10 and 11. To open a file, use the *Open* button, drag the file into the window, or right-click the file and pick *Open with*.
+It runs on Windows 10 and 11 and needs nothing else to be there. To open a file, use the *Open* button, drag the file into the window, or right-click the file and pick *Open with*.
 
-There's also a web version, `offsed-…-web.html`: the same editor as one HTML file. Save it, double-click it, and it runs in Chrome or Edge, also offline, with your files never leaving your computer. That's handy on a PC that won't run unsigned programs, and on a Mac or Linux.
+There's also a web version, `offsed-…-web.html`: the same kind of editor as one HTML file. Save it, double-click it, and it runs in Chrome or Edge, also offline, with your files never leaving your computer. That's handy on a PC that won't run unsigned programs, and on a Mac or Linux.
 
 ## The command-line tool
 
@@ -108,17 +108,25 @@ A few limits: a match has to sit inside one paragraph (or one Excel cell), old `
 
 ## Building it yourself
 
-You need Rust with the `wasm32-unknown-unknown` target, wasm-bindgen-cli 0.2.130 and Node 22.
+For the Windows program you need Rust and nothing else:
+
+```bash
+engine/fetch.sh                           # gets the spreadsheet engine (once)
+cd app && cargo build --release           # app/target/release/offsed.exe
+```
+
+It also builds and runs on Linux, though I only make releases for Windows so far.
+
+The program is written in Rust from top to bottom. The code that reads and writes Office files is in [`src`](src) ([`docx.rs`](src/docx.rs), [`xlsx`](src/xlsx), [`pptx.rs`](src/pptx.rs)), and the window in [`app`](app). [egui](https://github.com/emilk/egui) does the toolbars and dialogs, [parley](https://github.com/linebender/parley) the lines of text and [vello_cpu](https://github.com/linebender/vello) the painting, without a graphics card.
+
+The web version is a page of its own. It needs the `wasm32-unknown-unknown` target, wasm-bindgen-cli 0.2.130 and Node 22, and uses ProseMirror and the view of IronCalc:
 
 ```bash
 (cd editor && npm ci)
-engine/build.sh                           # the spreadsheet engine (takes a few minutes, once)
+engine/build.sh                           # the spreadsheet engine for the web (takes a few minutes, once)
 web/build.sh dist/tools.html              # the WebAssembly core
-(cd editor && node build.mjs && npm test) # the editor as one web page: editor/dist/index.html
-(cd app && cargo build --release)         # the Windows program: app/target/release/offsed.exe
+(cd editor && node build.mjs && npm test) # the page: editor/dist/index.html
 ```
-
-The code that reads and writes Office files is Rust ([`src/docx.rs`](src/docx.rs), [`src/xlsx`](src/xlsx), [`src/pptx.rs`](src/pptx.rs)). The editing page uses ProseMirror and IronCalc, and the desktop program is built with [Tauri](https://tauri.app).
 
 ## Privacy
 
@@ -126,4 +134,4 @@ offsed has no server and collects nothing. [PRIVACY.md](PRIVACY.md) says what it
 
 ## License
 
-MIT. The licences of everything offsed is made with are in [notices.txt](editor/src/notices.txt), and in the program under *About offsed*.
+MIT. The licences of everything offsed is made with are in [notices.txt](app/notices.txt) (for the web version, [here](editor/src/notices.txt)), and in the program under *About offsed*.

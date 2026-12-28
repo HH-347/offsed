@@ -1,11 +1,12 @@
-// Collects the licences of everything offsed is made of into editor/src/notices.txt,
-// which the app shows under "About". Run it after changing what offsed depends on:
+// Collects the licences of everything offsed is made of: into app/notices.txt for the
+// program, and editor/src/notices.txt for the web page. Both show them under "About".
+// Run it after changing what offsed depends on:
 //
 //   node tools/notices.mjs
 //
-// Needs editor/node_modules (npm ci), the WebAssembly core (web/build.sh) and
-// IronCalc's sources (engine/build.sh puts them into engine/build/ironcalc; IRONCALC
-// names another copy). Cargo fetches the sources of crates that are missing.
+// Needs editor/node_modules (npm ci), the WebAssembly core (web/build.sh) and the
+// sources of the engine (engine/fetch.sh). Cargo fetches the sources of crates that are
+// missing.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,8 +14,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const ironcalc = process.env.IRONCALC || join(root, 'engine/build/ironcalc');
-const found = new Map(); // "name version": { name, version, license, dir }
+const ironcalc = join(root, 'engine/build/ironcalc');
+// "name version": { name, version, license, dir }
+const page = new Map();
+const program = new Map();
 
 // ---- the page: what esbuild really puts into it
 const list = join(mkdtempSync(join(tmpdir(), 'notices-')), 'inputs.json');
@@ -24,12 +27,12 @@ for (const path of JSON.parse(readFileSync(list, 'utf8'))) {
   if (!m) continue;
   const dir = join(root, 'editor', m[1]);
   const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  found.set(`${p.name} ${p.version}`, { name: p.name, version: p.version, license: p.license, dir, by: p.author?.name || p.author });
+  page.set(`${p.name} ${p.version}`, { name: p.name, version: p.version, license: p.license, dir, by: p.author?.name || p.author });
 }
 
 // ---- Rust: the crates in the program and in the two WebAssembly files, without
 // what only takes part in building them
-function crates(manifest, target, ...more) {
+function crates(found, manifest, target, ...more) {
   const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--manifest-path', manifest, '--filter-platform', target, ...more], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'] }));
   const packages = new Map(meta.packages.map((p) => [p.id, p]));
   const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
@@ -44,9 +47,9 @@ function crates(manifest, target, ...more) {
   };
   walk(meta.packages.find((p) => p.manifest_path === manifest).id);
 }
-crates(join(root, 'web/Cargo.toml'), 'wasm32-unknown-unknown');
-crates(join(ironcalc, 'bindings/wasm/Cargo.toml'), 'wasm32-unknown-unknown', '--features', 'xlsx');
-for (const t of ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu']) crates(join(root, 'app/Cargo.toml'), t);
+crates(page, join(root, 'web/Cargo.toml'), 'wasm32-unknown-unknown');
+crates(page, join(ironcalc, 'bindings/wasm/Cargo.toml'), 'wasm32-unknown-unknown', '--features', 'xlsx');
+for (const t of ['x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu']) crates(program, join(root, 'app/Cargo.toml'), t);
 
 // ---- which licence it is used under, and whose it is
 const ORDER = ['MIT', 'ISC', 'BSD-3-Clause', 'BSD-2-Clause', 'Zlib', 'Apache-2.0', 'Unicode-3.0', 'Unicode-DFS-2016', 'BSL-1.0', '0BSD', 'CC0-1.0', 'Unlicense', 'MPL-2.0'];
@@ -72,28 +75,31 @@ function owners(p, licence) {
   }
   return [...lines].slice(0, 6);
 }
-const groups = new Map();
-const missing = [];
-for (const p of [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
-  for (const l of choose(p.license)) {
-    if (!ORDER.includes(l)) missing.push(`${p.name} ${p.version}: ${p.license}`);
-    if (!groups.has(l)) groups.set(l, []);
-    const who = owners(p, l);
-    groups.get(l).push(`${p.name} ${p.version}${who.length ? `\n    ${who.join('\n    ')}` : p.by ? `\n    ${p.by}` : ''}${l === 'MPL-2.0' ? `\n    source: https://crates.io/crates/${p.name}/${p.version}` : ''}`);
-  }
-}
-if (missing.length) throw new Error(`licences nobody has looked at yet:\n${missing.join('\n')}`);
-
 // ---- their texts, each once
 const text = (l) => {
   const own = join(root, 'tools/licences', `${l}.txt`);
   if (existsSync(own)) return readFileSync(own, 'utf8').trim();
   throw new Error(`tools/licences/${l}.txt is missing`);
 };
-const out = [
-  'offsed is free software under the MIT licence. It is made with the work of many others: the programs and libraries below, and the standard library of Rust (MIT or Apache-2.0, the Rust Project contributors). The names of languages, months and currencies in spreadsheets come from the Unicode CLDR (Copyright © 1991-present Unicode, Inc.). IronCalc has been changed for offsed; the changes are in engine/patches of the source.',
-];
-for (const l of ORDER.filter((x) => groups.has(x))) out.push('', '='.repeat(72), l, '='.repeat(72), '', groups.get(l).join('\n'), '', '-'.repeat(72), '', text(l));
-if (!groups.has('Unicode-3.0')) out.push('', '='.repeat(72), 'Unicode-3.0 (CLDR data)', '='.repeat(72), '', text('Unicode-3.0'));
-writeFileSync(join(root, 'editor/src/notices.txt'), `${out.join('\n')}\n`);
-console.log([...groups].map(([l, p]) => `${l}: ${p.length}`).join(', '));
+function write(to, found) {
+  const groups = new Map();
+  const missing = [];
+  for (const p of [...found.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
+    for (const l of choose(p.license)) {
+      if (!ORDER.includes(l)) missing.push(`${p.name} ${p.version}: ${p.license}`);
+      if (!groups.has(l)) groups.set(l, []);
+      const who = owners(p, l);
+      groups.get(l).push(`${p.name} ${p.version}${who.length ? `\n    ${who.join('\n    ')}` : p.by ? `\n    ${p.by}` : ''}${l === 'MPL-2.0' ? `\n    source: https://crates.io/crates/${p.name}/${p.version}` : ''}`);
+    }
+  }
+  if (missing.length) throw new Error(`licences nobody has looked at yet:\n${missing.join('\n')}`);
+  const out = [
+    'offsed is free software under the MIT licence. It is made with the work of many others: the programs and libraries below, and the standard library of Rust (MIT or Apache-2.0, the Rust Project contributors). The names of languages, months and currencies in spreadsheets come from the Unicode CLDR (Copyright © 1991-present Unicode, Inc.). IronCalc has been changed for offsed; the changes are in engine/patches of the source.',
+  ];
+  for (const l of ORDER.filter((x) => groups.has(x))) out.push('', '='.repeat(72), l, '='.repeat(72), '', groups.get(l).join('\n'), '', '-'.repeat(72), '', text(l));
+  if (!groups.has('Unicode-3.0')) out.push('', '='.repeat(72), 'Unicode-3.0 (CLDR data)', '='.repeat(72), '', text('Unicode-3.0'));
+  writeFileSync(join(root, to), `${out.join('\n')}\n`);
+  console.log(to, [...groups].map(([l, p]) => `${l}: ${p.length}`).join(', '));
+}
+write('app/notices.txt', program);
+write('editor/src/notices.txt', page);

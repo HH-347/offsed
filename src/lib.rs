@@ -12,6 +12,7 @@ pub mod xml;
 use anyhow::{Context, Result, bail};
 use regex::{Regex, RegexBuilder};
 use std::collections::{BTreeSet, HashMap};
+#[cfg(feature = "tables")]
 use std::io::Cursor;
 use std::sync::LazyLock;
 
@@ -131,6 +132,7 @@ pub fn paragraphs(pkg: &Package, masters: bool) -> Result<Vec<TextItem>> {
 
 /// All visible text, for reading. Excel cells come with their address (`Sheet1!B2`)
 /// and show numbers and dates too; everything else is labelled by part.
+#[cfg(feature = "tables")]
 pub fn dump(pkg: &Package, masters: bool) -> Result<Vec<TextItem>> {
     let mut out = Vec::new();
     if pkg.kind == Kind::Excel {
@@ -205,6 +207,7 @@ impl Table {
 
 /// Read mail-merge data from CSV, tab-separated text (as copied from Excel)
 /// or an Excel workbook (first sheet). The first row holds the column names.
+#[cfg(feature = "tables")]
 pub fn read_table(data: &[u8]) -> Result<Table> {
     if ooxml::is_zip(data) {
         let ranges = excel_ranges(data).context("could not read the workbook")?;
@@ -300,6 +303,7 @@ pub fn part_label(part: &str) -> String {
         .to_string()
 }
 
+#[cfg(feature = "tables")]
 fn col_name(mut c: u32) -> String {
     let mut s = Vec::new();
     loop {
@@ -313,6 +317,7 @@ fn col_name(mut c: u32) -> String {
     String::from_utf8(s).unwrap()
 }
 
+#[cfg(feature = "tables")]
 fn cell_text(v: &calamine::Data) -> String {
     match v {
         calamine::Data::DateTime(dt) if dt.is_datetime() => {
@@ -328,6 +333,7 @@ fn cell_text(v: &calamine::Data) -> String {
 }
 
 /// Every sheet of a workbook with its used cell range.
+#[cfg(feature = "tables")]
 fn excel_ranges(data: &[u8]) -> Result<Vec<(String, calamine::Range<calamine::Data>)>> {
     use calamine::Reader;
     let mut wb = calamine::open_workbook_auto_from_rs(Cursor::new(data.to_vec()))?;

@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Build the spreadsheet engine and its view into editor/engine/: IronCalc, at the
-# commits named in ironcalc.rev, with the changes in patches/ (see README.md). The
-# first one is for the engine, and the second for the view: an older one, that is
-# smaller and has all we need.
+# Build the spreadsheet engine and its view for the web page, into editor/engine/.
+# fetch.sh gets them (see README.md).
 #
 # Needs git, the wasm32-unknown-unknown target, a wasm-bindgen CLI matching the
 # engine's Cargo.lock (cargo install wasm-bindgen-cli --version 0.2.130) and the
@@ -21,16 +19,8 @@ out=$here/../editor/engine
 if [ -n "${IRONCALC:-}" ]; then
   src=$IRONCALC
 else
+  ./fetch.sh
   src=$here/build/ironcalc
-  mkdir -p "$src"
-  { read -r engine; read -r view; } < ironcalc.rev
-  git -C "$src" init -q
-  git -C "$src" fetch -q --depth 1 https://github.com/ironcalc/IronCalc "$engine" "$view"
-  git -C "$src" checkout -q -f "$engine"
-  git -C "$src" clean -fdq -e target
-  git -C "$src" rm -rq webapp
-  git -C "$src" checkout -q "$view" -- webapp
-  git -C "$src" apply --whitespace=nowarn "$here"/patches/*.patch
 fi
 
 cd "$src"

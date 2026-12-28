@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 0a695dd..c3263fb 100644
+index 0a695dd..e469652 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -26,17 +26,6 @@ version = "0.7.8"
@@ -32,6 +32,18 @@ index 0a695dd..c3263fb 100644
  dependencies = [
   "cfg-if",
   "futures-util",
+@@ -732,9 +721,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "quick-xml"
+-version = "0.42.0"
++version = "0.43.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
++checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
+ dependencies = [
+  "memchr",
+ ]
 @@ -882,9 +871,9 @@ dependencies = [
  
  [[package]]
@@ -44,7 +56,20 @@ index 0a695dd..c3263fb 100644
  dependencies = [
   "itoa",
   "memchr",
-@@ -1034,12 +1023,11 @@ dependencies = [
+@@ -899,12 +888,6 @@ version = "2.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+ 
+-[[package]]
+-name = "simd-adler32"
+-version = "0.3.10"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+-
+ [[package]]
+ name = "siphasher"
+ version = "1.0.4"
+@@ -1034,12 +1017,11 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen"
@@ -59,7 +84,7 @@ index 0a695dd..c3263fb 100644
   "rustversion",
   "wasm-bindgen-macro",
   "wasm-bindgen-shared",
-@@ -1047,9 +1035,9 @@ dependencies = [
+@@ -1047,9 +1029,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-futures"
@@ -71,7 +96,7 @@ index 0a695dd..c3263fb 100644
  dependencies = [
   "js-sys",
   "tokio",
-@@ -1058,9 +1046,9 @@ dependencies = [
+@@ -1058,9 +1040,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-macro"
@@ -83,7 +108,7 @@ index 0a695dd..c3263fb 100644
  dependencies = [
   "quote",
   "wasm-bindgen-macro-support",
-@@ -1068,9 +1056,9 @@ dependencies = [
+@@ -1068,9 +1050,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-macro-support"
@@ -95,7 +120,7 @@ index 0a695dd..c3263fb 100644
  dependencies = [
   "bumpalo",
   "proc-macro2",
-@@ -1081,20 +1069,19 @@ dependencies = [
+@@ -1081,20 +1063,19 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-shared"
@@ -120,7 +145,7 @@ index 0a695dd..c3263fb 100644
   "cast",
   "js-sys",
   "libm",
-@@ -1112,9 +1099,9 @@ dependencies = [
+@@ -1112,9 +1093,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-test-macro"
@@ -132,7 +157,7 @@ index 0a695dd..c3263fb 100644
  dependencies = [
   "proc-macro2",
   "quote",
-@@ -1123,9 +1110,9 @@ dependencies = [
+@@ -1123,9 +1104,9 @@ dependencies = [
  
  [[package]]
  name = "wasm-bindgen-test-shared"
@@ -144,6 +169,68 @@ index 0a695dd..c3263fb 100644
  
  [[package]]
  name = "winapi-util"
+@@ -1216,7 +1197,6 @@ dependencies = [
+  "memchr",
+  "nix",
+  "typed-path",
+- "zopfli",
+ ]
+ 
+ [[package]]
+@@ -1230,15 +1210,3 @@ name = "zmij"
+ version = "1.0.23"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+-
+-[[package]]
+-name = "zopfli"
+-version = "0.8.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
+-dependencies = [
+- "bumpalo",
+- "crc32fast",
+- "log",
+- "simd-adler32",
+-]
+diff --git a/base/Cargo.toml b/base/Cargo.toml
+index 62cc23e..9593fd0 100644
+--- a/base/Cargo.toml
++++ b/base/Cargo.toml
+@@ -11,6 +11,11 @@ readme = "README.md"
+ # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+ 
+ [features]
++default = ["full"]
++# All time zones, and regular expressions that know all of Unicode. Without it a program
++# is two megabytes smaller: NOW and TODAY then use the time zone of the computer, and
++# regular expressions are those of `regex-lite`, as in a browser.
++full = ["dep:chrono-tz", "dep:regex"]
+ # Replaces the system clock with the mock in `mock_time.rs` so dependent
+ # crates can test volatile functions (NOW, TODAY, ...) deterministically.
+ mock_time = []
+@@ -22,6 +27,7 @@ chrono = "0.4"
+ bitcode = "0.6.9"
+ csv = "1.3.0"
+ libm = "0.2"
++regex-lite = "0.1.6"
+ 
+ [dev-dependencies]
+ serde_json = "1.0"
+@@ -35,11 +41,10 @@ harness = false
+ [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+ js-sys = { version = "0.3.69" }
+ wasm-bindgen = { version = "0.2" }
+-regex-lite = { version = "0.1.6" }
+ 
+ [target.'cfg(not(all(target_arch = "wasm32", target_os = "unknown")))'.dependencies]
+ rand = "0.10.3"
+-chrono-tz = "0.10"
+-regex = "1.0"
++chrono-tz = { version = "0.10", optional = true }
++regex = { version = "1.0", optional = true }
+ 
+ 
 diff --git a/base/src/actions.rs b/base/src/actions.rs
 index 1666e39..f94c519 100644
 --- a/base/src/actions.rs
@@ -912,6 +999,16 @@ index 7e030ae..80ff5f1 100644
                  let mut array = Vec::with_capacity(rows);
                  for ri in 0..rows {
                      let lrow = bcast_idx(n1, ri).and_then(|i| la.get(i));
+diff --git a/base/src/autofilters/matcher.rs b/base/src/autofilters/matcher.rs
+index 81b5d77..febdcb5 100644
+--- a/base/src/autofilters/matcher.rs
++++ b/base/src/autofilters/matcher.rs
+@@ -1,4 +1,4 @@
+-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
++#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
+ use regex_lite as regex;
+ 
+ use std::cmp::Ordering;
 diff --git a/base/src/conditional_formatting.rs b/base/src/conditional_formatting.rs
 index 7409ee9..ddcef69 100644
 --- a/base/src/conditional_formatting.rs
@@ -1353,14 +1450,20 @@ index e24fa80..aeef7bc 100644
              let separator = if locale.numbers.symbols.decimal == "." {
                  ","
 diff --git a/base/src/expressions/parser/static_analysis.rs b/base/src/expressions/parser/static_analysis.rs
-index 684d9ed..5d86ec3 100644
+index 684d9ed..8d7c9a2 100644
 --- a/base/src/expressions/parser/static_analysis.rs
 +++ b/base/src/expressions/parser/static_analysis.rs
-@@ -1,3 +1,4 @@
+@@ -1,8 +1,9 @@
 +use crate::expressions::utils::parse_reference_a1;
  use crate::functions::Function;
  
  use super::Node;
+ 
+-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
++#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
+ use regex_lite as regex;
+ 
+ use regex::Regex;
 @@ -20,6 +21,30 @@ fn is_range_reference(s: &str) -> bool {
      get_re().is_match(s)
  }
@@ -4746,7 +4849,7 @@ index ea59c38..1a56061 100644
          return Ok((f, Some(scientific_format.to_string())));
      }
 diff --git a/base/src/formatter/lexer.rs b/base/src/formatter/lexer.rs
-index 143b9c3..3c9d936 100644
+index 143b9c3..a0ae225 100644
 --- a/base/src/formatter/lexer.rs
 +++ b/base/src/formatter/lexer.rs
 @@ -6,51 +6,62 @@ pub struct Lexer {
@@ -5157,11 +5260,11 @@ index 143b9c3..3c9d936 100644
 +                    Some('-') => {
 +                        self.read_next_char();
 +                        Token::ScientificMinus(x)
-+                    }
+                     }
 +                    _ => {
 +                        self.count_more('e');
 +                        Token::EraYear
-                     }
++                    }
 +                },
 +                'd' | 'D' => {
 +                    let d = 1 + self.count_more('d');
@@ -5236,7 +5339,7 @@ index 143b9c3..3c9d936 100644
                      if s == 1 {
                          Token::Second
                      } else if s == 2 {
-@@ -536,61 +588,87 @@ impl Lexer {
+@@ -536,61 +588,134 @@ impl Lexer {
                      }
                  }
                  'A' | 'a' => {
@@ -5345,14 +5448,60 @@ index 143b9c3..3c9d936 100644
 -        let token = lexer.next_token();
 -        if token == Token::EOF {
 -            return false;
--        }
--        if token.is_date() {
--            return true;
 +        match lexer.next_token() {
 +            Token::EOF | Token::Separator => return false,
 +            token if is_wanted(&token) => return true,
 +            _ => {}
          }
+-        if token.is_date() {
+-            return true;
++    }
++}
++
++/// The smallest part of a date that a format shows
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum DateUnit {
++    /// It shows the time and no date
++    Hour,
++    Day,
++    Month,
++    Year,
++}
++
++pub(crate) fn smallest_date_unit(format: &str) -> DateUnit {
++    let day = |t: &Token| {
++        matches!(
++            t,
++            Token::Day
++                | Token::DayPadded
++                | Token::DayNameShort
++                | Token::DayName
++                | Token::WeekdayShort
++                | Token::Weekday
++        )
++    };
++    let year = |t: &Token| matches!(t, Token::YearShort | Token::Year);
++    // (this can also be the minutes)
++    let month = |t: &Token| matches!(t, Token::Month | Token::MonthPadded);
++    let named = |t: &Token| {
++        matches!(
++            t,
++            Token::MonthName | Token::MonthNameShort | Token::MonthLetter
++        )
++    };
++    let has = |wanted| first_section_has(format, wanted);
++    if has(day) {
++        DateUnit::Day
++    } else if has(Token::is_time) {
++        if has(year) || has(named) {
++            DateUnit::Day
++        } else {
++            DateUnit::Hour
+         }
++    } else if has(month) || has(named) {
++        DateUnit::Month
++    } else {
++        DateUnit::Year
      }
  }
 +
@@ -7794,11 +7943,15 @@ index f83dcb4..8a6060b 100644
          for val in flat {
              chunk.push(val);
 diff --git a/base/src/functions/lookup_and_reference/xmatch.rs b/base/src/functions/lookup_and_reference/xmatch.rs
-index 1313ece..4246985 100644
+index 1313ece..7ed7d89 100644
 --- a/base/src/functions/lookup_and_reference/xmatch.rs
 +++ b/base/src/functions/lookup_and_reference/xmatch.rs
-@@ -3,6 +3,8 @@ use regex::Regex;
- #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+@@ -1,8 +1,10 @@
+-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(all(feature = "full", not(all(target_arch = "wasm32", target_os = "unknown"))))]
+ use regex::Regex;
+-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
++#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
  use regex_lite::Regex;
  
 +use std::sync::Arc;
@@ -10742,6 +10895,19 @@ index 181f3d4..664ec5d 100644
          let number = match node {
              ArrayNode::Number(v) => *v,
              ArrayNode::Boolean(b) => {
+diff --git a/base/src/functions/text/regex_functions.rs b/base/src/functions/text/regex_functions.rs
+index 2ed1d41..481ce94 100644
+--- a/base/src/functions/text/regex_functions.rs
++++ b/base/src/functions/text/regex_functions.rs
+@@ -1,6 +1,6 @@
+-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(all(feature = "full", not(all(target_arch = "wasm32", target_os = "unknown"))))]
+ use regex::Regex;
+-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
++#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
+ use regex_lite::Regex;
+ 
+ use crate::{
 diff --git a/base/src/functions/text/string_format.rs b/base/src/functions/text/string_format.rs
 index cc9afa8..3f8ecaa 100644
 --- a/base/src/functions/text/string_format.rs
@@ -10888,10 +11054,15 @@ index cc9afa8..3f8ecaa 100644
  
      /// NUMBERVALUE(text, [decimal_separator], [group_separator])
 diff --git a/base/src/functions/util.rs b/base/src/functions/util.rs
-index 4857a68..f6ccd57 100644
+index 4857a68..ddff576 100644
 --- a/base/src/functions/util.rs
 +++ b/base/src/functions/util.rs
-@@ -5,24 +5,26 @@ use crate::number_format::parse_finite_number;
+@@ -1,28 +1,30 @@
+-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
++#[cfg(any(not(feature = "full"), all(target_arch = "wasm32", target_os = "unknown")))]
+ use regex_lite as regex;
+ 
+ use crate::number_format::parse_finite_number;
  use crate::{
      calc_result::CalcResult,
      expressions::token::{is_english_error_string, Error},
@@ -11504,7 +11675,7 @@ index ea90b2b..abab821 100644
      }
  }
 diff --git a/base/src/lib.rs b/base/src/lib.rs
-index 3140838..3982e36 100644
+index 3140838..a26de30 100644
 --- a/base/src/lib.rs
 +++ b/base/src/lib.rs
 @@ -34,6 +34,7 @@ pub mod cell;
@@ -11523,7 +11694,13 @@ index 3140838..3982e36 100644
  mod styles;
  mod tz;
  mod units;
-@@ -89,5 +91,7 @@ pub use user_model::CellText;
+@@ -84,10 +86,12 @@ pub use model::FormattedCell;
+ pub use model::Model;
+ pub use model::NamedFunctionCheck;
+ pub use model::NamedFunctionEntry;
+-pub use user_model::BorderArea;
++pub use user_model::{BorderArea, BorderType};
+ pub use user_model::CellText;
  pub use user_model::CellsBlock;
  pub use user_model::ClipboardData;
  pub use user_model::FillRun;
@@ -13158,6 +13335,18 @@ index 0000000..82dc6c1
 +        assert_eq!(model._get_text(&format!("D{row}")), *expected, "{formula}");
 +    }
 +}
+diff --git a/base/src/test/test_cell_info_n_sheets.rs b/base/src/test/test_cell_info_n_sheets.rs
+index 9115d79..38c99c7 100644
+--- a/base/src/test/test_cell_info_n_sheets.rs
++++ b/base/src/test/test_cell_info_n_sheets.rs
+@@ -50,6 +50,7 @@ fn info_timezone() {
+     assert_eq!(model._get_text("A1"), *"America/Panama");
+ }
+ 
++#[cfg(feature = "full")] // (it needs all time zones)
+ #[test]
+ fn info_timezones() {
+     let mut model = new_empty_model();
 diff --git a/base/src/test/test_database.rs b/base/src/test/test_database.rs
 index eb61fb3..7fb717d 100644
 --- a/base/src/test/test_database.rs
@@ -14140,6 +14329,18 @@ index 0000000..bb9f874
 +        }
 +    }
 +}
+diff --git a/base/src/test/test_now.rs b/base/src/test/test_now.rs
+index 2c81e8c..337503e 100644
+--- a/base/src/test/test_now.rs
++++ b/base/src/test/test_now.rs
+@@ -5,6 +5,7 @@ use crate::{mock_time, test::util::new_empty_model};
+ // 14:44 20 Mar 2023 Berlin
+ const TIMESTAMP_2023: i64 = 1679319865208;
+ 
++#[cfg(feature = "full")] // (it needs all time zones)
+ #[test]
+ fn arguments() {
+     mock_time::set_mock_time(TIMESTAMP_2023);
 diff --git a/base/src/test/test_sheet_range.rs b/base/src/test/test_sheet_range.rs
 new file mode 100644
 index 0000000..82a4b1e
@@ -14245,6 +14446,42 @@ index 0000000..82a4b1e
 +        column: 1,
 +    };
 +}
+diff --git a/base/src/test/test_today.rs b/base/src/test/test_today.rs
+index 4c17414..cb4beae 100644
+--- a/base/src/test/test_today.rs
++++ b/base/src/test/test_today.rs
+@@ -18,6 +18,7 @@ fn today_basic() {
+     assert_eq!(model._get_text("A2"), *"2022/11/8");
+ }
+ 
++#[cfg(feature = "full")] // (it needs all time zones)
+ #[test]
+ fn today_now_wrong_arguments() {
+     let mut model = new_empty_model();
+@@ -56,6 +57,7 @@ fn now_basic_utc() {
+     assert_eq!(model._get_text("A2"), *"3/20/2023, 1:44 PM");
+ }
+ 
++#[cfg(feature = "full")] // (it needs all time zones)
+ #[test]
+ fn now_basic_europe_berlin() {
+     mock_time::set_mock_time(TIMESTAMP_2023);
+@@ -69,6 +71,7 @@ fn now_basic_europe_berlin() {
+     assert_eq!(model._get_text("A2"), *"3/20/2023, 2:44 PM");
+ }
+ 
++#[cfg(feature = "full")] // (it needs all time zones)
+ #[test]
+ fn today_with_timezone() {
+     mock_time::set_mock_time(TIMESTAMP_2023);
+@@ -83,6 +86,7 @@ fn today_with_timezone() {
+     model.evaluate();
+ }
+ 
++#[cfg(feature = "full")] // (it needs all time zones)
+ #[test]
+ fn today_with_invalid_timezone() {
+     mock_time::set_mock_time(TIMESTAMP_2023);
 diff --git a/base/src/test/text_functions/byte_variants.rs b/base/src/test/text_functions/byte_variants.rs
 index 1fc1d5e..98f5396 100644
 --- a/base/src/test/text_functions/byte_variants.rs
@@ -14368,6 +14605,142 @@ index 1fc0523..9c79907 100644
  mod test_undo_delete_formulas;
  mod test_undo_redo;
  mod test_user_input_dates_quote;
+diff --git a/base/src/test/user_model/test_autofill_rows.rs b/base/src/test/user_model/test_autofill_rows.rs
+index 50779c3..576ee7b 100644
+--- a/base/src/test/user_model/test_autofill_rows.rs
++++ b/base/src/test/user_model/test_autofill_rows.rs
+@@ -1112,3 +1112,131 @@ fn failed_autofill_rows_does_not_corrupt_cse() {
+         Ok("30".to_string())
+     );
+ }
++
++/// Fills `values` in A10 and below down to four more rows, or up to four rows above
++fn filled(values: &[&str], format: Option<&str>, down: bool) -> Vec<String> {
++    let model = new_empty_model();
++    let mut model = UserModel::from_model(model);
++    let count = values.len() as i32;
++    let area = Area {
++        sheet: 0,
++        row: 10,
++        column: 1,
++        width: 1,
++        height: count,
++    };
++    for (row, value) in (10..).zip(values) {
++        model.set_user_input(0, row, 1, value).unwrap();
++    }
++    if let Some(format) = format {
++        model.update_range_style(&area, "num_fmt", format).unwrap();
++    }
++    let to = if down { 10 + count + 3 } else { 6 };
++    model.auto_fill_rows(&area, to).unwrap();
++    let shown = |model: &UserModel| {
++        let rows: Vec<i32> = if down {
++            (10 + count..=to).collect()
++        } else {
++            (to..10).rev().collect()
++        };
++        rows.iter()
++            .map(|row| model.get_formatted_cell_value(0, *row, 1).unwrap())
++            .collect::<Vec<_>>()
++    };
++    let cells = shown(&model);
++    model.undo().unwrap();
++    assert_eq!(shown(&model), ["", "", "", ""]);
++    model.redo().unwrap();
++    assert_eq!(shown(&model), cells);
++    cells
++}
++
++#[test]
++fn dates_go_on() {
++    // by a day, over the end of a month
++    assert_eq!(
++        filled(&["2027-01-30"], None, true),
++        ["2027-01-31", "2027-02-01", "2027-02-02", "2027-02-03"]
++    );
++    assert_eq!(
++        filled(&["2027-01-02"], None, false),
++        ["2027-01-01", "2026-12-31", "2026-12-30", "2026-12-29"]
++    );
++    // by what is between them
++    assert_eq!(
++        filled(&["2027-01-25", "2027-02-01"], None, true),
++        ["2027-02-08", "2027-02-15", "2027-02-22", "2027-03-01"]
++    );
++    // by months: on the same day, or on the last one
++    assert_eq!(
++        filled(&["2027-11-15", "2027-12-15"], None, true),
++        ["2028-01-15", "2028-02-15", "2028-03-15", "2028-04-15"]
++    );
++    assert_eq!(
++        filled(&["2027-12-31", "2028-01-31"], None, true),
++        ["2028-02-29", "2028-03-31", "2028-04-30", "2028-05-31"]
++    );
++    assert_eq!(
++        filled(&["2024-02-29", "2025-02-28"], None, true),
++        ["2026-02-28", "2027-02-28", "2028-02-29", "2029-02-28"]
++    );
++    assert_eq!(
++        filled(&["2027-01-31"], Some("yyyy-mm"), true),
++        ["2027-02", "2027-03", "2027-04", "2027-05"]
++    );
++    assert_eq!(
++        filled(&["2027-01-31"], Some("yyyy"), true),
++        ["2028", "2029", "2030", "2031"]
++    );
++    // the same day again and again
++    assert_eq!(
++        filled(&["2027-01-30", "2027-01-30"], None, true),
++        ["2027-01-30"; 4]
++    );
++}
++
++#[test]
++fn times_and_formatted_numbers_go_on() {
++    assert_eq!(
++        filled(&["22:30"], Some("hh:mm"), true),
++        ["23:30", "00:30", "01:30", "02:30"]
++    );
++    assert_eq!(
++        filled(&["8:00", "8:15"], Some("hh:mm"), true),
++        ["08:30", "08:45", "09:00", "09:15"]
++    );
++    assert_eq!(
++        filled(&["5%", "10%"], None, true),
++        ["15%", "20%", "25%", "30%"]
++    );
++    // a single number is repeated
++    assert_eq!(filled(&["5%"], None, true), ["5%"; 4]);
++    assert_eq!(filled(&["7"], None, true), ["7"; 4]);
++}
++
++#[test]
++fn single_texts_go_on() {
++    let down = |text: &str| filled(&[text], None, true);
++    assert_eq!(down("Item 9"), ["Item 10", "Item 11", "Item 12", "Item 13"]);
++    assert_eq!(down("A098"), ["A099", "A100", "A101", "A102"]);
++    assert_eq!(down("第1周"), ["第2周", "第3周", "第4周", "第5周"]);
++    assert_eq!(down("Mon"), ["Tue", "Wed", "Thu", "Fri"]);
++    assert_eq!(down("星期五"), ["星期六", "星期日", "星期一", "星期二"]);
++    assert_eq!(down("十一月"), ["十二月", "一月", "二月", "三月"]);
++    assert_eq!(down("'008"), ["009", "010", "011", "012"]);
++    assert_eq!(down("apple"), ["apple"; 4]);
++    // a number that is too long for a series
++    assert_eq!(down("'110101199001011234"), ["110101199001011234"; 4]);
++    assert_eq!(
++        filled(&["Item 2"], None, false),
++        ["Item 1", "Item 0", "Item 1", "Item 2"]
++    );
++    assert_eq!(
++        filled(&["1月", "4月"], None, true),
++        ["7月", "10月", "1月", "4月"]
++    );
++    assert_eq!(
++        filled(&["Saturday", "Sunday"], None, true),
++        ["Monday", "Tuesday", "Wednesday", "Thursday"]
++    );
++}
 diff --git a/base/src/test/user_model/test_conditional_formatting.rs b/base/src/test/user_model/test_conditional_formatting.rs
 index 16d725a..6d07fb9 100644
 --- a/base/src/test/user_model/test_conditional_formatting.rs
@@ -14963,6 +15336,79 @@ index 0000000..e5dbdae
 +    assert!(model.get_filters(0).unwrap().is_empty());
 +    assert_eq!(hidden(&model), [false; 5]);
 +}
+diff --git a/base/src/tz/local_tz.rs b/base/src/tz/local_tz.rs
+new file mode 100644
+index 0000000..62445a3
+--- /dev/null
++++ b/base/src/tz/local_tz.rs
+@@ -0,0 +1,36 @@
++//! Two time zones: UTC, and that of the computer under whatever other name.
++
++use chrono::{DateTime, Datelike, Local, Timelike};
++
++use crate::constants::EXCEL_DATE_BASE;
++
++#[derive(Clone)]
++pub(crate) struct Tz {
++    utc: bool,
++}
++
++impl Tz {
++    pub(crate) fn parse(s: &str) -> Result<Tz, String> {
++        if s.is_empty() || !s.bytes().all(|b| b.is_ascii_graphic()) {
++            return Err(format!("Invalid timezone: {s}"));
++        }
++        Ok(Tz { utc: s == "UTC" })
++    }
++}
++
++pub fn get_all_timezone_names() -> Vec<String> {
++    vec!["UTC".to_string()]
++}
++
++pub(crate) fn excel_serial_for_now(tz: &Tz) -> Option<f64> {
++    let seconds = crate::model::get_milliseconds_since_epoch() / 1000;
++    let utc = DateTime::from_timestamp(seconds, 0)?;
++    let now = if tz.utc {
++        utc.naive_utc()
++    } else {
++        utc.with_timezone(&Local).naive_local()
++    };
++    let days = now.num_days_from_ce() - EXCEL_DATE_BASE;
++    let fraction = now.num_seconds_from_midnight() as f64 / (60.0 * 60.0 * 24.0);
++    Some(days as f64 + fraction)
++}
+diff --git a/base/src/tz/mod.rs b/base/src/tz/mod.rs
+index 2ba2366..e431b81 100644
+--- a/base/src/tz/mod.rs
++++ b/base/src/tz/mod.rs
+@@ -3,7 +3,24 @@ mod browser_tz;
+ #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+ pub(crate) use browser_tz::*;
+ 
+-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(all(
++    feature = "full",
++    not(all(target_arch = "wasm32", target_os = "unknown"))
++))]
+ mod os_tz;
+-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
++#[cfg(all(
++    feature = "full",
++    not(all(target_arch = "wasm32", target_os = "unknown"))
++))]
+ pub(crate) use os_tz::*;
++
++#[cfg(all(
++    not(feature = "full"),
++    not(all(target_arch = "wasm32", target_os = "unknown"))
++))]
++mod local_tz;
++#[cfg(all(
++    not(feature = "full"),
++    not(all(target_arch = "wasm32", target_os = "unknown"))
++))]
++pub(crate) use local_tz::*;
 diff --git a/base/src/units.rs b/base/src/units.rs
 index a387e6b..57aa67b 100644
 --- a/base/src/units.rs
@@ -15078,8 +15524,168 @@ index a387e6b..57aa67b 100644
              Node::OpConcatenateKind { .. } => None,
              Node::ErrorKind(_) => None,
              Node::ParseErrorKind(_) => None,
+diff --git a/base/src/user_model/autofill.rs b/base/src/user_model/autofill.rs
+index c4f56a3..a5ebe6d 100644
+--- a/base/src/user_model/autofill.rs
++++ b/base/src/user_model/autofill.rs
+@@ -8,9 +8,13 @@ use crate::{
+         types::Area,
+         utils::{is_valid_column_number, is_valid_row},
+     },
++    formatter::dates::serial_to_ymd,
++    formatter::lexer::{
++        is_date_or_time_format, is_likely_date_number_format, smallest_date_unit, DateUnit,
++    },
+     model::CellStructure,
+-    types::MergedCell,
+-    user_model::sequence_detector::detect_progression,
++    types::{Cell, MergedCell},
++    user_model::sequence_detector::{detect_progression, round_sig, MonthProgression, Progression},
+     UserModel,
+ };
+ 
+@@ -349,6 +353,95 @@ impl<'a> UserModel<'a> {
+         Ok(saved)
+     }
+ 
++    // How numbers go on: with the step there is between them, dates also by whole
++    // months. A single date goes on by a day (by a month or year if that is all that its
++    // format shows), a single time by an hour, and a single number is repeated. Gives
++    // None if there is something else than numbers in the cells, and Some(None) if
++    // they are repeated.
++    fn number_progression(
++        &self,
++        sheet: u32,
++        cells: &[(i32, i32)],
++        sign: i32,
++    ) -> Result<Option<Option<Progression>>, String> {
++        let mut numbers = Vec::new();
++        let mut formats = Vec::new();
++        for (row, column) in cells {
++            let cell = self.model.workbook.worksheet(sheet)?.cell(*row, *column);
++            let Some(Cell::NumberCell { v, .. }) = cell.map(Cow::into_owned) else {
++                return Ok(None);
++            };
++            numbers.push(round_sig(v));
++            formats.push(self.model.get_style_for_cell(sheet, *row, *column)?.num_fmt);
++        }
++        let (Some(last), Some(format)) = (numbers.last().copied(), formats.first()) else {
++            return Ok(None);
++        };
++        let locale = &self.model.locale;
++        let is_date =
++            |f: &String| is_likely_date_number_format(f) && smallest_date_unit(f) != DateUnit::Hour;
++        let dates = formats.iter().all(is_date);
++        let system = self.model.get_date_system();
++        // the months since the year 0, the day, and whether it is the last one
++        let month = |v: f64| {
++            let day = serial_to_ymd(v.floor() as i64, system).ok()?;
++            let next = serial_to_ymd(v.floor() as i64 + 1, system).ok();
++            let months = i64::from(day.year) * 12 + i64::from(day.month) - 1;
++            Some((months, i64::from(day.day), next.is_some_and(|n| n.day == 1)))
++        };
++        let months = |last_day: bool, step: i64| {
++            let (month, day, _) = month(last)?;
++            Some(Progression::Months(MonthProgression {
++                month,
++                day,
++                last_day,
++                step,
++                time: last - last.floor(),
++                system,
++            }))
++        };
++        if numbers.len() == 1 {
++            let sign = i64::from(sign);
++            return Ok(Some(if dates {
++                match smallest_date_unit(format) {
++                    DateUnit::Hour | DateUnit::Day => {
++                        Some(Progression::linear(last, sign as f64, locale))
++                    }
++                    DateUnit::Month => months(false, sign),
++                    DateUnit::Year => months(false, 12 * sign),
++                }
++            } else if is_date_or_time_format(format) {
++                Some(Progression::linear(last, sign as f64 / 24.0, locale))
++            } else {
++                None
++            }));
++        }
++        if dates {
++            if let Some(all) = numbers
++                .iter()
++                .map(|v| month(*v))
++                .collect::<Option<Vec<_>>>()
++            {
++                let step = all[1].0 - all[0].0;
++                let last_day = all.iter().all(|m| m.2);
++                let same_day = all.iter().all(|m| m.1 == all[0].1);
++                let regular = all.windows(2).all(|w| w[1].0 - w[0].0 == step);
++                if step != 0 && regular && (last_day || same_day) {
++                    return Ok(Some(months(last_day, step)));
++                }
++            }
++        }
++        let step = numbers[1] - numbers[0];
++        let same = |w: &[f64]| {
++            let size = w[0].abs().max(w[1].abs()).max(step.abs());
++            (w[1] - w[0] - step).abs() <= size * 1e-9
++        };
++        if step.abs() < 1e-14 || !numbers.windows(2).all(same) {
++            return Ok(Some(None));
++        }
++        Ok(Some(Some(Progression::linear(last, step, locale))))
++    }
++
+     /// Fills the cells from `source_area` until `to_row`.
+     /// This simulates the user clicking on the cell outline handle and dragging it downwards (or upwards)
+     pub fn auto_fill_rows(&mut self, source_area: &Area, to_row: i32) -> Result<(), String> {
+@@ -449,10 +542,17 @@ impl<'a> UserModel<'a> {
+                     .collect::<Result<Vec<_>, _>>()?
+             };
+             let case_seed = self.get_cell_content(sheet, row1, column)?;
+-            let possible_progression = if values.is_empty() {
+-                None
+-            } else {
+-                detect_progression(&values, locale, &case_seed)
++            let mut cells: Vec<(i32, i32)> = (row1..=last_row)
++                .map(|row| (row, column))
++                .filter(|cell| !plan.covered_source.contains(cell))
++                .collect();
++            if sign < 0 {
++                cells.reverse();
++            }
++            let possible_progression = match self.number_progression(sheet, &cells, sign)? {
++                Some(numbers) => numbers,
++                None if values.is_empty() => None,
++                None => detect_progression(&values, locale, &case_seed, sign),
+             };
+             let mut progression_idx = 0;
+             for row_ref in row_range.iter() {
+@@ -628,10 +728,17 @@ impl<'a> UserModel<'a> {
+                     .collect::<Result<Vec<_>, _>>()?
+             };
+             let case_seed = self.get_cell_content(sheet, row, column1)?;
+-            let possible_progression = if values.is_empty() {
+-                None
+-            } else {
+-                detect_progression(&values, locale, &case_seed)
++            let mut cells: Vec<(i32, i32)> = (column1..=last_column)
++                .map(|column| (row, column))
++                .filter(|cell| !plan.covered_source.contains(cell))
++                .collect();
++            if sign < 0 {
++                cells.reverse();
++            }
++            let possible_progression = match self.number_progression(sheet, &cells, sign)? {
++                Some(numbers) => numbers,
++                None if values.is_empty() => None,
++                None => detect_progression(&values, locale, &case_seed, sign),
+             };
+             let mut progression_idx = 0;
+             for column_ref in column_range.iter() {
 diff --git a/base/src/user_model/clipboard.rs b/base/src/user_model/clipboard.rs
-index 0e094de..6f2b936 100644
+index 0e094de..b7c3ac8 100644
 --- a/base/src/user_model/clipboard.rs
 +++ b/base/src/user_model/clipboard.rs
 @@ -1,12 +1,9 @@
@@ -15097,10 +15703,27 @@ index 0e094de..6f2b936 100644
  use serde::{Deserialize, Serialize};
  
  use crate::{
-@@ -46,6 +43,58 @@ pub struct Clipboard {
-     pub(crate) range: (i32, i32, i32, i32),
+@@ -38,12 +35,69 @@ pub struct ClipboardCell {
+     link: Option<Link>,
  }
  
++/// What was copied from a sheet
+ #[derive(Serialize, Deserialize)]
+ pub struct Clipboard {
+-    pub(crate) csv: String,
+-    pub(crate) data: ClipboardData,
+-    pub(crate) sheet: u32,
+-    pub(crate) range: (i32, i32, i32, i32),
++    /// The texts of the cells, with tabs between them
++    pub csv: String,
++    /// The cells, by row and column
++    pub data: ClipboardData,
++    /// The sheet they are from
++    pub sheet: u32,
++    /// Where they were on it: first row, first column, last row, last column
++    pub range: (i32, i32, i32, i32),
++}
++
 +/// The value at the start of `text` if it is between quotes, and what comes after
 +/// it. Quotes only count as such if the value ends with the second one.
 +fn quoted(text: &str) -> Option<(String, &str)> {
@@ -15151,12 +15774,10 @@ index 0e094de..6f2b936 100644
 +        records.push(record);
 +    }
 +    records
-+}
-+
+ }
+ 
  impl<'a> UserModel<'a> {
-     // Applies the merge containment rule to a paste into `target_area`
-     // (whose top-left cell is the paste anchor). The paste footprint is the
-@@ -147,7 +196,7 @@ impl<'a> UserModel<'a> {
+@@ -147,7 +201,7 @@ impl<'a> UserModel<'a> {
              let mut text_row = Vec::new();
              for column in column_start..=column_end {
                  let text = self.get_formatted_cell_value(sheet, row, column)?;
@@ -15165,7 +15786,7 @@ index 0e094de..6f2b936 100644
                  let style = self.model.get_style_for_cell(sheet, row, column)?;
                  let is_spill = matches!(
                      self.model.get_cell_structure(sheet, row, column)?,
-@@ -745,18 +794,8 @@ impl<'a> UserModel<'a> {
+@@ -745,18 +799,8 @@ impl<'a> UserModel<'a> {
          let sheet = area.sheet;
  
          // First pass: parse all records so we know the full extent before touching any cells.
@@ -15186,7 +15807,7 @@ index 0e094de..6f2b936 100644
          if records.is_empty() {
              return Ok(());
          }
-@@ -796,6 +835,7 @@ impl<'a> UserModel<'a> {
+@@ -796,6 +840,7 @@ impl<'a> UserModel<'a> {
          for row_data in &records {
              let mut column = area.column;
              for value in row_data {
@@ -15195,7 +15816,7 @@ index 0e094de..6f2b936 100644
                  diff_list.push(Diff::SetCellValue {
                      sheet,
 diff --git a/base/src/user_model/common.rs b/base/src/user_model/common.rs
-index 1d489cd..d019988 100644
+index 1d489cd..b0e5a22 100644
 --- a/base/src/user_model/common.rs
 +++ b/base/src/user_model/common.rs
 @@ -10,7 +10,7 @@ use crate::{
@@ -15218,7 +15839,48 @@ index 1d489cd..d019988 100644
          VerticalAlignment,
      },
  };
-@@ -227,7 +227,7 @@ fn update_style(old_value: &Style, style_path: &str, value: &str) -> Result<Styl
+@@ -46,25 +46,38 @@ pub enum CellArrayStructure {
+     ArrayAnchor(i32, i32),
+ }
+ 
++/// Which lines of an area
+ #[derive(Serialize, Deserialize, PartialEq)]
+ pub enum BorderType {
++    /// All lines
+     All,
++    /// Those between cells
+     Inner,
++    /// Those around the area
+     Outer,
++    /// The line at the top
+     Top,
++    /// The line at the right
+     Right,
++    /// The line at the bottom
+     Bottom,
++    /// The line at the left
+     Left,
++    /// Those between rows
+     CenterH,
++    /// Those between columns
+     CenterV,
++    /// No lines: takes them away
+     None,
+ }
+ 
+ /// This is the struct for a border area
+ #[derive(Serialize, Deserialize)]
+ pub struct BorderArea {
+-    pub(crate) item: BorderItem,
+-    pub(crate) r#type: BorderType,
++    /// The line
++    pub item: BorderItem,
++    /// Where it goes
++    pub r#type: BorderType,
+ }
+ 
+ fn boolean(value: &str) -> Result<bool, String> {
+@@ -227,7 +240,7 @@ fn update_style(old_value: &Style, style_path: &str, value: &str) -> Result<Styl
  /// ```
  pub struct UserModel<'a> {
      pub(crate) model: Model<'a>,
@@ -15227,7 +15889,42 @@ index 1d489cd..d019988 100644
      send_queue: Vec<QueueDiffs>,
      pause_evaluation: bool,
      /// What the user is looking at: selected sheet, selection and scroll
-@@ -456,6 +456,7 @@ impl<'a> UserModel<'a> {
+@@ -377,6 +390,21 @@ impl<'a> UserModel<'a> {
+         !self.history.redo_stack.is_empty()
+     }
+ 
++    /// How many changes can be undone, see [UserModel::join_changes]
++    pub fn count_changes(&self) -> usize {
++        self.history.undo_stack.len()
++    }
++
++    /// Makes one change of all those made since there were `before` of them, so that
++    /// they are undone and redone together
++    pub fn join_changes(&mut self, before: usize) {
++        let stack = &mut self.history.undo_stack;
++        if stack.len() > before + 1 {
++            let joined = stack.split_off(before).into_iter().flatten().collect();
++            stack.push(joined);
++        }
++    }
++
+     /// Pauses automatic evaluation.
+     ///
+     /// See also:
+@@ -418,6 +446,12 @@ impl<'a> UserModel<'a> {
+         q
+     }
+ 
++    /// Whether something has changed since this was asked the last time. For programs
++    /// that do not keep models in sync: it empties the queue, too.
++    pub fn take_changes(&mut self) -> bool {
++        !std::mem::take(&mut self.send_queue).is_empty()
++    }
++
+     /// This are external diffs that need to be applied to the model
+     ///
+     /// This is used together with [flush_send_queue](UserModel::flush_send_queue) to keep two remote models in sync
+@@ -456,6 +490,7 @@ impl<'a> UserModel<'a> {
          if !is_valid_row(row) {
              return Err("Invalid row".to_string());
          }
@@ -15235,7 +15932,7 @@ index 1d489cd..d019988 100644
          let old_value = self
              .model
              .workbook
-@@ -643,6 +644,7 @@ impl<'a> UserModel<'a> {
+@@ -643,6 +678,7 @@ impl<'a> UserModel<'a> {
      /// * [Model::duplicate_sheet]
      pub fn duplicate_sheet(&mut self, sheet: u32) -> Result<(), String> {
          let (_name, new_index) = self.model.duplicate_sheet(sheet)?;
@@ -15243,7 +15940,7 @@ index 1d489cd..d019988 100644
          self.set_selected_sheet(new_index)?;
          self.push_diff_list(vec![Diff::DuplicateSheet {
              source_index: sheet,
-@@ -1106,10 +1108,12 @@ impl<'a> UserModel<'a> {
+@@ -1106,10 +1142,12 @@ impl<'a> UserModel<'a> {
      /// See also [`Model::insert_rows`].
      pub fn insert_rows(&mut self, sheet: u32, row: i32, row_count: i32) -> Result<(), String> {
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15256,7 +15953,7 @@ index 1d489cd..d019988 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::InsertRows {
              sheet,
-@@ -1140,10 +1144,12 @@ impl<'a> UserModel<'a> {
+@@ -1140,10 +1178,12 @@ impl<'a> UserModel<'a> {
          column_count: i32,
      ) -> Result<(), String> {
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15269,7 +15966,7 @@ index 1d489cd..d019988 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::InsertColumns {
              sheet,
-@@ -1207,10 +1213,14 @@ impl<'a> UserModel<'a> {
+@@ -1207,10 +1247,14 @@ impl<'a> UserModel<'a> {
          })?;
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15284,7 +15981,7 @@ index 1d489cd..d019988 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.extend(link_diffs);
          diff_list.push(Diff::DeleteRows {
-@@ -1290,12 +1300,16 @@ impl<'a> UserModel<'a> {
+@@ -1290,12 +1334,16 @@ impl<'a> UserModel<'a> {
          })?;
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15301,7 +15998,7 @@ index 1d489cd..d019988 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.extend(link_diffs);
          diff_list.push(Diff::DeleteColumns {
-@@ -1339,11 +1353,31 @@ impl<'a> UserModel<'a> {
+@@ -1339,11 +1387,31 @@ impl<'a> UserModel<'a> {
          }
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15333,7 +16030,7 @@ index 1d489cd..d019988 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::MoveColumns {
              sheet,
-@@ -1384,11 +1418,31 @@ impl<'a> UserModel<'a> {
+@@ -1384,11 +1452,31 @@ impl<'a> UserModel<'a> {
          }
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15365,7 +16062,7 @@ index 1d489cd..d019988 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::MoveRows {
              sheet,
-@@ -2472,6 +2526,61 @@ impl<'a> UserModel<'a> {
+@@ -2472,6 +2560,61 @@ impl<'a> UserModel<'a> {
          }
      }
  
@@ -15486,7 +16183,7 @@ index fafd779..78b058d 100644
      /// autofilter of a sheet. It does not hide, show or move any row.
      SetAutoFilter {
 diff --git a/base/src/user_model/mod.rs b/base/src/user_model/mod.rs
-index df6433c..964c514 100644
+index df6433c..3460a1c 100644
 --- a/base/src/user_model/mod.rs
 +++ b/base/src/user_model/mod.rs
 @@ -13,6 +13,8 @@ mod links;
@@ -15498,12 +16195,574 @@ index df6433c..964c514 100644
  mod ui;
  mod undo_redo;
  
-@@ -24,3 +26,5 @@ pub use ui::SelectedView;
+@@ -23,4 +25,6 @@ pub use ui::SelectedView;
+ 
  pub use cells_block::{CellText, CellsBlock, FillRun};
  pub use clipboard::ClipboardData;
- pub use common::BorderArea;
+-pub use common::BorderArea;
++pub use common::{BorderArea, BorderType};
 +pub use structure::StructuralChange;
 +pub use tools::{CellContent, ContentKind, SearchOptions};
+diff --git a/base/src/user_model/sequence_detector.rs b/base/src/user_model/sequence_detector.rs
+index 99b5ac0..f481ebd 100644
+--- a/base/src/user_model/sequence_detector.rs
++++ b/base/src/user_model/sequence_detector.rs
+@@ -1,7 +1,9 @@
+ use std::collections::HashMap;
+ 
+-use crate::locale::Locale;
++use crate::formatter::dates::rolled_ymd_to_serial;
++use crate::locale::{get_locale, Locale};
+ use crate::number_format::parse_finite_number;
++use crate::types::DateSystem;
+ 
+ enum DateCaseStyle {
+     Uppercase,
+@@ -45,20 +47,70 @@ impl NumericProgression {
+     }
+ }
+ 
++/// Texts with a number in them: `Item 1`, `第1周`
+ pub(crate) struct SuffixedProgression {
+     numeric_progression: NumericProgression,
+     prefix: String,
++    /// What comes after the number
++    rest: String,
++    /// `A009` goes on with `A010`: as many digits as before
++    digits: usize,
+ }
+ impl SuffixedProgression {
+     fn next(&self, i: usize) -> String {
++        // (there is nothing below zero: 1, 0, 1, 2)
++        let number = self.numeric_progression.next(i).abs().round();
+         format!(
+-            "{}{}",
++            "{}{number:0>digits$}{}",
+             self.prefix,
+-            Progression::format_number(&self.numeric_progression, i)
++            self.rest,
++            digits = self.digits
+         )
+     }
+ }
+ 
++/// Dates that go on by whole months: the 31st is followed by the last day of a month
++/// that is shorter
++pub(crate) struct MonthProgression {
++    /// Months since the year 0
++    pub(crate) month: i64,
++    pub(crate) day: i64,
++    /// All of them are the last day of their month
++    pub(crate) last_day: bool,
++    pub(crate) step: i64,
++    /// The time of the day
++    pub(crate) time: f64,
++    pub(crate) system: DateSystem,
++}
++impl MonthProgression {
++    fn next(&self, i: usize) -> String {
++        let month = self.month + self.step * (i as i64 + 1);
++        let serial = |day: i64, month: i64| {
++            rolled_ymd_to_serial(
++                day,
++                month.rem_euclid(12) + 1,
++                month.div_euclid(12),
++                self.system,
++            )
++        };
++        let (Ok(first), Ok(following)) = (serial(1, month), serial(1, month + 1)) else {
++            return String::new();
++        };
++        let days = following - first;
++        let day = if self.last_day {
++            days
++        } else {
++            self.day.min(days)
++        };
++        let whole = first + day - 1;
++        if self.time == 0.0 {
++            whole.to_string()
++        } else {
++            (whole as f64 + self.time).to_string()
++        }
++    }
++}
++
+ pub(crate) struct DateProgression {
+     numeric_progression: NumericProgression,
+     dates: Vec<String>,
+@@ -73,7 +125,7 @@ impl DateProgression {
+     }
+ }
+ 
+-fn round_sig(value: f64) -> f64 {
++pub(crate) fn round_sig(value: f64) -> f64 {
+     // rounding up to 15 significant figures
+     if value == 0.0 {
+         return 0.0;
+@@ -94,8 +146,17 @@ pub(crate) enum Progression {
+     Numeric(NumericProgression),
+     SuffixedNumber(SuffixedProgression),
+     Date(DateProgression),
++    Months(MonthProgression),
+ }
+ impl Progression {
++    /// Numbers that go on by the same step
++    pub(crate) fn linear(last: f64, step: f64, locale: &Locale) -> Progression {
++        Progression::Numeric(NumericProgression {
++            last,
++            step,
++            decimal_sep: locale.numbers.symbols.decimal.chars().next().unwrap_or('.'),
++        })
++    }
+     fn format_number(progression: &NumericProgression, i: usize) -> String {
+         round_sig(progression.next(i))
+             .to_string()
+@@ -106,6 +167,7 @@ impl Progression {
+             Progression::Numeric(num_prog) => Self::format_number(num_prog, i),
+             Progression::SuffixedNumber(suffnum_prog) => suffnum_prog.next(i),
+             Progression::Date(date_prog) => date_prog.next(i),
++            Progression::Months(months) => months.next(i),
+         }
+     }
+ }
+@@ -244,74 +306,95 @@ impl SequenceDetector for NumericProgressionDetector<'_> {
+     }
+ }
+ 
+-struct SuffixedNumberDetector<'a> {
+-    locale: &'a Locale,
++struct SuffixedNumberDetector {
++    /// Where a single text goes: 1 or -1
++    direction: f64,
+ }
+ 
+-impl SuffixedNumberDetector<'_> {
+-    fn suffix_index(value: &str) -> usize {
+-        let digits = value
+-            .chars()
+-            .rev()
+-            .take_while(|c| c.is_ascii_digit())
+-            .count();
+-        if digits == value.len() {
+-            0
+-        } else {
+-            digits
+-        }
++impl SuffixedNumberDetector {
++    /// What is before the last number in a text, its digits, and what comes after it
++    fn split(value: &str) -> Option<(&str, &str, &str)> {
++        let end = value.rfind(|c: char| c.is_ascii_digit())? + 1;
++        let start = value[..end]
++            .rfind(|c: char| !c.is_ascii_digit())
++            .map_or(0, |i| {
++                i + value[i..].chars().next().map_or(1, char::len_utf8)
++            });
++        let digits = &value[start..end];
++        // (more than that cannot be counted, and is no number of something)
++        ((start > 0 || end < value.len()) && digits.len() <= 15).then_some((
++            &value[..start],
++            digits,
++            &value[end..],
++        ))
+     }
+ }
+ 
+-impl SequenceDetector for SuffixedNumberDetector<'_> {
++impl SequenceDetector for SuffixedNumberDetector {
+     fn detect(&self, values: &[String]) -> Option<Progression> {
+-        if values.len() < 2 {
++        if values.iter().any(|v| v.starts_with('=')) {
+             return None;
+         }
+-        let value0 = &values[0];
+-
+-        let suffix_indexes: Vec<_> = values.iter().map(|v| Self::suffix_index(v)).collect();
+-
+-        let all_have_suffixes = suffix_indexes.iter().all(|i| *i != 0);
+-        if !all_have_suffixes {
++        let parts = values
++            .iter()
++            .map(|v| Self::split(v))
++            .collect::<Option<Vec<_>>>()?;
++        let (prefix, _, rest) = *parts.first()?;
++        if parts.iter().any(|p| p.0 != prefix || p.2 != rest) {
+             return None;
+         }
+-
+-        let (prefixes, suffixes): (Vec<_>, Vec<_>) = values
++        let numbers = parts
+             .iter()
+-            .zip(suffix_indexes.iter())
+-            .map(|(value, &suffix_len)| {
+-                let suffix_start = value.len() - suffix_len;
+-                (
+-                    value[..suffix_start].to_string(), // prefix
+-                    value[suffix_start..].to_string(), // suffix
+-                )
+-            })
+-            .unzip();
+-
+-        let prefix0 = &value0[..value0.len() - suffix_indexes[0]];
+-
+-        let all_have_same_prefix = prefixes.iter().all(|prefix| prefix.eq(prefix0));
+-        if !all_have_same_prefix {
++            .map(|p| parse_finite_number(p.1))
++            .collect::<Option<Vec<_>>>()?;
++        let step = match numbers.get(..2) {
++            Some(first) => first[1] - first[0],
++            None => self.direction,
++        };
++        if step == 0.0 || numbers.windows(2).any(|w| w[1] - w[0] != step) {
+             return None;
+         }
+-
+-        let Progression::Numeric(numeric_progression_from_suffixes) =
+-            NumericProgressionDetector::new(self.locale).detect(&suffixes)?
+-        else {
+-            return None;
++        // zeros in front show how many digits there are
++        let padded = parts.iter().any(|p| p.1.len() > 1 && p.1.starts_with('0'));
++        let digits = if padded {
++            parts.iter().map(|p| p.1.len()).max().unwrap_or(1)
++        } else {
++            1
+         };
+-
+         Some(Progression::SuffixedNumber(SuffixedProgression {
+-            numeric_progression: numeric_progression_from_suffixes,
+-            prefix: prefix0.to_string(),
++            numeric_progression: NumericProgression {
++                last: *numbers.last()?,
++                step,
++                decimal_sep: '.',
++            },
++            prefix: prefix.to_string(),
++            rest: rest.to_string(),
++            digits,
+         }))
+     }
+ }
+ 
++/// Names in Chinese that follow each other
++const CHINESE_NAMES: [&str; 12] = [
++    "星期日 星期一 星期二 星期三 星期四 星期五 星期六",
++    "周日 周一 周二 周三 周四 周五 周六",
++    "週日 週一 週二 週三 週四 週五 週六",
++    "日 一 二 三 四 五 六",
++    "一月 二月 三月 四月 五月 六月 七月 八月 九月 十月 十一月 十二月",
++    "1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月",
++    "正月 二月 三月 四月 五月 六月 七月 八月 九月 十月 十一月 腊月",
++    "第一季 第二季 第三季 第四季",
++    "第一季度 第二季度 第三季度 第四季度",
++    "一季度 二季度 三季度 四季度",
++    "甲 乙 丙 丁 戊 己 庚 辛 壬 癸",
++    "子 丑 寅 卯 辰 巳 午 未 申 酉 戌 亥",
++];
++
+ struct DateProgressionDetector<'a> {
+     locale: &'a Locale,
+     case_style: DateCaseStyle,
++    /// Where a single name goes: 1 or -1
++    direction: f64,
+ }
+ 
+ impl<'a> DateProgressionDetector<'a> {
+@@ -340,13 +423,22 @@ impl<'a> DateProgressionDetector<'a> {
+ 
+         let indexes = values
+             .iter()
+-            .map(|value| date_indexes.get(value).map(|&idx| idx.to_string()))
++            .map(|value| date_indexes.get(value).map(|&idx| idx as f64))
+             .collect::<Option<Vec<_>>>()?;
+-
+-        let Progression::Numeric(numeric_progression) =
+-            NumericProgressionDetector::new(self.locale).detect(&indexes)?
+-        else {
++        let step = match indexes.get(..2) {
++            Some(first) => first[1] - first[0],
++            None => self.direction,
++        };
++        // (Saturday and Sunday are next to each other, wherever a list begins)
++        let round = dates.len() as f64;
++        let same = |w: &[f64]| (w[1] - w[0] - step).rem_euclid(round) == 0.0;
++        if step == 0.0 || !indexes.windows(2).all(same) {
+             return None;
++        }
++        let numeric_progression = NumericProgression {
++            last: *indexes.last()?,
++            step,
++            decimal_sep: '.',
+         };
+ 
+         Some(Progression::Date(DateProgression {
+@@ -358,44 +450,56 @@ impl<'a> DateProgressionDetector<'a> {
+ 
+ impl<'a> SequenceDetector for DateProgressionDetector<'a> {
+     fn detect(&self, values: &[String]) -> Option<Progression> {
+-        if values.len() < 2 {
+-            return None;
+-        }
+         let normalized_values = values
+             .iter()
+             .map(|value| Self::normalize(value))
+             .collect::<Vec<_>>();
+ 
+-        let dates = &self.locale.dates;
+-
+-        [
+-            &dates.day_names,
+-            &dates.day_names_short,
+-            &dates.months,
+-            &dates.months_short,
+-        ]
+-        .iter()
+-        .find_map(|&names_vec| self.find_progression(&normalized_values, names_vec))
++        // the names in the language of the workbook, in English and in Chinese
++        [Some(self.locale), get_locale("en").ok()]
++            .into_iter()
++            .flatten()
++            .flat_map(|l| {
++                let dates = &l.dates;
++                [
++                    &dates.day_names,
++                    &dates.day_names_short,
++                    &dates.months,
++                    &dates.months_short,
++                ]
++            })
++            .find_map(|names| self.find_progression(&normalized_values, names))
++            .or_else(|| {
++                CHINESE_NAMES.iter().find_map(|names| {
++                    let names: Vec<String> = names.split(' ').map(String::from).collect();
++                    self.find_progression(&normalized_values, &names)
++                })
++            })
+     }
+ }
+ 
++/// How texts go on. `direction` is where a single one goes: 1 is down or right, -1 is up
++/// or left.
+ pub(crate) fn detect_progression(
+     values: &[String],
+     locale: &Locale,
+     case_seed: &str,
++    direction: i32,
+ ) -> Option<Progression> {
+     if let Some(progression) = NumericProgressionDetector::new(locale).detect(values) {
+         return Some(progression);
+     }
+-    if let Some(progression) = (SuffixedNumberDetector { locale }).detect(values) {
+-        return Some(progression);
+-    }
+-
++    let direction = f64::from(direction);
+     let case_style = DateCaseStyle::new(case_seed);
+-    if let Some(progression) = (DateProgressionDetector { locale, case_style }).detect(values) {
++    let names = DateProgressionDetector {
++        locale,
++        case_style,
++        direction,
++    };
++    if let Some(progression) = names.detect(values) {
+         return Some(progression);
+     }
+-    None
++    SuffixedNumberDetector { direction }.detect(values)
+ }
+ 
+ #[cfg(test)]
+@@ -558,8 +662,7 @@ mod tests {
+ 
+     #[test]
+     fn test_suffixed_progression_detector() {
+-        let locale = get_locale("en").unwrap();
+-        let detector = SuffixedNumberDetector { locale };
++        let detector = SuffixedNumberDetector { direction: 1.0 };
+ 
+         let values = vec!["A1".to_string(), "A2".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -597,8 +700,7 @@ mod tests {
+ 
+     #[test]
+     fn test_suffixed_progression_float_like_suffix() {
+-        let locale = get_locale("en").unwrap();
+-        let detector = SuffixedNumberDetector { locale };
++        let detector = SuffixedNumberDetector { direction: 1.0 };
+ 
+         let values = vec!["V1.0".to_string(), "V1.5".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -609,7 +711,11 @@ mod tests {
+     fn test_date_progression_detector_en() {
+         let locale = get_locale("en").unwrap();
+         let case_style = DateCaseStyle::new("Monday");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["Monday".to_string(), "Tuesday".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -647,7 +753,11 @@ mod tests {
+         assert!(detector.detect(&values).is_none());
+ 
+         let case_style = DateCaseStyle::new("jan");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["jan".to_string(), "feb".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -666,7 +776,11 @@ mod tests {
+         assert_eq!(progression.next(0), "march");
+ 
+         let case_style = DateCaseStyle::new("MONDAY");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["MONDAY".to_string(), "TUESDAY".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -681,7 +795,11 @@ mod tests {
+         assert_eq!(progression.next(0), "MAR");
+ 
+         let case_style = DateCaseStyle::new(" MONDAY ");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["JAN. ".to_string(), "FEB. ".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -692,7 +810,11 @@ mod tests {
+     fn test_date_progression_detector_fr() {
+         let locale = get_locale("fr").unwrap();
+         let case_style = DateCaseStyle::new("lundi");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["lundi".to_string(), "mardi".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -711,7 +833,11 @@ mod tests {
+         assert_eq!(progression.next(0), "mars");
+ 
+         let case_style = DateCaseStyle::new("LUNDI");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["LUNDI".to_string(), "MARDI".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -722,7 +848,11 @@ mod tests {
+         assert_eq!(progression.next(0), "MARS");
+ 
+         let case_style = DateCaseStyle::new("Lundi");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["Lundi".to_string(), "Mardi".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -734,7 +864,11 @@ mod tests {
+         let locale = get_locale("de").unwrap();
+ 
+         let case_style = DateCaseStyle::new("Jan");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["Jan".to_string(), "Feb".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -749,7 +883,11 @@ mod tests {
+     fn test_date_progression_detector_es() {
+         let locale = get_locale("es").unwrap();
+         let case_style = DateCaseStyle::new("lunes");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["lunes".to_string(), "martes".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -760,7 +898,11 @@ mod tests {
+         assert_eq!(progression.next(0), "marzo");
+ 
+         let case_style = DateCaseStyle::new("LUNES");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["LUNES".to_string(), "MARTES".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -771,7 +913,11 @@ mod tests {
+         assert_eq!(progression.next(0), "MARZO");
+ 
+         let case_style = DateCaseStyle::new("Lunes");
+-        let detector = DateProgressionDetector { locale, case_style };
++        let detector = DateProgressionDetector {
++            locale,
++            case_style,
++            direction: 1.0,
++        };
+ 
+         let values = vec!["Lunes".to_string(), "Martes".to_string()];
+         let progression = detector.detect(&values).unwrap();
+@@ -784,22 +930,22 @@ mod tests {
+         let case_seed = "Mar";
+ 
+         let values = vec!["1".to_string(), "3".to_string()];
+-        let p = detect_progression(&values, locale, case_seed).unwrap();
++        let p = detect_progression(&values, locale, case_seed, 1).unwrap();
+         assert_eq!(p.next(0), "5");
+ 
+         let values = vec!["X10".to_string(), "X20".to_string()];
+-        let p = detect_progression(&values, locale, case_seed).unwrap();
++        let p = detect_progression(&values, locale, case_seed, 1).unwrap();
+         assert_eq!(p.next(0), "X30");
+ 
+         let values = vec!["Mar".to_string(), "Apr".to_string()];
+-        let p = detect_progression(&values, locale, case_seed).unwrap();
++        let p = detect_progression(&values, locale, case_seed, 1).unwrap();
+         assert_eq!(p.next(0), "May");
+ 
+         let values = vec!["1".to_string(), "A".to_string(), "foo".to_string()];
+-        assert!(detect_progression(&values, locale, case_seed).is_none());
++        assert!(detect_progression(&values, locale, case_seed, 1).is_none());
+ 
+         let values = vec!["1".to_string(), "2".to_string()];
+-        let p = detect_progression(&values, locale, case_seed).unwrap();
++        let p = detect_progression(&values, locale, case_seed, 1).unwrap();
+         assert!(matches!(p, Progression::Numeric(_)));
+         assert_eq!(p.next(0), "3");
+     }
 diff --git a/base/src/user_model/structure.rs b/base/src/user_model/structure.rs
 new file mode 100644
 index 0000000..ae51aad
@@ -19398,6 +20657,38 @@ index 0000000..d7df67d
 +    "wrap_text": "自动换行"
 +  }
 +}
+diff --git a/xlsx/Cargo.toml b/xlsx/Cargo.toml
+index 55bca5a..97dc96c 100644
+--- a/xlsx/Cargo.toml
++++ b/xlsx/Cargo.toml
+@@ -12,6 +12,9 @@ readme = "README.md"
+ # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+ 
+ [features]
++default = ["full"]
++# See `ironcalc_base`
++full = ["ironcalc_base/full"]
+ # Compiles the engine with a mocked clock so tests can pin NOW()/TODAY()
+ # to the timestamp stored in a workbook's METADATA sheet (see `mock_time.rs`).
+ mock_time = ["ironcalc_base/mock_time"]
+@@ -20,14 +23,14 @@ mock_time = ["ironcalc_base/mock_time"]
+ test = []
+ 
+ [dependencies]
+-zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+-quick-xml = "0.42"
++zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
++quick-xml = "0.43"
+ serde = { version = "1.0", features = ["derive"] }
+ thiserror = "2.0"
+ # Uses `../base` when used locally, and uses
+ # the inicated version from crates.io when published.
+ # https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#multiple-locations
+-ironcalc_base = { path = "../base", version = "0.9" }
++ironcalc_base = { path = "../base", version = "0.9", default-features = false }
+ itertools = "0.15"
+ chrono = "0.4"
+ bitcode = "0.6.9"
 diff --git a/xlsx/src/compare.rs b/xlsx/src/compare.rs
 index 0e28424..fa2c04a 100644
 --- a/xlsx/src/compare.rs

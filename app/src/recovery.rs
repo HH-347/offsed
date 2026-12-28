@@ -88,6 +88,11 @@ impl Recovery {
         }
     }
 
+    /// Lets the copy go without deleting it, as if the program had ended. Tells its id.
+    pub fn leave_behind(&self) -> Option<String> {
+        self.own.lock().unwrap().take().map(|own| own.0)
+    }
+
     /// At the end of the program.
     pub fn close(&self, dir: &Path) {
         if let Some((id, lock)) = self.own.lock().unwrap().take() {
