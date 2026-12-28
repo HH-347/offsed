@@ -1,6 +1,7 @@
 //! The window: it hands over what happens in it, and shows the picture that comes back.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use offsed_app::theme::{DARK, LIGHT};
 use offsed_app::{Shell, host::Desktop};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
@@ -90,10 +91,22 @@ impl ApplicationHandler for Program {
             Err(e) => return self.give_up(el, &e.to_string()),
         };
         window.set_ime_allowed(true);
-        let surface = match softbuffer::Context::new(window.clone()).and_then(|c| softbuffer::Surface::new(&c, window.clone())) {
+        let mut surface = match softbuffer::Context::new(window.clone()).and_then(|c| softbuffer::Surface::new(&c, window.clone())) {
             Ok(s) => s,
             Err(e) => return self.give_up(el, &e.to_string()),
         };
+        // The first picture can take a second or two if the computer has just started, and has
+        // yet to read the fonts from its disk. Until then the window is plain, not black.
+        let theme = if window.theme() == Some(winit::window::Theme::Dark) { DARK } else { LIGHT };
+        let size = window.inner_size();
+        if let (Some(w), Some(h)) = (NonZeroU32::new(size.width), NonZeroU32::new(size.height))
+            && surface.resize(w, h).is_ok()
+            && let Ok(mut buffer) = surface.buffer_mut()
+        {
+            let [r, g, b, _] = theme.chrome.to_array().map(u32::from);
+            buffer.fill(r << 16 | g << 8 | b);
+            let _ = buffer.present();
+        }
         let state = egui_winit::State::new(self.shell.ctx.clone(), egui::ViewportId::ROOT, el, Some(window.scale_factor() as f32), window.theme(), Some(8192));
         let mut host = Desktop::new();
         host.window = Some(window.clone());
