@@ -298,6 +298,37 @@ fn new_sheets_are_saved_even_if_nothing_is_in_them() {
 }
 
 #[test]
+fn the_whole_sheet_at_once() {
+    let mut d = with(&["1\ta", "2\tb"]);
+    let corner = |d: &mut Driver| {
+        let (a, b) = (d.place("A:"), d.place("1:"));
+        d.click(b.center().x, a.center().y);
+    };
+    let bold = |d: &mut Driver, cell: &str| saved(d).m.get_cell_style(0, at(cell).0, at(cell).1).unwrap().font.b;
+    corner(&mut d);
+    d.key("Ctrl+B").settle();
+    assert!(bold(&mut d, "A1") && bold(&mut d, "Z99"));
+    d.key("Delete").settle();
+    assert_eq!((shown(&mut d, "A1 B2"), bold(&mut d, "B2")), (vec![String::new(); 2], true));
+    d.key("Ctrl+Z").settle();
+    assert_eq!(shown(&mut d, "A1 B2"), ["1", "b"]);
+    corner(&mut d);
+    d.press("Clear the formatting");
+    assert!(!bold(&mut d, "A1") && !bold(&mut d, "Z99"));
+    // from a cell to the end of the column: nobody wants a million of them
+    d.click_on("C5");
+    d.key("Ctrl+Shift+ArrowDown").key("Ctrl+B").settle();
+    assert!(bold(&mut d, "C5") && bold(&mut d, "C500") && !bold(&mut d, "C4"));
+    assert!(d.shell.app.doc.as_mut().unwrap().build("xlsx").unwrap().bytes.len() < 100_000);
+    // wrapping makes rows higher, and is taken back in one go
+    d.key("Ctrl+Home").settle();
+    d.text("a text that is far too long for its cell").key("Enter").settle();
+    d.click_on("A1");
+    d.press("Wrap text").key("Ctrl+Z").settle();
+    assert!(!saved(&mut d).m.get_cell_style(0, 1, 1).unwrap().alignment.is_some_and(|a| a.wrap_text));
+}
+
+#[test]
 fn rows_and_columns() {
     let mut d = with(&["1\ta", "2\tb", "3\tc", "=SUM(A1:A3)"]);
     let r = d.place("2:").center();

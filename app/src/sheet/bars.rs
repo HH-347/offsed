@@ -192,7 +192,7 @@ impl Workbook {
                 let joined = self.merged().iter().any(|x| x.row < area.row + area.height && area.row < x.row + x.height && x.column < area.column + area.width && area.column < x.column + x.width);
                 let whole = area.width >= LAST_COLUMN || area.height >= LAST_ROW;
                 let tip = if joined { t().unmerge } else { t().merge };
-                if tool("merge", tip).on(joined).enabled(!whole && (joined || area.width * area.height > 1)).show(ui, icons).clicked() {
+                if tool("merge", tip).on(joined).enabled(!whole && (joined || (area.width > 1 || area.height > 1))).show(ui, icons).clicked() {
                     self.act(|b| if joined { b.m.unmerge_cells(&b.area()) } else { b.m.merge_cells_center(&b.area()) });
                 }
                 gap(ui);
@@ -229,8 +229,10 @@ impl Workbook {
 
     /// Wraps text; rows without a height of their own become high enough.
     fn wrap(&mut self, on: bool, text: &mut crate::text::TextEngine) {
+        let before = self.m.count_changes();
         self.act(|b| b.m.update_range_style(&b.area(), "alignment.wrap_text", if on { "true" } else { "false" }));
         self.fit_rows(text);
+        self.m.join_changes(before);
     }
 
     /// Makes the selected rows high enough for what is in them. (Rows without a height of

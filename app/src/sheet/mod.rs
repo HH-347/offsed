@@ -223,8 +223,18 @@ impl Workbook {
         let [r1, c1, r2, c2] = self.m.get_selected_view().range;
         [r1.min(r2), c1.min(c2), r1.max(r2), c1.max(c2)]
     }
+    /// What is selected, to be changed. Whole columns and rows are as they are; but one that
+    /// only goes on to the last row (or column) ends some way behind what is used, as each
+    /// of its cells would have to be kept.
     fn area(&self) -> Area {
-        let [r1, c1, r2, c2] = self.range();
+        let [r1, c1, mut r2, mut c2] = self.range();
+        let (rows, columns) = self.used(self.sheet());
+        if c1 > 1 && c2 == LAST_COLUMN && !(r1 == 1 && r2 == LAST_ROW) {
+            c2 = (columns.max(c1) + 100).min(LAST_COLUMN);
+        }
+        if r1 > 1 && r2 == LAST_ROW {
+            r2 = (rows.max(r1) + 1000).min(LAST_ROW);
+        }
         Area { sheet: self.sheet(), row: r1, column: c1, width: c2 - c1 + 1, height: r2 - r1 + 1 }
     }
     fn merged(&self) -> Vec<MergedCell> {
@@ -489,7 +499,7 @@ impl Workbook {
         let range = self.range();
         if let Some(a) = rules::table_around(&self.m) {
             let around = [a.row, a.column, a.row + a.height - 1, a.column + a.width - 1];
-            if a.width * a.height > 1 && around != range {
+            if (a.width > 1 || a.height > 1) && around != range {
                 let v = self.m.get_selected_view();
                 let _ = self.m.set_selected_cell(v.row, v.column);
                 let _ = self.m.set_selected_range(around[0], around[1], around[2], around[3]);

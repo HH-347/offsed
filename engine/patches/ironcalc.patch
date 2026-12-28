@@ -11709,7 +11709,7 @@ index 3140838..a26de30 100644
 +pub use user_model::{CellContent, ContentKind, SearchOptions};
  pub use utils::get_all_timezones;
 diff --git a/base/src/model.rs b/base/src/model.rs
-index bf01650..276751e 100644
+index bf01650..073edd3 100644
 --- a/base/src/model.rs
 +++ b/base/src/model.rs
 @@ -11,7 +11,7 @@ use crate::{
@@ -12232,7 +12232,34 @@ index bf01650..276751e 100644
                  }
              }
          }
-@@ -3726,13 +3934,9 @@ impl<'a> Model<'a> {
+@@ -3528,7 +3736,11 @@ impl<'a> Model<'a> {
+         let sheet = range.sheet;
+         let ws = self.workbook.worksheet_mut(sheet)?;
+         for row in range.row..range.row + range.height {
+-            for column in range.column..range.column + range.width {
++            // Only the cells that exist: the area can be a whole sheet.
++            for column in ws.sheet_data.columns_in_row(row) {
++                if column < range.column || column >= range.column + range.width {
++                    continue;
++                }
+                 let structure = ws.get_cell_structure(row, column)?;
+                 match structure {
+                     CellStructure::DynamicFormula { range }
+@@ -3560,8 +3772,12 @@ impl<'a> Model<'a> {
+     // false otherwise.
+     pub(crate) fn can_clear_range(&self, range: &Area) -> Result<bool, String> {
+         let sheet = range.sheet;
++        let data = &self.workbook.worksheet(sheet)?.sheet_data;
+         for row in range.row..range.row + range.height {
+-            for column in range.column..range.column + range.width {
++            for column in data.columns_in_row(row) {
++                if column < range.column || column >= range.column + range.width {
++                    continue;
++                }
+                 match self.get_cell_structure(sheet, row, column)? {
+                     CellStructure::ArrayFormula { range: r } => {
+                         let (width, height) = r;
+@@ -3726,13 +3942,9 @@ impl<'a> Model<'a> {
          match cell {
              Some(cell) => Ok(cell.get_style()),
              None => {
@@ -12249,7 +12276,7 @@ index bf01650..276751e 100644
                      }
                  }
                  let cols = &self.workbook.worksheet(sheet)?.cols;
-@@ -3957,14 +4161,10 @@ impl<'a> Model<'a> {
+@@ -3957,14 +4169,10 @@ impl<'a> Model<'a> {
      /// Returns the style object of a row, if any
      pub fn get_row_style(&self, sheet: u32, row: i32) -> Result<Option<Style>, String> {
          if let Some(worksheet) = self.workbook.worksheets.get(sheet as usize) {
@@ -12267,7 +12294,7 @@ index bf01650..276751e 100644
          } else {
              Err("Invalid sheet".to_string())
          }
-@@ -4284,3 +4484,28 @@ mod tests {
+@@ -4284,3 +4492,28 @@ mod tests {
          assert_eq!(model._get_formula("A1"), *"=-A2*2");
      }
  }
@@ -14586,10 +14613,18 @@ index d60d88a..8cd7d8c 100644
  
  #[test]
 diff --git a/base/src/test/user_model/mod.rs b/base/src/test/user_model/mod.rs
-index 1fc0523..9c79907 100644
+index 1fc0523..c7bbeca 100644
 --- a/base/src/test/user_model/mod.rs
 +++ b/base/src/test/user_model/mod.rs
-@@ -25,6 +25,7 @@ mod test_general;
+@@ -7,6 +7,7 @@ mod test_autofill_merged_cells;
+ mod test_autofill_rows;
+ mod test_batch_row_column_diff;
+ mod test_border;
++mod test_whole_sheet;
+ mod test_cells_block;
+ mod test_clear_cells;
+ mod test_column_style;
+@@ -25,6 +26,7 @@ mod test_general;
  mod test_grid_lines;
  mod test_hidden_columns;
  mod test_hidden_selection;
@@ -14597,7 +14632,7 @@ index 1fc0523..9c79907 100644
  mod test_keyboard_navigation;
  mod test_keyboard_to_edge;
  mod test_language_switch;
-@@ -47,6 +48,7 @@ mod test_sheet_state;
+@@ -47,6 +49,7 @@ mod test_sheet_state;
  mod test_sheets_undo_redo;
  mod test_styles;
  mod test_to_from_bytes;
@@ -15336,6 +15371,199 @@ index 0000000..e5dbdae
 +    assert!(model.get_filters(0).unwrap().is_empty());
 +    assert_eq!(hidden(&model), [false; 5]);
 +}
+diff --git a/base/src/test/user_model/test_whole_sheet.rs b/base/src/test/user_model/test_whole_sheet.rs
+new file mode 100644
+index 0000000..a0ed589
+--- /dev/null
++++ b/base/src/test/user_model/test_whole_sheet.rs
+@@ -0,0 +1,187 @@
++#![allow(clippy::unwrap_used)]
++//! What is done to whole columns, rows and sheets must not touch each of their cells.
++
++use crate::{
++    constants::{LAST_COLUMN, LAST_ROW},
++    expressions::types::Area,
++    test::user_model::util::new_empty_user_model,
++    UserModel,
++};
++
++const ALL: Area = Area {
++    sheet: 0,
++    row: 1,
++    column: 1,
++    width: LAST_COLUMN,
++    height: LAST_ROW,
++};
++
++fn columns(first: i32, count: i32) -> Area {
++    Area {
++        column: first,
++        width: count,
++        ..ALL
++    }
++}
++fn rows(first: i32, count: i32) -> Area {
++    Area {
++        row: first,
++        height: count,
++        ..ALL
++    }
++}
++fn count(model: &UserModel) -> usize {
++    model.model.workbook.worksheets[0]
++        .sheet_data
++        .cells()
++        .count()
++}
++fn bold(model: &UserModel, row: i32, column: i32) -> bool {
++    model.get_cell_style(0, row, column).unwrap().font.b
++}
++fn italic(model: &UserModel, row: i32, column: i32) -> bool {
++    model.get_cell_style(0, row, column).unwrap().font.i
++}
++/// Some rows with a height of their own, as most files have them
++fn filled() -> UserModel<'static> {
++    let mut model = new_empty_user_model();
++    for row in 1..=200 {
++        model.set_rows_height(0, row, row, 33.0).unwrap();
++        model.set_user_input(0, row, 2, "x").unwrap();
++    }
++    model
++}
++
++#[test]
++fn all_cells_get_a_style() {
++    let mut model = filled();
++    model.update_range_style(&ALL, "font.b", "true").unwrap();
++    assert_eq!(count(&model), 200);
++    assert_eq!(model.model.workbook.worksheets[0].cols.len(), 1);
++    for (row, column) in [(1, 1), (5, 2), (5, 9), (700, 2), (LAST_ROW, LAST_COLUMN)] {
++        assert!(bold(&model, row, column), "{row} {column}");
++    }
++    // a row then only changes its own style, and what is bold stays bold
++    model
++        .update_range_style(&rows(3, 2), "font.i", "true")
++        .unwrap();
++    assert_eq!(count(&model), 200);
++    for column in [1, 2, 3, LAST_COLUMN] {
++        assert!(bold(&model, 3, column) && italic(&model, 4, column));
++        assert!(!italic(&model, 5, column));
++    }
++    // and without bold, it is still another one than that of the columns
++    model
++        .update_range_style(&rows(3, 2), "font.i", "false")
++        .unwrap();
++    model
++        .update_range_style(&rows(3, 2), "font.b", "false")
++        .unwrap();
++    assert!(!bold(&model, 3, 1) && !bold(&model, 3, 2) && bold(&model, 5, 1));
++    assert_eq!(count(&model), 200);
++    // everything once more, with rows that have a style of their own
++    model.update_range_style(&ALL, "font.u", "true").unwrap();
++    assert_eq!(count(&model), 200);
++    assert!(model.get_cell_style(0, 3, 7).unwrap().font.u);
++    assert!(!bold(&model, 3, 7) && bold(&model, 6, 7));
++    for _ in 0..5 {
++        model.undo().unwrap();
++    }
++    assert!(!bold(&model, 5, 2) && !bold(&model, 5, 9) && !bold(&model, 3, 1));
++    assert!(model.model.workbook.worksheets[0].cols.is_empty());
++    assert_eq!(count(&model), 200);
++    for _ in 0..5 {
++        model.redo().unwrap();
++    }
++    assert!(model.get_cell_style(0, 3, 7).unwrap().font.u);
++    assert!(!bold(&model, 3, 7) && bold(&model, 6, 7));
++}
++
++#[test]
++fn columns_and_rows_cross() {
++    let mut model = filled();
++    model
++        .update_range_style(&rows(9, 1), "font.i", "true")
++        .unwrap();
++    model
++        .update_range_style(&columns(4, 2), "font.b", "true")
++        .unwrap();
++    // both, where they cross
++    assert!(bold(&model, 9, 4) && italic(&model, 9, 4) && italic(&model, 9, 3));
++    assert!(!bold(&model, 9, 3) && !italic(&model, 8, 4) && bold(&model, 8, 5));
++    assert_eq!(count(&model), 202);
++    model
++        .update_range_style(&rows(12, 1), "font.i", "true")
++        .unwrap();
++    assert!(bold(&model, 12, 4) && italic(&model, 12, 4) && !bold(&model, 12, 6));
++    // the same for another copy of the workbook
++    let mut copy = new_empty_user_model();
++    copy.apply_external_diffs(&model.flush_send_queue())
++        .unwrap();
++    for (row, column) in [(9, 3), (9, 4), (12, 4), (12, 6), (8, 5), (3, 2)] {
++        assert_eq!(
++            copy.get_cell_style(0, row, column).unwrap(),
++            model.get_cell_style(0, row, column).unwrap()
++        );
++    }
++    for _ in 0..3 {
++        model.undo().unwrap();
++    }
++    copy.apply_external_diffs(&model.flush_send_queue())
++        .unwrap();
++    assert!(!bold(&copy, 8, 5) && !italic(&copy, 9, 4) && !italic(&copy, 12, 9));
++    assert_eq!((count(&model), count(&copy)), (200, 200));
++}
++
++#[test]
++fn everything_is_cleared() {
++    let mut model = filled();
++    model.set_user_input(0, 300, 300, "=B1").unwrap();
++    model
++        .update_range_style(&columns(1, 3), "font.b", "true")
++        .unwrap();
++    model
++        .update_range_style(&rows(2, 1), "font.i", "true")
++        .unwrap();
++    let before = count(&model);
++    model.range_clear_contents(&ALL).unwrap();
++    assert_eq!(model.get_formatted_cell_value(0, 5, 2).unwrap(), "");
++    assert!(bold(&model, 5, 2) && count(&model) == before);
++    model.undo().unwrap();
++    assert_eq!(model.get_formatted_cell_value(0, 300, 300).unwrap(), "x");
++    // the formats
++    model.range_clear_formatting(&ALL).unwrap();
++    assert!(!bold(&model, 5, 2) && !bold(&model, 900, 1) && !italic(&model, 2, 90));
++    assert_eq!(model.get_formatted_cell_value(0, 5, 2).unwrap(), "x");
++    model.undo().unwrap();
++    assert!(bold(&model, 5, 2) && bold(&model, 900, 1) && italic(&model, 2, 90));
++    // and all
++    model.range_clear_all(&ALL).unwrap();
++    assert_eq!(count(&model), 0);
++    assert!(!bold(&model, 5, 2) && !bold(&model, 900, 1) && !italic(&model, 2, 90));
++    model.undo().unwrap();
++    assert_eq!(model.get_formatted_cell_value(0, 300, 300).unwrap(), "x");
++    assert!(bold(&model, 5, 2) && bold(&model, 900, 1) && italic(&model, 2, 90));
++    model.redo().unwrap();
++    assert_eq!(count(&model), 0);
++    // a row in columns with a style can be without
++    model.undo().unwrap();
++    model.range_clear_formatting(&rows(7, 1)).unwrap();
++    assert!(!bold(&model, 7, 1) && !bold(&model, 7, 2) && bold(&model, 8, 1));
++}
++
++#[test]
++fn widths_and_heights_stay() {
++    let mut model = filled();
++    model.set_columns_width(0, 3, 3, 222.0).unwrap();
++    model.set_columns_hidden(0, 5, 5, true).unwrap();
++    model.update_range_style(&ALL, "font.b", "true").unwrap();
++    model.range_clear_formatting(&ALL).unwrap();
++    for _ in 0..2 {
++        assert_eq!(model.get_column_width(0, 3).unwrap(), 222.0);
++        assert_eq!(model.get_column_width(0, 5).unwrap(), 0.0);
++        assert_eq!(model.get_row_height(0, 7).unwrap(), 33.0);
++        model.undo().unwrap();
++    }
++    assert!(!bold(&model, 1, 1));
++}
 diff --git a/base/src/tz/local_tz.rs b/base/src/tz/local_tz.rs
 new file mode 100644
 index 0000000..62445a3
@@ -15684,8 +15912,637 @@ index c4f56a3..a5ebe6d 100644
              };
              let mut progression_idx = 0;
              for column_ref in column_range.iter() {
+diff --git a/base/src/user_model/border.rs b/base/src/user_model/border.rs
+index 5b48641..c058f59 100644
+--- a/base/src/user_model/border.rs
++++ b/base/src/user_model/border.rs
+@@ -1,340 +1,100 @@
+ use crate::{
+     constants::{LAST_COLUMN, LAST_ROW},
+     expressions::types::Area,
++    types::Style,
+ };
+ 
+ use super::{
+-    border_utils::is_max_border, common::BorderType, history::Diff, BorderArea, UserModel,
++    border_utils::is_max_border, common::BorderType, restyle::Place, BorderArea, UserModel,
+ };
+ 
+-impl<'a> UserModel<'a> {
+-    fn update_single_cell_border(
+-        &mut self,
+-        border_area: &BorderArea,
+-        cell: (u32, i32, i32),
+-        range: (i32, i32, i32, i32),
+-        diff_list: &mut Vec<Diff>,
+-    ) -> Result<(), String> {
+-        let (sheet, row, column) = cell;
+-        let (first_row, first_column, last_row, last_column) = range;
+-
+-        let old_value = self.model.get_cell_style_or_none(sheet, row, column)?;
+-        let mut new_value = match &old_value {
+-            Some(value) => value.clone(),
+-            None => Default::default(),
+-        };
+-        match border_area.r#type {
+-            BorderType::All => {
+-                new_value.border.top = Some(border_area.item.clone());
+-                new_value.border.right = Some(border_area.item.clone());
+-                new_value.border.bottom = Some(border_area.item.clone());
+-                new_value.border.left = Some(border_area.item.clone());
++/// The style of a cell once the area it is in has got borders
++fn with_border(old: &Style, place: Place, area: &BorderArea) -> Style {
++    let mut new = old.clone();
++    let line = || Some(area.item.clone());
++    let border = &mut new.border;
++    match area.r#type {
++        BorderType::All => {
++            border.top = line();
++            border.right = line();
++            border.bottom = line();
++            border.left = line();
++        }
++        BorderType::Inner => {
++            if !place.top {
++                border.top = line();
+             }
+-            BorderType::Inner => {
+-                if row != first_row {
+-                    new_value.border.top = Some(border_area.item.clone());
+-                }
+-                if row != last_row {
+-                    new_value.border.bottom = Some(border_area.item.clone());
+-                }
+-                if column != first_column {
+-                    new_value.border.left = Some(border_area.item.clone());
+-                }
+-                if column != last_column {
+-                    new_value.border.right = Some(border_area.item.clone());
+-                }
++            if !place.bottom {
++                border.bottom = line();
+             }
+-            BorderType::Outer => {
+-                if row == first_row {
+-                    new_value.border.top = Some(border_area.item.clone());
+-                }
+-                if row == last_row {
+-                    new_value.border.bottom = Some(border_area.item.clone());
+-                }
+-                if column == first_column {
+-                    new_value.border.left = Some(border_area.item.clone());
+-                }
+-                if column == last_column {
+-                    new_value.border.right = Some(border_area.item.clone());
+-                }
++            if !place.left {
++                border.left = line();
+             }
+-            BorderType::Top => {
+-                if row == first_row {
+-                    new_value.border.top = Some(border_area.item.clone());
+-                }
++            if !place.right {
++                border.right = line();
+             }
+-            BorderType::Right => {
+-                if column == last_column {
+-                    new_value.border.right = Some(border_area.item.clone());
+-                }
++        }
++        BorderType::Outer => {
++            if place.top {
++                border.top = line();
+             }
+-            BorderType::Bottom => {
+-                if row == last_row {
+-                    new_value.border.bottom = Some(border_area.item.clone());
+-                }
++            if place.bottom {
++                border.bottom = line();
+             }
+-            BorderType::Left => {
+-                if column == first_column {
+-                    new_value.border.left = Some(border_area.item.clone());
+-                }
++            if place.left {
++                border.left = line();
+             }
+-            BorderType::CenterH => {
+-                if row != first_row {
+-                    new_value.border.top = Some(border_area.item.clone());
+-                }
+-                if row != last_row {
+-                    new_value.border.bottom = Some(border_area.item.clone());
+-                }
++            if place.right {
++                border.right = line();
+             }
+-            BorderType::CenterV => {
+-                if column != first_column {
+-                    new_value.border.left = Some(border_area.item.clone());
+-                }
+-                if column != last_column {
+-                    new_value.border.right = Some(border_area.item.clone());
+-                }
++        }
++        BorderType::Top => {
++            if place.top {
++                border.top = line();
+             }
+-            BorderType::None => {
+-                new_value.border.top = None;
+-                new_value.border.right = None;
+-                new_value.border.bottom = None;
+-                new_value.border.left = None;
++        }
++        BorderType::Right => {
++            if place.right {
++                border.right = line();
+             }
+         }
+-        self.model.set_cell_style(sheet, row, column, &new_value)?;
+-        diff_list.push(Diff::SetCellStyle {
+-            sheet,
+-            row,
+-            column,
+-            old_value: Box::new(old_value),
+-            new_value: Box::new(new_value),
+-        });
+-        Ok(())
+-    }
+-
+-    fn set_rows_with_border(
+-        &mut self,
+-        sheet: u32,
+-        first_row: i32,
+-        last_row: i32,
+-        border_area: &BorderArea,
+-    ) -> Result<(), String> {
+-        let mut diff_list = Vec::new();
+-        for row in first_row..=last_row {
+-            let old_value = self.model.get_row_style(sheet, row)?;
+-            let mut new_value = match &old_value {
+-                Some(value) => value.clone(),
+-                None => Default::default(),
+-            };
+-
+-            match border_area.r#type {
+-                BorderType::All => {
+-                    new_value.border.top = Some(border_area.item.clone());
+-                    new_value.border.right = Some(border_area.item.clone());
+-                    new_value.border.bottom = Some(border_area.item.clone());
+-                    new_value.border.left = Some(border_area.item.clone());
+-                }
+-                BorderType::Inner => {
+-                    if row != first_row {
+-                        new_value.border.top = Some(border_area.item.clone());
+-                    }
+-                    if row != last_row {
+-                        new_value.border.bottom = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::Outer => {
+-                    if row == first_row {
+-                        new_value.border.top = Some(border_area.item.clone());
+-                    }
+-                    if row == last_row {
+-                        new_value.border.bottom = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::Top => {
+-                    if row == first_row {
+-                        new_value.border.top = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::Right => {
+-                    // noop
+-                }
+-                BorderType::Bottom => {
+-                    if row == last_row {
+-                        new_value.border.bottom = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::Left => {
+-                    // noop
+-                }
+-                BorderType::CenterH => {
+-                    if row != first_row {
+-                        new_value.border.top = Some(border_area.item.clone());
+-                    }
+-                    if row != last_row {
+-                        new_value.border.bottom = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::CenterV => {
+-                    new_value.border.left = Some(border_area.item.clone());
+-                    new_value.border.right = Some(border_area.item.clone());
+-                }
+-                BorderType::None => {
+-                    new_value.border.top = None;
+-                    new_value.border.right = None;
+-                    new_value.border.bottom = None;
+-                    new_value.border.left = None;
+-                }
++        BorderType::Bottom => {
++            if place.bottom {
++                border.bottom = line();
+             }
+-
+-            // We need to go throw each non-empty cell in the row
+-            let columns: Vec<i32> = self
+-                .model
+-                .workbook
+-                .worksheet(sheet)?
+-                .sheet_data
+-                .columns_in_row(row);
+-            for column in columns {
+-                self.update_single_cell_border(
+-                    border_area,
+-                    (sheet, row, column),
+-                    (first_row, 1, last_row, LAST_COLUMN),
+-                    &mut diff_list,
+-                )?;
++        }
++        BorderType::Left => {
++            if place.left {
++                border.left = line();
+             }
+-
+-            self.model.set_row_style(sheet, row, &new_value)?;
+-            diff_list.push(Diff::SetRowStyle {
+-                sheet,
+-                row,
+-                old_value: Box::new(old_value),
+-                new_value: Box::new(new_value),
+-            });
+         }
+-        // TODO: We need to check the rows above and below. also any non empty cell in the rows above and below.
+-        self.push_diff_list(diff_list);
+-        Ok(())
+-    }
+-
+-    fn set_columns_with_border(
+-        &mut self,
+-        sheet: u32,
+-        first_column: i32,
+-        last_column: i32,
+-        border_area: &BorderArea,
+-    ) -> Result<(), String> {
+-        let mut diff_list = Vec::new();
+-        // We need all the rows in the column to update the style
+-        // NB: This is too much, this is all the rows that have values
+-        let data_rows: Vec<i32> = self.model.workbook.worksheet(sheet)?.sheet_data.rows();
+-        let styled_rows = &self.model.workbook.worksheet(sheet)?.rows.clone();
+-        for column in first_column..=last_column {
+-            let old_value = self.model.get_column_style(sheet, column)?;
+-            let mut new_value = match &old_value {
+-                Some(value) => value.clone(),
+-                None => Default::default(),
+-            };
+-
+-            match border_area.r#type {
+-                BorderType::All => {
+-                    new_value.border.top = Some(border_area.item.clone());
+-                    new_value.border.right = Some(border_area.item.clone());
+-                    new_value.border.bottom = Some(border_area.item.clone());
+-                    new_value.border.left = Some(border_area.item.clone());
+-                }
+-                BorderType::Inner => {
+-                    if column != first_column {
+-                        new_value.border.left = Some(border_area.item.clone());
+-                    }
+-                    if column != last_column {
+-                        new_value.border.right = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::Outer => {
+-                    if column == first_column {
+-                        new_value.border.left = Some(border_area.item.clone());
+-                    }
+-                    if column == last_column {
+-                        new_value.border.right = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::Top => {
+-                    // noop
+-                }
+-                BorderType::Right => {
+-                    if column == last_column {
+-                        new_value.border.right = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::Bottom => {
+-                    // noop
+-                }
+-                BorderType::Left => {
+-                    if column == first_column {
+-                        new_value.border.left = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::CenterH => {
+-                    new_value.border.top = Some(border_area.item.clone());
+-                    new_value.border.bottom = Some(border_area.item.clone());
+-                }
+-                BorderType::CenterV => {
+-                    if column != first_column {
+-                        new_value.border.left = Some(border_area.item.clone());
+-                    }
+-                    if column != last_column {
+-                        new_value.border.right = Some(border_area.item.clone());
+-                    }
+-                }
+-                BorderType::None => {
+-                    new_value.border.top = None;
+-                    new_value.border.right = None;
+-                    new_value.border.bottom = None;
+-                    new_value.border.left = None;
+-                }
++        BorderType::CenterH => {
++            if !place.top {
++                border.top = line();
+             }
+-            // We need to go through each non empty cell in the column
+-            for &row in &data_rows {
+-                if self
+-                    .model
+-                    .workbook
+-                    .worksheet(sheet)?
+-                    .cell(row, column)
+-                    .is_some()
+-                {
+-                    self.update_single_cell_border(
+-                        border_area,
+-                        (sheet, row, column),
+-                        (1, first_column, LAST_ROW, last_column),
+-                        &mut diff_list,
+-                    )?;
+-                }
++            if !place.bottom {
++                border.bottom = line();
+             }
+-
+-            // We also need to overwrite those that have a row style
+-            for row_s in styled_rows.iter() {
+-                let row = row_s.r;
+-                self.update_single_cell_border(
+-                    border_area,
+-                    (sheet, row, column),
+-                    (1, first_column, LAST_ROW, last_column),
+-                    &mut diff_list,
+-                )?;
++        }
++        BorderType::CenterV => {
++            if !place.left {
++                border.left = line();
++            }
++            if !place.right {
++                border.right = line();
+             }
+-
+-            self.model.set_column_style(sheet, column, &new_value)?;
+-            diff_list.push(Diff::SetColumnStyle {
+-                sheet,
+-                column,
+-                old_value: Box::new(old_value),
+-                new_value: Box::new(new_value),
+-            });
+         }
+-        // We need to check the borders of the column to the left and the column to the right
+-        // We also need to check every non-empty cell in the columns to the left and right
+-        self.push_diff_list(diff_list);
+-        Ok(())
++        BorderType::None => {
++            border.top = None;
++            border.right = None;
++            border.bottom = None;
++            border.left = None;
++        }
+     }
++    new
++}
+ 
++impl<'a> UserModel<'a> {
+     /// Sets the border in an area of cells.
+     /// When setting the border we need to check if the adjacent cells have a "heavier" border
+     /// If that is the case we need to change it
+@@ -348,152 +108,74 @@ impl<'a> UserModel<'a> {
+         let first_column = range.column;
+         let last_row = first_row + range.height - 1;
+         let last_column = first_column + range.width - 1;
+-        if first_row == 1 && last_row == LAST_ROW {
+-            // full columns
+-            self.set_columns_with_border(sheet, first_column, last_column, border_area)?;
+-            return Ok(());
+-        }
+-        if first_column == 1 && last_column == LAST_COLUMN {
+-            // full rows
+-            self.set_rows_with_border(sheet, first_row, last_row, border_area)?;
++        let mut diff_list = self.restyle(range, &|style, place| {
++            Ok(with_border(style, place, border_area))
++        })?;
++        if (first_row == 1 && last_row == LAST_ROW)
++            || (first_column == 1 && last_column == LAST_COLUMN)
++        {
++            // TODO: the cells beside whole columns and rows
++            self.push_diff_list(diff_list);
+             return Ok(());
+         }
+-        let mut diff_list = Vec::new();
+-        for row in first_row..=last_row {
+-            for column in first_column..=last_column {
+-                self.update_single_cell_border(
+-                    border_area,
+-                    (sheet, row, column),
+-                    (first_row, first_column, last_row, last_column),
+-                    &mut diff_list,
+-                )?;
+-            }
+-        }
+ 
+-        // bottom of the cells above the first
+-        if first_row > 1
+-            && [
+-                BorderType::All,
+-                BorderType::None,
+-                BorderType::Outer,
+-                BorderType::Top,
+-            ]
+-            .contains(&border_area.r#type)
+-        {
+-            let row = first_row - 1;
+-            for column in first_column..=last_column {
+-                let old_value = self.model.get_style_for_cell(sheet, row, column)?;
+-                if is_max_border(Some(&border_area.item), old_value.border.bottom.as_ref()) {
+-                    let mut style = old_value.clone();
+-                    if border_area.r#type == BorderType::None {
+-                        style.border.bottom = None;
+-                    } else {
+-                        style.border.bottom = Some(border_area.item.clone());
+-                    }
+-                    self.model.set_cell_style(sheet, row, column, &style)?;
+-                    diff_list.push(Diff::SetCellStyle {
+-                        sheet,
+-                        row,
+-                        column,
+-                        old_value: Box::new(Some(old_value)),
+-                        new_value: Box::new(style),
+-                    });
+-                }
+-            }
++        // The cells on each side of the area share a border with it.
++        let kind = &border_area.r#type;
++        let all = matches!(kind, BorderType::All | BorderType::None | BorderType::Outer);
++        let line = (*kind != BorderType::None).then(|| border_area.item.clone());
++        let wins = |old: Option<&_>| is_max_border(Some(&border_area.item), old);
++        let anywhere = |_: i32, _: i32| Place::default();
++        // above
++        if first_row > 1 && (all || *kind == BorderType::Top) {
++            let cells: Vec<_> = (first_column..=last_column)
++                .map(|column| (first_row - 1, column))
++                .collect();
++            diff_list.extend(self.restyle_cells(sheet, &cells, &anywhere, &|old, _| {
++                let mut new = old.clone();
++                if wins(old.border.bottom.as_ref()) {
++                    new.border.bottom.clone_from(&line);
++                }
++                Ok(new)
++            })?);
+         }
+-        // Cells to the right
+-        if last_column < LAST_COLUMN
+-            && [
+-                BorderType::All,
+-                BorderType::None,
+-                BorderType::Outer,
+-                BorderType::Right,
+-            ]
+-            .contains(&border_area.r#type)
+-        {
+-            let column = last_column + 1;
+-            for row in first_row..=last_row {
+-                let old_value = self.model.get_style_for_cell(sheet, row, column)?;
+-                // If the border in the adjacent cell is "heavier" we change it
+-                if is_max_border(Some(&border_area.item), old_value.border.left.as_ref()) {
+-                    let mut style = old_value.clone();
+-                    if border_area.r#type == BorderType::None {
+-                        style.border.left = None;
+-                    } else {
+-                        style.border.left = Some(border_area.item.clone());
+-                    }
+-                    self.model.set_cell_style(sheet, row, column, &style)?;
+-                    diff_list.push(Diff::SetCellStyle {
+-                        sheet,
+-                        row,
+-                        column,
+-                        old_value: Box::new(Some(old_value)),
+-                        new_value: Box::new(style),
+-                    });
+-                }
+-            }
++        // to the right
++        if last_column < LAST_COLUMN && (all || *kind == BorderType::Right) {
++            let cells: Vec<_> = (first_row..=last_row)
++                .map(|row| (row, last_column + 1))
++                .collect();
++            diff_list.extend(self.restyle_cells(sheet, &cells, &anywhere, &|old, _| {
++                let mut new = old.clone();
++                if wins(old.border.left.as_ref()) {
++                    new.border.left.clone_from(&line);
++                }
++                Ok(new)
++            })?);
+         }
+-        // Cells below
+-        if last_row < LAST_ROW
+-            && [
+-                BorderType::All,
+-                BorderType::None,
+-                BorderType::Outer,
+-                BorderType::Bottom,
+-            ]
+-            .contains(&border_area.r#type)
+-        {
+-            let row = last_row + 1;
+-            for column in first_column..=last_column {
+-                let old_value = self.model.get_style_for_cell(sheet, row, column)?;
+-                if is_max_border(Some(&border_area.item), old_value.border.top.as_ref()) {
+-                    let mut style = old_value.clone();
+-                    if border_area.r#type == BorderType::None {
+-                        style.border.top = None;
+-                    } else {
+-                        style.border.top = Some(border_area.item.clone());
+-                    }
+-                    self.model.set_cell_style(sheet, row, column, &style)?;
+-                    diff_list.push(Diff::SetCellStyle {
+-                        sheet,
+-                        row,
+-                        column,
+-                        old_value: Box::new(Some(old_value)),
+-                        new_value: Box::new(style),
+-                    });
+-                }
+-            }
++        // below
++        if last_row < LAST_ROW && (all || *kind == BorderType::Bottom) {
++            let cells: Vec<_> = (first_column..=last_column)
++                .map(|column| (last_row + 1, column))
++                .collect();
++            diff_list.extend(self.restyle_cells(sheet, &cells, &anywhere, &|old, _| {
++                let mut new = old.clone();
++                if wins(old.border.top.as_ref()) {
++                    new.border.top.clone_from(&line);
++                }
++                Ok(new)
++            })?);
+         }
+-        // Cells to the left
+-        if first_column > 1
+-            && [
+-                BorderType::All,
+-                BorderType::None,
+-                BorderType::Outer,
+-                BorderType::Left,
+-            ]
+-            .contains(&border_area.r#type)
+-        {
+-            let column = first_column - 1;
+-            for row in first_row..=last_row {
+-                let old_value = self.model.get_style_for_cell(sheet, row, column)?;
+-                if is_max_border(Some(&border_area.item), old_value.border.right.as_ref()) {
+-                    let mut style = old_value.clone();
+-                    if border_area.r#type == BorderType::None {
+-                        style.border.right = None;
+-                    } else {
+-                        style.border.right = Some(border_area.item.clone());
+-                    }
+-                    self.model.set_cell_style(sheet, row, column, &style)?;
+-                    diff_list.push(Diff::SetCellStyle {
+-                        sheet,
+-                        row,
+-                        column,
+-                        old_value: Box::new(Some(old_value)),
+-                        new_value: Box::new(style),
+-                    });
+-                }
+-            }
++        // to the left
++        if first_column > 1 && (all || *kind == BorderType::Left) {
++            let cells: Vec<_> = (first_row..=last_row)
++                .map(|row| (row, first_column - 1))
++                .collect();
++            diff_list.extend(self.restyle_cells(sheet, &cells, &anywhere, &|old, _| {
++                let mut new = old.clone();
++                if wins(old.border.right.as_ref()) {
++                    new.border.right.clone_from(&line);
++                }
++                Ok(new)
++            })?);
+         }
+ 
+         self.push_diff_list(diff_list);
 diff --git a/base/src/user_model/clipboard.rs b/base/src/user_model/clipboard.rs
-index 0e094de..b7c3ac8 100644
+index 0e094de..b0ced42 100644
 --- a/base/src/user_model/clipboard.rs
 +++ b/base/src/user_model/clipboard.rs
 @@ -1,12 +1,9 @@
@@ -15786,7 +16643,19 @@ index 0e094de..b7c3ac8 100644
                  let style = self.model.get_style_for_cell(sheet, row, column)?;
                  let is_spill = matches!(
                      self.model.get_cell_structure(sheet, row, column)?,
-@@ -745,18 +799,8 @@ impl<'a> UserModel<'a> {
+@@ -452,7 +506,10 @@ impl<'a> UserModel<'a> {
+                         column,
+                         width: 1,
+                         height: 1,
+-                        old_value: vec![vec![old_value.clone()]],
++                        old_value: old_value
++                            .iter()
++                            .map(|cell| (row, column, cell.clone()))
++                            .collect(),
+                     });
+ 
+                     // a cut also moves the link away from the source cell
+@@ -745,18 +802,8 @@ impl<'a> UserModel<'a> {
          let sheet = area.sheet;
  
          // First pass: parse all records so we know the full extent before touching any cells.
@@ -15807,7 +16676,7 @@ index 0e094de..b7c3ac8 100644
          if records.is_empty() {
              return Ok(());
          }
-@@ -796,6 +840,7 @@ impl<'a> UserModel<'a> {
+@@ -796,6 +843,7 @@ impl<'a> UserModel<'a> {
          for row_data in &records {
              let mut column = area.column;
              for value in row_data {
@@ -15816,7 +16685,7 @@ index 0e094de..b7c3ac8 100644
                  diff_list.push(Diff::SetCellValue {
                      sheet,
 diff --git a/base/src/user_model/common.rs b/base/src/user_model/common.rs
-index 1d489cd..b0e5a22 100644
+index 1d489cd..9b76474 100644
 --- a/base/src/user_model/common.rs
 +++ b/base/src/user_model/common.rs
 @@ -10,7 +10,7 @@ use crate::{
@@ -15880,16 +16749,62 @@ index 1d489cd..b0e5a22 100644
  }
  
  fn boolean(value: &str) -> Result<bool, String> {
-@@ -227,7 +240,7 @@ fn update_style(old_value: &Style, style_path: &str, value: &str) -> Result<Styl
+@@ -227,8 +240,11 @@ fn update_style(old_value: &Style, style_path: &str, value: &str) -> Result<Styl
  /// ```
  pub struct UserModel<'a> {
      pub(crate) model: Model<'a>,
 -    history: History,
 +    pub(super) history: History,
      send_queue: Vec<QueueDiffs>,
++    /// Nobody asks for what is in the queue, only whether something has changed
++    no_queue: bool,
++    changed: bool,
      pause_evaluation: bool,
      /// What the user is looking at: selected sheet, selection and scroll
-@@ -377,6 +390,21 @@ impl<'a> UserModel<'a> {
+     /// position of each sheet, window size. Runtime state only: it is not
+@@ -270,6 +286,8 @@ impl<'a> UserModel<'a> {
+             model,
+             history: History::default(),
+             send_queue: vec![],
++            no_queue: false,
++            changed: false,
+             pause_evaluation: false,
+             view: WorkbookView::default(),
+         };
+@@ -292,6 +310,8 @@ impl<'a> UserModel<'a> {
+             model,
+             history: History::default(),
+             send_queue: vec![],
++            no_queue: false,
++            changed: false,
+             pause_evaluation: false,
+             view: WorkbookView::default(),
+         })
+@@ -344,10 +364,7 @@ impl<'a> UserModel<'a> {
+     pub fn undo(&mut self) -> Result<(), String> {
+         if let Some(diff_list) = self.history.undo() {
+             self.apply_undo_diff_list(&diff_list)?;
+-            self.send_queue.push(QueueDiffs {
+-                r#type: DiffType::Undo,
+-                list: diff_list.clone(),
+-            });
++            self.send(DiffType::Undo, &diff_list);
+         };
+         Ok(())
+     }
+@@ -359,10 +376,7 @@ impl<'a> UserModel<'a> {
+     pub fn redo(&mut self) -> Result<(), String> {
+         if let Some(diff_list) = self.history.redo() {
+             self.apply_diff_list(&diff_list)?;
+-            self.send_queue.push(QueueDiffs {
+-                r#type: DiffType::Redo,
+-                list: diff_list.clone(),
+-            });
++            self.send(DiffType::Redo, &diff_list);
+         };
+         Ok(())
+     }
+@@ -377,6 +391,21 @@ impl<'a> UserModel<'a> {
          !self.history.redo_stack.is_empty()
      }
  
@@ -15911,20 +16826,41 @@ index 1d489cd..b0e5a22 100644
      /// Pauses automatic evaluation.
      ///
      /// See also:
-@@ -418,6 +446,12 @@ impl<'a> UserModel<'a> {
+@@ -418,6 +447,33 @@ impl<'a> UserModel<'a> {
          q
      }
  
 +    /// Whether something has changed since this was asked the last time. For programs
-+    /// that do not keep models in sync: it empties the queue, too.
++    /// that do not keep models in sync: from now on nothing is kept for that.
 +    pub fn take_changes(&mut self) -> bool {
-+        !std::mem::take(&mut self.send_queue).is_empty()
++        self.no_queue = true;
++        !std::mem::take(&mut self.send_queue).is_empty() | std::mem::take(&mut self.changed)
++    }
++
++    fn send(&mut self, r#type: DiffType, diff_list: &DiffList) {
++        if self.no_queue {
++            self.changed = true;
++            return;
++        }
++        let mut list = Vec::with_capacity(diff_list.len());
++        for diff in diff_list {
++            match diff {
++                Diff::Restyle {
++                    sheet,
++                    cells,
++                    rows,
++                    columns,
++                } => self.restyle_in_full(*sheet, cells, rows, columns, &mut list),
++                other => list.push(other.clone()),
++            }
++        }
++        self.send_queue.push(QueueDiffs { r#type, list });
 +    }
 +
      /// This are external diffs that need to be applied to the model
      ///
      /// This is used together with [flush_send_queue](UserModel::flush_send_queue) to keep two remote models in sync
-@@ -456,6 +490,7 @@ impl<'a> UserModel<'a> {
+@@ -456,6 +512,7 @@ impl<'a> UserModel<'a> {
          if !is_valid_row(row) {
              return Err("Invalid row".to_string());
          }
@@ -15932,7 +16868,7 @@ index 1d489cd..b0e5a22 100644
          let old_value = self
              .model
              .workbook
-@@ -643,6 +678,7 @@ impl<'a> UserModel<'a> {
+@@ -643,6 +700,7 @@ impl<'a> UserModel<'a> {
      /// * [Model::duplicate_sheet]
      pub fn duplicate_sheet(&mut self, sheet: u32) -> Result<(), String> {
          let (_name, new_index) = self.model.duplicate_sheet(sheet)?;
@@ -15940,7 +16876,297 @@ index 1d489cd..b0e5a22 100644
          self.set_selected_sheet(new_index)?;
          self.push_diff_list(vec![Diff::DuplicateSheet {
              source_index: sheet,
-@@ -1106,10 +1142,12 @@ impl<'a> UserModel<'a> {
+@@ -800,73 +858,54 @@ impl<'a> UserModel<'a> {
+     /// See also:
+     /// * [Model::range_clear_all]
+     pub fn range_clear_all(&mut self, range: &Area) -> Result<(), String> {
+-        let sheet = range.sheet;
+-        // TODO: full rows/columns
+-        let mut old_value = Vec::new();
+-        let mut old_style = Vec::new();
+-
+-        for row in range.row..range.row + range.height {
+-            let mut data_row = Vec::new();
+-            let mut style_row = Vec::new();
+-            for column in range.column..range.column + range.width {
+-                let old_value = self
+-                    .model
+-                    .workbook
+-                    .worksheet(sheet)?
+-                    .cell(row, column)
+-                    .map(Cow::into_owned);
+-                data_row.push(old_value);
+-                let old_style = self.model.get_style_for_cell(sheet, row, column)?;
+-                style_row.push(old_style);
+-            }
+-            old_value.push(data_row);
+-            old_style.push(style_row);
+-        }
++        let old_value = self.cells_with_contents(range)?;
+         // Clearing the cells also removes their links: capture them for undo
+         let link_diffs = self.range_link_diffs(range)?;
+         self.model.range_clear_all(range)?;
+         let mut diff_list = vec![Diff::RangeClearAll {
+-            sheet,
++            sheet: range.sheet,
+             row: range.row,
+             column: range.column,
+             width: range.width,
+             height: range.height,
+             old_value,
+-            old_style,
+         }];
+         diff_list.extend(link_diffs);
++        // whole columns and rows have styles of their own
++        if range.height == LAST_ROW || range.width == LAST_COLUMN {
++            diff_list.extend(self.unstyle(range)?);
++        }
+ 
+         self.push_diff_list(diff_list);
+         self.evaluate_if_not_paused();
+         Ok(())
+     }
+ 
++    /// The cells of an area that are there: only they can be cleared, and have to be kept
++    /// for undoing it.
++    fn cells_with_contents(&self, range: &Area) -> Result<Vec<(i32, i32, Cell)>, String> {
++        let cells = self.cells_in(range)?;
++        let worksheet = self.model.workbook.worksheet(range.sheet)?;
++        Ok(cells
++            .into_iter()
++            .filter_map(|(row, column)| {
++                let cell = worksheet.cell(row, column)?;
++                Some((row, column, cell.into_owned()))
++            })
++            .collect())
++    }
++
+     /// Deletes the content in cells, but keeps the style
+     ///
+     /// See also:
+     /// * [Model::range_clear_contents]
+     pub fn range_clear_contents(&mut self, range: &Area) -> Result<(), String> {
+-        let sheet = range.sheet;
+-        // TODO: full rows/columns
+-        let mut old_value = Vec::new();
+-        for row in range.row..range.row + range.height {
+-            let mut data_row = Vec::new();
+-            for column in range.column..range.column + range.width {
+-                let old_value = self
+-                    .model
+-                    .workbook
+-                    .worksheet(sheet)?
+-                    .cell(row, column)
+-                    .map(Cow::into_owned);
+-                data_row.push(old_value);
+-            }
+-            old_value.push(data_row);
+-        }
++        let old_value = self.cells_with_contents(range)?;
+         // Clearing the cells also removes their links: capture them for undo
+         let link_diffs = self.range_link_diffs(range)?;
+         self.model.range_clear_contents(range)?;
+         let mut diff_list = vec![Diff::RangeClearContents {
+-            sheet,
++            sheet: range.sheet,
+             row: range.row,
+             column: range.column,
+             width: range.width,
+@@ -901,192 +940,13 @@ impl<'a> UserModel<'a> {
+         Ok(diffs)
+     }
+ 
+-    fn clear_column_formatting(
+-        &mut self,
+-        sheet: u32,
+-        column: i32,
+-        diff_list: &mut Vec<Diff>,
+-    ) -> Result<(), String> {
+-        let old_value = self.model.get_column_style(sheet, column)?;
+-        self.model.delete_column_style(sheet, column)?;
+-        diff_list.push(Diff::DeleteColumnStyle {
+-            sheet,
+-            column,
+-            old_value: Box::new(old_value),
+-        });
+-
+-        let data_rows: Vec<i32> = self.model.workbook.worksheet(sheet)?.sheet_data.rows();
+-        let styled_rows = &self.model.workbook.worksheet(sheet)?.rows.clone();
+-
+-        // Delete the formatting in all non empty cells
+-        for row in data_rows {
+-            if let Some(old_style) = self.model.get_cell_style_or_none(sheet, row, column)? {
+-                // We can always assume that style with style_index 0 exists and it is the default
+-                self.model
+-                    .workbook
+-                    .worksheet_mut(sheet)?
+-                    .set_cell_style(row, column, 0)?;
+-                diff_list.push(Diff::CellClearFormatting {
+-                    sheet,
+-                    row,
+-                    column,
+-                    old_style: Box::new(Some(old_style)),
+-                });
+-            } else {
+-                let old_style = self.model.get_style_for_cell(sheet, row, column)?;
+-                if old_style != Style::default() {
+-                    self.model
+-                        .workbook
+-                        .worksheet_mut(sheet)?
+-                        .set_cell_style(row, column, 0)?;
+-                    diff_list.push(Diff::CellClearFormatting {
+-                        sheet,
+-                        row,
+-                        column,
+-                        old_style: Box::new(None),
+-                    });
+-                }
+-            }
+-        }
+-        // Delete the formatting in all cells with a row style
+-        for row in styled_rows {
+-            if let Some(old_style) = self.model.get_cell_style_or_none(sheet, row.r, column)? {
+-                // We can always assume that style with style_index 0 exists and it is the default
+-                self.model
+-                    .workbook
+-                    .worksheet_mut(sheet)?
+-                    .set_cell_style(row.r, column, 0)?;
+-                diff_list.push(Diff::CellClearFormatting {
+-                    sheet,
+-                    row: row.r,
+-                    column,
+-                    old_style: Box::new(Some(old_style)),
+-                });
+-            } else {
+-                let old_style = self.model.get_style_for_cell(sheet, row.r, column)?;
+-                if old_style != Style::default() {
+-                    self.model
+-                        .workbook
+-                        .worksheet_mut(sheet)?
+-                        .set_cell_style(row.r, column, 0)?;
+-                    diff_list.push(Diff::CellClearFormatting {
+-                        sheet,
+-                        row: row.r,
+-                        column,
+-                        old_style: Box::new(None),
+-                    });
+-                }
+-            }
+-        }
+-        Ok(())
+-    }
+-
+-    fn clear_row_formatting(
+-        &mut self,
+-        sheet: u32,
+-        row: i32,
+-        diff_list: &mut Vec<Diff>,
+-    ) -> Result<(), String> {
+-        let old_value = self.model.get_row_style(sheet, row)?;
+-        self.model.delete_row_style(sheet, row)?;
+-        diff_list.push(Diff::DeleteRowStyle {
+-            sheet,
+-            row,
+-            old_value: Box::new(old_value),
+-        });
+-
+-        // Delete the formatting in all non empty cells
+-        let columns: Vec<i32> = self
+-            .model
+-            .workbook
+-            .worksheet(sheet)?
+-            .sheet_data
+-            .columns_in_row(row);
+-        for column in columns {
+-            if let Some(old_style) = self.model.get_cell_style_or_none(sheet, row, column)? {
+-                // We can always assume that style with style_index 0 exists and it is the default
+-                self.model
+-                    .workbook
+-                    .worksheet_mut(sheet)?
+-                    .set_cell_style(row, column, 0)?;
+-                diff_list.push(Diff::CellClearFormatting {
+-                    sheet,
+-                    row,
+-                    column,
+-                    old_style: Box::new(Some(old_style)),
+-                });
+-            } else {
+-                let old_style = self.model.get_style_for_cell(sheet, row, column)?;
+-                if old_style != Style::default() {
+-                    self.model
+-                        .workbook
+-                        .worksheet_mut(sheet)?
+-                        .set_cell_style(row, column, 0)?;
+-                    diff_list.push(Diff::CellClearFormatting {
+-                        sheet,
+-                        row,
+-                        column,
+-                        old_style: Box::new(None),
+-                    });
+-                }
+-            }
+-        }
+-        Ok(())
+-    }
+-
+     /// Removes cells styles and formatting, but keeps the content
+     ///
+     /// See also:
+     /// * [UserModel::range_clear_all]
+     /// * [UserModel::range_clear_contents]
+     pub fn range_clear_formatting(&mut self, range: &Area) -> Result<(), String> {
+-        let sheet = range.sheet;
+-        let mut diff_list = Vec::new();
+-        if range.row == 1 && range.height == LAST_ROW {
+-            for column in range.column..range.column + range.width {
+-                self.clear_column_formatting(sheet, column, &mut diff_list)?;
+-            }
+-            self.push_diff_list(diff_list);
+-            return Ok(());
+-        }
+-        if range.column == 1 && range.width == LAST_COLUMN {
+-            for row in range.row..range.row + range.height {
+-                self.clear_row_formatting(sheet, row, &mut diff_list)?;
+-            }
+-            self.push_diff_list(diff_list);
+-            return Ok(());
+-        }
+-        for row in range.row..range.row + range.height {
+-            for column in range.column..range.column + range.width {
+-                if let Some(old_style) = self.model.get_cell_style_or_none(sheet, row, column)? {
+-                    // We can always assume that style with style_index 0 exists and it is the default
+-                    self.model
+-                        .workbook
+-                        .worksheet_mut(sheet)?
+-                        .set_cell_style(row, column, 0)?;
+-                    diff_list.push(Diff::CellClearFormatting {
+-                        sheet,
+-                        row,
+-                        column,
+-                        old_style: Box::new(Some(old_style)),
+-                    });
+-                } else {
+-                    let old_style = self.model.get_style_for_cell(sheet, row, column)?;
+-                    if old_style != Style::default() {
+-                        self.model
+-                            .workbook
+-                            .worksheet_mut(sheet)?
+-                            .set_cell_style(row, column, 0)?;
+-                        diff_list.push(Diff::CellClearFormatting {
+-                            sheet,
+-                            row,
+-                            column,
+-                            old_style: Box::new(None),
+-                        });
+-                    }
+-                }
+-            }
+-        }
++        let diff_list = self.unstyle(range)?;
+         self.push_diff_list(diff_list);
+         Ok(())
+     }
+@@ -1106,10 +966,12 @@ impl<'a> UserModel<'a> {
      /// See also [`Model::insert_rows`].
      pub fn insert_rows(&mut self, sheet: u32, row: i32, row_count: i32) -> Result<(), String> {
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15953,7 +17179,7 @@ index 1d489cd..b0e5a22 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::InsertRows {
              sheet,
-@@ -1140,10 +1178,12 @@ impl<'a> UserModel<'a> {
+@@ -1140,10 +1002,12 @@ impl<'a> UserModel<'a> {
          column_count: i32,
      ) -> Result<(), String> {
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15966,7 +17192,7 @@ index 1d489cd..b0e5a22 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::InsertColumns {
              sheet,
-@@ -1207,10 +1247,14 @@ impl<'a> UserModel<'a> {
+@@ -1207,10 +1071,14 @@ impl<'a> UserModel<'a> {
          })?;
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15981,7 +17207,7 @@ index 1d489cd..b0e5a22 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.extend(link_diffs);
          diff_list.push(Diff::DeleteRows {
-@@ -1290,12 +1334,16 @@ impl<'a> UserModel<'a> {
+@@ -1290,12 +1158,16 @@ impl<'a> UserModel<'a> {
          })?;
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -15998,7 +17224,7 @@ index 1d489cd..b0e5a22 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.extend(link_diffs);
          diff_list.push(Diff::DeleteColumns {
-@@ -1339,11 +1387,31 @@ impl<'a> UserModel<'a> {
+@@ -1339,11 +1211,31 @@ impl<'a> UserModel<'a> {
          }
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -16030,7 +17256,7 @@ index 1d489cd..b0e5a22 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::MoveColumns {
              sheet,
-@@ -1384,11 +1452,31 @@ impl<'a> UserModel<'a> {
+@@ -1384,11 +1276,31 @@ impl<'a> UserModel<'a> {
          }
  
          let old_merged_cells = self.model.get_merged_cells(sheet)?.to_vec();
@@ -16062,7 +17288,174 @@ index 1d489cd..b0e5a22 100644
          diff_list.extend(self.auto_filter_snapshot_diffs(sheet, old_auto_filter)?);
          diff_list.push(Diff::MoveRows {
              sheet,
-@@ -2472,6 +2560,61 @@ impl<'a> UserModel<'a> {
+@@ -1644,33 +1556,6 @@ impl<'a> UserModel<'a> {
+     }
+ 
+     // Updates the style of a cell, adding the new style to the diff list
+-    fn update_single_cell_style(
+-        &mut self,
+-        sheet: u32,
+-        row: i32,
+-        column: i32,
+-        style_path: &str,
+-        value: &str,
+-        diff_list: &mut Vec<Diff>,
+-    ) -> Result<(), String> {
+-        // This is the value in the cell itself
+-        let old_value = self.model.get_cell_style_or_none(sheet, row, column)?;
+-
+-        // This takes into account row or column styles. We use the base style (no CF overlay)
+-        // because we are writing back a persistent style, not a transient CF result.
+-        let old_style = self.model.get_style_for_cell(sheet, row, column)?;
+-        let new_style = update_style(&old_style, style_path, value)?;
+-        self.model.set_cell_style(sheet, row, column, &new_style)?;
+-        diff_list.push(Diff::SetCellStyle {
+-            sheet,
+-            row,
+-            column,
+-            old_value: Box::new(old_value),
+-            new_value: Box::new(new_style),
+-        });
+-        Ok(())
+-    }
+-
+     /// Updates the range with a cell style.
+     /// See also:
+     /// * [Model::set_cell_style]
+@@ -1680,130 +1565,8 @@ impl<'a> UserModel<'a> {
+         style_path: &str,
+         value: &str,
+     ) -> Result<(), String> {
+-        let sheet = range.sheet;
+-        let mut diff_list = Vec::new();
+-        if range.row == 1 && range.height == LAST_ROW {
+-            // Full columns
+-            let styled_rows = &self.model.workbook.worksheet(sheet)?.rows.clone();
+-            // We need all the rows in the column to update the style
+-            // NB: This is too much, this is all the rows that have values
+-            let data_rows: Vec<i32> = self.model.workbook.worksheet(sheet)?.sheet_data.rows();
+-            for column in range.column..range.column + range.width {
+-                // we set the style of the full column
+-                let old_style = self.model.get_column_style(sheet, column)?;
+-                let style = match old_style.as_ref() {
+-                    Some(s) => s,
+-                    None => &Style::default(),
+-                };
+-                let style = update_style(style, style_path, value)?;
+-                self.model.set_column_style(sheet, column, &style)?;
+-                diff_list.push(Diff::SetColumnStyle {
+-                    sheet,
+-                    column,
+-                    old_value: Box::new(old_style),
+-                    new_value: Box::new(style),
+-                });
+-
+-                // We need to update the styles in all cells that have a row style
+-                for row_s in styled_rows.iter() {
+-                    let row = row_s.r;
+-                    self.update_single_cell_style(
+-                        sheet,
+-                        row,
+-                        column,
+-                        style_path,
+-                        value,
+-                        &mut diff_list,
+-                    )?;
+-                }
+-
+-                // Update style in all cells that have different styles
+-                // FIXME: We need a better way to transverse of cells in a column
+-                for &row in &data_rows {
+-                    if self
+-                        .model
+-                        .workbook
+-                        .worksheet(sheet)?
+-                        .cell(row, column)
+-                        .is_some()
+-                    {
+-                        // If the cell has non empty content it will always have some style
+-                        self.update_single_cell_style(
+-                            sheet,
+-                            row,
+-                            column,
+-                            style_path,
+-                            value,
+-                            &mut diff_list,
+-                        )?;
+-                    }
+-                }
+-            }
+-        } else if range.column == 1 && range.width == LAST_COLUMN {
+-            // Full rows
+-            let styled_columns = &self.model.workbook.worksheet(sheet)?.cols.clone();
+-            for row in range.row..range.row + range.height {
+-                // Now update style in all cells that are not empty
+-                let columns: Vec<i32> = self
+-                    .model
+-                    .workbook
+-                    .worksheet(sheet)?
+-                    .sheet_data
+-                    .columns_in_row(row);
+-                for column in columns {
+-                    self.update_single_cell_style(
+-                        sheet,
+-                        row,
+-                        column,
+-                        style_path,
+-                        value,
+-                        &mut diff_list,
+-                    )?;
+-                }
+-
+-                // We need to go through all the cells that have a column style and merge the styles
+-                for col in styled_columns.iter() {
+-                    for column in col.min..col.max + 1 {
+-                        self.update_single_cell_style(
+-                            sheet,
+-                            row,
+-                            column,
+-                            style_path,
+-                            value,
+-                            &mut diff_list,
+-                        )?;
+-                    }
+-                }
+-
+-                // Finally update the style of the row
+-                let old_style = self.model.get_row_style(sheet, row)?;
+-                let style = match old_style.as_ref() {
+-                    Some(s) => s,
+-                    None => &Style::default(),
+-                };
+-                let style = update_style(style, style_path, value)?;
+-                self.model.set_row_style(sheet, row, &style)?;
+-                diff_list.push(Diff::SetRowStyle {
+-                    sheet,
+-                    row,
+-                    old_value: Box::new(old_style),
+-                    new_value: Box::new(style),
+-                });
+-            }
+-        } else {
+-            for row in range.row..range.row + range.height {
+-                for column in range.column..range.column + range.width {
+-                    self.update_single_cell_style(
+-                        sheet,
+-                        row,
+-                        column,
+-                        style_path,
+-                        value,
+-                        &mut diff_list,
+-                    )?;
+-                }
+-            }
+-        }
++        let diff_list =
++            self.restyle(range, &|style, _| update_style(style, style_path, value))?;
+         self.push_diff_list(diff_list);
+         Ok(())
+     }
+@@ -2472,6 +2235,61 @@ impl<'a> UserModel<'a> {
          }
      }
  
@@ -16124,8 +17517,20 @@ index 1d489cd..b0e5a22 100644
      /// Returns a snapshot diff of the autofilter of the sheet when it differs
      /// from `old_auto_filter`, and nothing otherwise.
      ///
+@@ -2496,10 +2314,7 @@ impl<'a> UserModel<'a> {
+     }
+ 
+     pub(crate) fn push_diff_list(&mut self, diff_list: DiffList) {
+-        self.send_queue.push(QueueDiffs {
+-            r#type: DiffType::Redo,
+-            list: diff_list.clone(),
+-        });
++        self.send(DiffType::Redo, &diff_list);
+         self.history.push(diff_list);
+     }
+ 
 diff --git a/base/src/user_model/history.rs b/base/src/user_model/history.rs
-index fafd779..78b058d 100644
+index fafd779..0a4483f 100644
 --- a/base/src/user_model/history.rs
 +++ b/base/src/user_model/history.rs
 @@ -5,11 +5,12 @@ use bitcode::{Decode, Encode};
@@ -16144,7 +17549,38 @@ index fafd779..78b058d 100644
      },
  };
  
-@@ -352,6 +353,37 @@ pub(crate) enum Diff {
+@@ -50,7 +51,8 @@ pub(crate) enum Diff {
+         column: i32,
+         width: i32,
+         height: i32,
+-        old_value: Vec<Vec<Option<Cell>>>,
++        /// the cells that were there, with their row and column
++        old_value: Vec<(i32, i32, Cell)>,
+     },
+     RangeClearAll {
+         sheet: u32,
+@@ -58,8 +60,18 @@ pub(crate) enum Diff {
+         column: i32,
+         width: i32,
+         height: i32,
+-        old_value: Vec<Vec<Option<Cell>>>,
+-        old_style: Vec<Vec<Style>>,
++        old_value: Vec<(i32, i32, Cell)>,
++    },
++    /// The styles of very many cells, rows and columns, by the numbers they have in the
++    /// workbook. For another copy of it this is written out, see `restyle_in_full`.
++    Restyle {
++        sheet: u32,
++        /// row, column, the style before (none: the cell was not there) and now
++        cells: Vec<(i32, i32, Option<i32>, i32)>,
++        /// the same for rows; none: they have no style of their own
++        rows: Vec<(i32, Option<i32>, Option<i32>)>,
++        /// all columns of the sheet before and now
++        columns: Option<(Vec<Col>, Vec<Col>)>,
+     },
+     CellClearFormatting {
+         sheet: u32,
+@@ -352,6 +364,37 @@ pub(crate) enum Diff {
          old_value: Vec<MergedCell>,
          new_value: Vec<MergedCell>,
      },
@@ -16183,19 +17619,21 @@ index fafd779..78b058d 100644
      /// autofilter of a sheet. It does not hide, show or move any row.
      SetAutoFilter {
 diff --git a/base/src/user_model/mod.rs b/base/src/user_model/mod.rs
-index df6433c..3460a1c 100644
+index df6433c..439ab86 100644
 --- a/base/src/user_model/mod.rs
 +++ b/base/src/user_model/mod.rs
-@@ -13,6 +13,8 @@ mod links;
+@@ -12,7 +12,10 @@ pub(crate) mod history;
+ mod links;
  mod merged_cells;
  mod named_cell_styles;
++mod restyle;
  mod sequence_detector;
 +mod structure;
 +mod tools;
  mod ui;
  mod undo_redo;
  
-@@ -23,4 +25,6 @@ pub use ui::SelectedView;
+@@ -23,4 +26,6 @@ pub use ui::SelectedView;
  
  pub use cells_block::{CellText, CellsBlock, FillRun};
  pub use clipboard::ClipboardData;
@@ -16203,6 +17641,551 @@ index df6433c..3460a1c 100644
 +pub use common::{BorderArea, BorderType};
 +pub use structure::StructuralChange;
 +pub use tools::{CellContent, ContentKind, SearchOptions};
+diff --git a/base/src/user_model/restyle.rs b/base/src/user_model/restyle.rs
+new file mode 100644
+index 0000000..34d8d27
+--- /dev/null
++++ b/base/src/user_model/restyle.rs
+@@ -0,0 +1,539 @@
++//! Changes the styles of many cells in the same way: in an area, in whole columns and
++//! rows, or in a whole sheet.
++//!
++//! With whole columns or rows selected, only the cells that are there get another style.
++//! For all the others the columns and rows have a style of their own. And with thousands of
++//! cells it matters that all this works with the numbers styles have in the workbook: each
++//! new style is made only once.
++
++use std::collections::HashMap;
++
++use crate::{
++    constants::{COLUMN_WIDTH_FACTOR, DEFAULT_COLUMN_WIDTH, LAST_COLUMN, LAST_ROW},
++    expressions::types::Area,
++    types::{Cell, Col, Style},
++};
++
++use super::{common::UserModel, history::Diff};
++
++/// Whether a cell is in the first or last row or column of the area: borders depend on it.
++#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
++pub(super) struct Place {
++    pub(super) top: bool,
++    pub(super) bottom: bool,
++    pub(super) left: bool,
++    pub(super) right: bool,
++}
++
++/// Makes a new style out of the one there was.
++pub(super) type Make<'m> = &'m dyn Fn(&Style, Place) -> Result<Style, String>;
++
++/// The new styles that are known already
++type Known = HashMap<(i32, Place), i32>;
++
++/// The columns of a sheet as runs that have everything in common, also those without a
++/// record. They are cut where the area begins and ends, and its first and last column are
++/// runs of their own.
++fn runs(cols: &[Col], first: i32, last: i32) -> Vec<(i32, i32, Option<&Col>)> {
++    let mut whole = Vec::new();
++    let mut next = 1;
++    for c in cols {
++        if c.min > next {
++            whole.push((next, c.min - 1, None));
++        }
++        whole.push((c.min.max(next), c.max, Some(c)));
++        next = c.max + 1;
++    }
++    if next <= LAST_COLUMN {
++        whole.push((next, LAST_COLUMN, None));
++    }
++    let mut out = Vec::new();
++    for (min, max, col) in whole {
++        let mut from = min;
++        for cut in [first, first + 1, last, last + 1] {
++            if from < cut && cut <= max {
++                out.push((from, cut - 1, col));
++                from = cut;
++            }
++        }
++        if from <= max {
++            out.push((from, max, col));
++        }
++    }
++    out
++}
++
++/// Puts a run of columns behind the others, or makes the last one longer.
++fn add(cols: &mut Vec<Col>, new: Col) {
++    if let Some(last) = cols.last_mut() {
++        if last.max + 1 == new.min
++            && (
++                last.width,
++                last.custom_width,
++                last.hidden,
++                last.style,
++            ) == (new.width, new.custom_width, new.hidden, new.style)
++        {
++            last.max = new.max;
++            return;
++        }
++    }
++    cols.push(new);
++}
++
++impl<'a> UserModel<'a> {
++    fn new_style(
++        &mut self,
++        known: &mut Known,
++        make: Make,
++        style: i32,
++        place: Place,
++    ) -> Result<i32, String> {
++        if let Some(new) = known.get(&(style, place)) {
++            return Ok(*new);
++        }
++        let styles = &mut self.model.workbook.styles;
++        let old = styles.get_style(style)?;
++        let new = make(&old, place)?;
++        let number = if new == old {
++            style
++        } else {
++            styles.get_style_index_or_create(&new)
++        };
++        known.insert((style, place), number);
++        Ok(number)
++    }
++
++    /// Changes the styles of some cells. Those that are not there yet are made, if they
++    /// look different then.
++    pub(super) fn restyle_cells(
++        &mut self,
++        sheet: u32,
++        cells: &[(i32, i32)],
++        place: &dyn Fn(i32, i32) -> Place,
++        make: Make,
++    ) -> Result<Vec<Diff>, String> {
++        let mut known = Known::new();
++        let cells = self.change_cells(sheet, cells, place, make, &mut known)?;
++        Ok(if cells.is_empty() {
++            Vec::new()
++        } else {
++            vec![Diff::Restyle {
++                sheet,
++                cells,
++                rows: Vec::new(),
++                columns: None,
++            }]
++        })
++    }
++
++    fn change_cells(
++        &mut self,
++        sheet: u32,
++        cells: &[(i32, i32)],
++        place: &dyn Fn(i32, i32) -> Place,
++        make: Make,
++        known: &mut Known,
++    ) -> Result<Vec<(i32, i32, Option<i32>, i32)>, String> {
++        let mut changed = Vec::with_capacity(cells.len());
++        for &(row, column) in cells {
++            let old = self
++                .model
++                .workbook
++                .worksheet(sheet)?
++                .cell(row, column)
++                .map(|c| c.get_style());
++            let from = match old {
++                Some(style) => style,
++                None => self.model.get_cell_style_index(sheet, row, column)?,
++            };
++            let new = self.new_style(known, make, from, place(row, column))?;
++            if new != from {
++                self.model
++                    .workbook
++                    .worksheet_mut(sheet)?
++                    .set_cell_style(row, column, new)?;
++                changed.push((row, column, old, new));
++            }
++        }
++        Ok(changed)
++    }
++
++    /// The cells of an area that are there, row by row
++    pub(super) fn cells_in(&self, range: &Area) -> Result<Vec<(i32, i32)>, String> {
++        let data = &self.model.workbook.worksheet(range.sheet)?.sheet_data;
++        let (last_row, last_column) = (
++            range.row + range.height - 1,
++            range.column + range.width - 1,
++        );
++        let mut cells = Vec::new();
++        for row in data.rows() {
++            if row < range.row || row > last_row {
++                continue;
++            }
++            for (column, _) in data.cells_in_row_between(row, range.column, last_column) {
++                cells.push((row, column));
++            }
++        }
++        Ok(cells)
++    }
++
++    /// Changes the styles of an area; `make` makes them.
++    pub(super) fn restyle(&mut self, range: &Area, make: Make) -> Result<Vec<Diff>, String> {
++        let sheet = range.sheet;
++        let (last_row, last_column) = (
++            range.row + range.height - 1,
++            range.column + range.width - 1,
++        );
++        let whole_columns = range.row == 1 && last_row == LAST_ROW;
++        let whole_rows = range.column == 1 && last_column == LAST_COLUMN;
++        let place = |row: i32, column: i32| Place {
++            top: row == range.row,
++            bottom: row == last_row,
++            left: column == range.column,
++            right: column == last_column,
++        };
++        let mut known = Known::new();
++        if !whole_columns && !whole_rows {
++            let mut cells = Vec::with_capacity(range.width as usize * range.height as usize);
++            for row in range.row..=last_row {
++                for column in range.column..=last_column {
++                    cells.push((row, column));
++                }
++            }
++            return self.restyle_cells(sheet, &cells, &place, make);
++        }
++
++        let mut cells = self.cells_in(range)?;
++        let worksheet = self.model.workbook.worksheet(sheet)?;
++        // rows that get a new style, with the one they have: None if they have none
++        let mut rows: Vec<(i32, Option<i32>)> = Vec::new();
++        // what cells of rows without a style of their own look like
++        let mut base = 0;
++        // cells of such rows that look different, because of their columns
++        let mut across: Vec<(i32, i32)> = Vec::new();
++        if whole_columns {
++            let styled = worksheet.rows.iter().filter(|r| r.custom_format);
++            if whole_rows {
++                rows.extend(styled.map(|r| (r.r, Some(r.s))));
++            } else {
++                // the style of a row counts more than that of a column
++                for r in styled {
++                    for column in range.column..=last_column {
++                        if worksheet.cell(r.r, column).is_none() {
++                            cells.push((r.r, column));
++                        }
++                    }
++                }
++            }
++        } else {
++            // (once a whole sheet has got another style, most columns have the same one)
++            let widest = worksheet.cols.iter().max_by_key(|c| c.max - c.min);
++            if let Some(c) = widest.filter(|c| c.max - c.min >= LAST_COLUMN / 2) {
++                base = c.style.unwrap_or(0);
++            }
++            let others: Vec<i32> = runs(&worksheet.cols, 1, 1)
++                .into_iter()
++                .filter(|(_, _, c)| c.and_then(|c| c.style).unwrap_or(0) != base)
++                .flat_map(|(min, max, _)| min..=max)
++                .collect();
++            for row in range.row..=last_row {
++                let own = worksheet.row(row).filter(|r| r.custom_format).map(|r| r.s);
++                rows.push((row, own));
++                if own.is_none() {
++                    for &column in &others {
++                        if worksheet.cell(row, column).is_none() {
++                            across.push((row, column));
++                        }
++                    }
++                }
++            }
++        }
++
++        let mut cells = self.change_cells(sheet, &cells, &place, make, &mut known)?;
++        for (row, column) in across {
++            let from = self.model.get_cell_style_index(sheet, row, column)?;
++            let new = self.new_style(&mut known, make, from, place(row, column))?;
++            // (also if it stays the same: the row will have another one)
++            self.model
++                .workbook
++                .worksheet_mut(sheet)?
++                .set_cell_style(row, column, new)?;
++            cells.push((row, column, None, new));
++        }
++
++        let mut changed_rows = Vec::new();
++        for (row, old) in rows {
++            let place = Place {
++                left: false,
++                right: false,
++                ..place(row, 0)
++            };
++            let from = old.unwrap_or(base);
++            let new = self.new_style(&mut known, make, from, place)?;
++            if new != from {
++                self.model
++                    .workbook
++                    .worksheet_mut(sheet)?
++                    .set_row_format(row, Some(new));
++                changed_rows.push((row, old, Some(new)));
++            }
++        }
++
++        let mut columns = None;
++        if whole_columns {
++            let old = self.model.workbook.worksheet(sheet)?.cols.clone();
++            let mut new: Vec<Col> = Vec::new();
++            for (min, max, col) in runs(&old, range.column, last_column) {
++                let own = col.and_then(|c| c.style);
++                let mut style = own;
++                if min >= range.column && max <= last_column {
++                    let place = Place {
++                        top: false,
++                        bottom: false,
++                        ..place(0, min)
++                    };
++                    let made = self.new_style(&mut known, make, own.unwrap_or(0), place)?;
++                    if made != own.unwrap_or(0) {
++                        style = Some(made);
++                    }
++                }
++                if col.is_none() && style.is_none() {
++                    continue;
++                }
++                add(
++                    &mut new,
++                    Col {
++                        min,
++                        max,
++                        width: col.map_or(DEFAULT_COLUMN_WIDTH / COLUMN_WIDTH_FACTOR, |c| c.width),
++                        custom_width: col.is_some_and(|c| c.custom_width),
++                        hidden: col.is_some_and(|c| c.hidden),
++                        style,
++                    },
++                );
++            }
++            if new != old {
++                self.model.workbook.worksheet_mut(sheet)?.cols = new.clone();
++                columns = Some((old, new));
++            }
++        }
++
++        if cells.is_empty() && changed_rows.is_empty() && columns.is_none() {
++            return Ok(Vec::new());
++        }
++        Ok(vec![Diff::Restyle {
++            sheet,
++            cells,
++            rows: changed_rows,
++            columns,
++        }])
++    }
++
++    /// (style number 0 is the one of cells that have none)
++    fn unstyle_cells(
++        &mut self,
++        sheet: u32,
++        cells: &[(i32, i32)],
++    ) -> Result<Vec<(i32, i32, Option<i32>, i32)>, String> {
++        let mut changed = Vec::new();
++        for &(row, column) in cells {
++            if self.model.get_cell_style_index(sheet, row, column)? != 0 {
++                let worksheet = self.model.workbook.worksheet_mut(sheet)?;
++                let old = worksheet.cell(row, column).map(|c| c.get_style());
++                worksheet.set_cell_style(row, column, 0)?;
++                changed.push((row, column, old, 0));
++            }
++        }
++        Ok(changed)
++    }
++
++    /// Takes the styles of an area away.
++    pub(super) fn unstyle(&mut self, range: &Area) -> Result<Vec<Diff>, String> {
++        let sheet = range.sheet;
++        let (last_row, last_column) = (
++            range.row + range.height - 1,
++            range.column + range.width - 1,
++        );
++        let whole_columns = range.row == 1 && last_row == LAST_ROW;
++        let whole_rows = range.column == 1 && last_column == LAST_COLUMN;
++        if !whole_columns && !whole_rows {
++            let mut cells = Vec::with_capacity(range.width as usize * range.height as usize);
++            for row in range.row..=last_row {
++                for column in range.column..=last_column {
++                    cells.push((row, column));
++                }
++            }
++            let cells = self.unstyle_cells(sheet, &cells)?;
++            return Ok(if cells.is_empty() {
++                Vec::new()
++            } else {
++                vec![Diff::Restyle {
++                    sheet,
++                    cells,
++                    rows: Vec::new(),
++                    columns: None,
++                }]
++            });
++        }
++
++        let mut cells = self.cells_in(range)?;
++        let worksheet = self.model.workbook.worksheet(sheet)?;
++        let mut rows = Vec::new();
++        if whole_rows {
++            // (where columns have a style, a row needs one of its own to be without)
++            let new = (!whole_columns && worksheet.cols.iter().any(|c| c.style.unwrap_or(0) != 0))
++                .then_some(0);
++            for r in worksheet.rows.iter().filter(|r| r.custom_format) {
++                if (range.row..=last_row).contains(&r.r) && (r.s != 0 || new.is_none()) {
++                    rows.push((r.r, Some(r.s), new));
++                }
++            }
++            if new.is_some() {
++                for row in range.row..=last_row {
++                    if worksheet.row(row).is_none_or(|r| !r.custom_format) {
++                        rows.push((row, None, new));
++                    }
++                }
++            }
++        } else {
++            for r in worksheet.rows.iter().filter(|r| r.custom_format) {
++                for column in range.column..=last_column {
++                    if worksheet.cell(r.r, column).is_none() {
++                        cells.push((r.r, column));
++                    }
++                }
++            }
++        }
++        let cells = self.unstyle_cells(sheet, &cells)?;
++        let worksheet = self.model.workbook.worksheet_mut(sheet)?;
++        for (row, _, new) in &rows {
++            worksheet.set_row_format(*row, *new);
++        }
++        let mut columns = None;
++        if whole_columns {
++            let old = worksheet.cols.clone();
++            let mut new = Vec::new();
++            for (min, max, col) in runs(&old, range.column, last_column) {
++                let Some(col) = col else { continue };
++                let inside = min >= range.column && max <= last_column;
++                if inside && !col.custom_width && !col.hidden {
++                    continue;
++                }
++                let style = if inside { None } else { col.style };
++                add(&mut new, Col { min, max, style, ..col.clone() });
++            }
++            if new != old {
++                worksheet.cols = new.clone();
++                columns = Some((old, new));
++            }
++        }
++        if cells.is_empty() && rows.is_empty() && columns.is_none() {
++            return Ok(Vec::new());
++        }
++        Ok(vec![Diff::Restyle {
++            sheet,
++            cells,
++            rows,
++            columns,
++        }])
++    }
++
++    /// Takes a [`Diff::Restyle`] back, or does it once more.
++    pub(super) fn apply_restyle(
++        &mut self,
++        sheet: u32,
++        cells: &[(i32, i32, Option<i32>, i32)],
++        rows: &[(i32, Option<i32>, Option<i32>)],
++        columns: &Option<(Vec<Col>, Vec<Col>)>,
++        back: bool,
++    ) -> Result<(), String> {
++        let worksheet = self.model.workbook.worksheet_mut(sheet)?;
++        for &(row, column, old, new) in cells {
++            match if back { old } else { Some(new) } {
++                Some(style) => worksheet.set_cell_style(row, column, style)?,
++                // it was not there; somebody else can have written into it since then
++                None if matches!(
++                    worksheet.cell(row, column).as_deref(),
++                    None | Some(Cell::EmptyCell { .. })
++                ) =>
++                {
++                    worksheet.remove_cell(row, column)?;
++                }
++                None => worksheet.set_cell_style(row, column, 0)?,
++            }
++        }
++        for &(row, old, new) in rows {
++            worksheet.set_row_format(row, if back { old } else { new });
++        }
++        if let Some((old, new)) = columns {
++            worksheet.cols = if back { old.clone() } else { new.clone() };
++        }
++        Ok(())
++    }
++
++    /// The same change for another copy of the workbook, in which styles can have other
++    /// numbers: one for each cell, row and column, with the styles themselves
++    pub(super) fn restyle_in_full(
++        &self,
++        sheet: u32,
++        cells: &[(i32, i32, Option<i32>, i32)],
++        rows: &[(i32, Option<i32>, Option<i32>)],
++        columns: &Option<(Vec<Col>, Vec<Col>)>,
++        out: &mut Vec<Diff>,
++    ) {
++        let styles = &self.model.workbook.styles;
++        let style = |number: i32| styles.get_style(number).unwrap_or_default();
++        for &(row, column, old, new) in cells {
++            out.push(Diff::SetCellStyle {
++                sheet,
++                row,
++                column,
++                old_value: Box::new(old.map(style)),
++                new_value: Box::new(style(new)),
++            });
++        }
++        for &(row, old, new) in rows {
++            let old_value = Box::new(old.map(style));
++            out.push(match new {
++                Some(new) => Diff::SetRowStyle {
++                    sheet,
++                    row,
++                    old_value,
++                    new_value: Box::new(style(new)),
++                },
++                None => Diff::DeleteRowStyle {
++                    sheet,
++                    row,
++                    old_value,
++                },
++            });
++        }
++        let Some((old, new)) = columns else { return };
++        let of = |cols: &[Col], column: i32| {
++            cols.iter()
++                .find(|c| (c.min..=c.max).contains(&column))
++                .and_then(|c| c.style)
++        };
++        for column in 1..=LAST_COLUMN {
++            let (was, now) = (of(old, column), of(new, column));
++            if was == now {
++                continue;
++            }
++            let old_value = Box::new(was.map(style));
++            out.push(match now {
++                Some(now) => Diff::SetColumnStyle {
++                    sheet,
++                    column,
++                    old_value,
++                    new_value: Box::new(style(now)),
++                },
++                None => Diff::DeleteColumnStyle {
++                    sheet,
++                    column,
++                    old_value,
++                },
++            });
++        }
++    }
++}
 diff --git a/base/src/user_model/sequence_detector.rs b/base/src/user_model/sequence_detector.rs
 index 99b5ac0..f481ebd 100644
 --- a/base/src/user_model/sequence_detector.rs
@@ -17370,10 +19353,109 @@ index 0000000..2b72bbd
 +    }
 +}
 diff --git a/base/src/user_model/undo_redo.rs b/base/src/user_model/undo_redo.rs
-index fa29b30..38977de 100644
+index fa29b30..7f53253 100644
 --- a/base/src/user_model/undo_redo.rs
 +++ b/base/src/user_model/undo_redo.rs
-@@ -269,7 +269,7 @@ impl<'a> UserModel<'a> {
+@@ -68,24 +68,15 @@ impl<'a> UserModel<'a> {
+                                 .update_cell(*row, *column, value)?;
+                         }
+                         None => {
+-                            if spill_dims.is_some() {
+-                                // The spill cells were already cleared above; only
+-                                // the anchor itself remains.  range_clear_all would
+-                                // re-expand to the full spill range and erase cells
+-                                // that were just restored by earlier diffs in this
+-                                // same undo operation (e.g. the cut source that
+-                                // overlaps the paste target's spill area).
+-                                let _ = self
+-                                    .model
+-                                    .workbook
+-                                    .worksheet_mut(*sheet)?
+-                                    .cell_clear_contents(*row, *column);
+-                            } else {
+-                                self.model
+-                                    .workbook
+-                                    .worksheet_mut(*sheet)?
+-                                    .cell_clear_contents(*row, *column)?;
+-                            }
++                            // The cell was not there. (Its spill cells were already
++                            // cleared above. range_clear_all would re-expand to the full
++                            // spill range and erase cells that were just restored by
++                            // earlier diffs in this same undo operation, e.g. the cut
++                            // source that overlaps the paste target's spill area.)
++                            self.model
++                                .workbook
++                                .worksheet_mut(*sheet)?
++                                .remove_cell(*row, *column)?;
+                         }
+                     }
+                 }
+@@ -158,52 +149,23 @@ impl<'a> UserModel<'a> {
+                     old_value,
+                 } => self.model.set_row_height(*sheet, *row, *old_value)?,
+                 Diff::RangeClearContents {
+-                    sheet,
+-                    row,
+-                    column,
+-                    width,
+-                    height,
+-                    old_value,
+-                } => {
+-                    needs_evaluation = true;
+-                    for r in *row..*row + *height {
+-                        for c in *column..*column + *width {
+-                            let row_index = (r - *row) as usize;
+-                            let col_index = (c - *column) as usize;
+-                            if let Some(value) = old_value[row_index][col_index].clone() {
+-                                self.model
+-                                    .workbook
+-                                    .worksheet_mut(*sheet)?
+-                                    .update_cell(r, c, value)?;
+-                            }
+-                        }
+-                    }
++                    sheet, old_value, ..
+                 }
+-                Diff::RangeClearAll {
+-                    sheet,
+-                    row,
+-                    column,
+-                    width,
+-                    height,
+-                    old_value,
+-                    old_style,
++                | Diff::RangeClearAll {
++                    sheet, old_value, ..
+                 } => {
+                     needs_evaluation = true;
+-                    for r in *row..*row + *height {
+-                        for c in *column..*column + *width {
+-                            let row_index = (r - *row) as usize;
+-                            let col_index = (c - *column) as usize;
+-                            if let Some(value) = old_value[row_index][col_index].clone() {
+-                                self.model
+-                                    .workbook
+-                                    .worksheet_mut(*sheet)?
+-                                    .update_cell(r, c, value)?;
+-                                let style = &old_style[row_index][col_index];
+-                                self.model.set_cell_style(*sheet, r, c, style)?;
+-                            }
+-                        }
++                    let worksheet = self.model.workbook.worksheet_mut(*sheet)?;
++                    for (row, column, cell) in old_value {
++                        worksheet.update_cell(*row, *column, cell.clone())?;
+                     }
+                 }
++                Diff::Restyle {
++                    sheet,
++                    cells,
++                    rows,
++                    columns,
++                } => self.apply_restyle(*sheet, cells, rows, columns, true)?,
+                 Diff::SetCellStyle {
+                     sheet,
+                     row,
+@@ -269,7 +231,7 @@ impl<'a> UserModel<'a> {
                      for (i, row_data) in old_data.iter().enumerate() {
                          let r = *row + i as i32;
                          if let Some(row_style) = row_data.row.clone() {
@@ -17382,7 +19464,7 @@ index fa29b30..38977de 100644
                          }
                          worksheet.sheet_data.set_row(r, row_data.data.clone());
                      }
-@@ -707,6 +707,61 @@ impl<'a> UserModel<'a> {
+@@ -707,6 +669,61 @@ impl<'a> UserModel<'a> {
                      needs_evaluation = true;
                      self.model.workbook.worksheet_mut(*sheet)?.merged_cells = old_value.clone();
                  }
@@ -17444,7 +19526,28 @@ index fa29b30..38977de 100644
                  Diff::SetAutoFilter {
                      sheet,
                      old_value,
-@@ -950,6 +1005,7 @@ impl<'a> UserModel<'a> {
+@@ -844,7 +861,6 @@ impl<'a> UserModel<'a> {
+                     width,
+                     height,
+                     old_value: _,
+-                    old_style: _,
+                 } => {
+                     let area = Area {
+                         sheet: *sheet,
+@@ -856,6 +872,12 @@ impl<'a> UserModel<'a> {
+                     self.model.range_clear_all(&area)?;
+                     needs_evaluation = true;
+                 }
++                Diff::Restyle {
++                    sheet,
++                    cells,
++                    rows,
++                    columns,
++                } => self.apply_restyle(*sheet, cells, rows, columns, false)?,
+                 Diff::SetCellStyle {
+                     sheet,
+                     row,
+@@ -950,6 +972,7 @@ impl<'a> UserModel<'a> {
                      // `duplicate_sheet` is deterministic given the workbook
                      // state, so re-running it reproduces the same copy.
                      self.model.duplicate_sheet(*source_index)?;
@@ -17452,7 +19555,7 @@ index fa29b30..38977de 100644
                      self.set_selected_sheet(*new_index)?;
                  }
                  Diff::RenameSheet {
-@@ -1244,6 +1300,38 @@ impl<'a> UserModel<'a> {
+@@ -1244,6 +1267,38 @@ impl<'a> UserModel<'a> {
                      needs_evaluation = true;
                      self.model.workbook.worksheet_mut(*sheet)?.merged_cells = new_value.clone();
                  }
@@ -17492,7 +19595,7 @@ index fa29b30..38977de 100644
                      sheet,
                      old_value: _,
 diff --git a/base/src/worksheet.rs b/base/src/worksheet.rs
-index 7e15e68..01631c3 100644
+index 7e15e68..8df64eb 100644
 --- a/base/src/worksheet.rs
 +++ b/base/src/worksheet.rs
 @@ -61,15 +61,44 @@ impl Worksheet {
@@ -17547,7 +19650,7 @@ index 7e15e68..01631c3 100644
              }
          }
          let cols = &self.cols;
-@@ -111,39 +140,18 @@ impl Worksheet {
+@@ -111,39 +140,37 @@ impl Worksheet {
      }
  
      pub fn set_row_style(&mut self, row: i32, style_index: i32) -> Result<(), String> {
@@ -17574,19 +19677,37 @@ index 7e15e68..01631c3 100644
          Ok(())
      }
  
-     pub fn delete_row_style(&mut self, row: i32) -> Result<(), String> {
+-    pub fn delete_row_style(&mut self, row: i32) -> Result<(), String> {
 -        let mut index = None;
 -        for (i, r) in self.rows.iter().enumerate() {
 -            if r.r == row {
 -                index = Some(i);
 -                break;
--            }
--        }
++    /// Gives a row a style of its own, also the one of cells without any, or takes it away.
++    pub(crate) fn set_row_format(&mut self, row: i32, style: Option<i32>) {
++        if let Some(style) = style {
++            let r = self.row_or_insert(row);
++            r.custom_format = true;
++            r.s = style;
++        } else if let Ok(index) = self.row_place(row) {
++            let r = &mut self.rows[index];
++            r.custom_format = false;
++            r.s = 0;
++            if !r.custom_height
++                && !r.hidden
++                && r.height == constants::DEFAULT_ROW_HEIGHT / constants::ROW_HEIGHT_FACTOR
++            {
++                self.rows.remove(index);
+             }
+         }
 -        if let Some(i) = index {
 -            if let Some(r) = self.rows.get_mut(i) {
 -                r.s = 0;
 -                r.custom_format = false;
 -            }
++    }
++
++    pub fn delete_row_style(&mut self, row: i32) -> Result<(), String> {
 +        if let Ok(index) = self.row_place(row) {
 +            let r = &mut self.rows[index];
 +            r.s = 0;
@@ -17594,7 +19715,7 @@ index 7e15e68..01631c3 100644
          }
          Ok(())
      }
-@@ -396,21 +404,7 @@ impl Worksheet {
+@@ -396,21 +423,7 @@ impl Worksheet {
              return Err(format!("Row number '{row}' is not valid."));
          }
  
@@ -17617,7 +19738,7 @@ index 7e15e68..01631c3 100644
          Ok(())
      }
  
-@@ -426,23 +420,9 @@ impl Worksheet {
+@@ -426,23 +439,9 @@ impl Worksheet {
          if height < 0.0 {
              return Err(format!("Can not set a negative height: {height}"));
          }
@@ -17644,7 +19765,7 @@ index 7e15e68..01631c3 100644
          Ok(())
      }
  
-@@ -608,13 +588,7 @@ impl Worksheet {
+@@ -608,13 +607,7 @@ impl Worksheet {
          if !is_valid_row(row) {
              return Err(format!("Row number '{row}' is not valid."));
          }
@@ -17659,7 +19780,7 @@ index 7e15e68..01631c3 100644
      }
  
      /// Returns the column style index if present
-@@ -667,67 +641,23 @@ impl Worksheet {
+@@ -667,67 +660,23 @@ impl Worksheet {
              return Err(format!("Row number '{row}' is not valid."));
          }
  
@@ -17691,14 +19812,7 @@ index 7e15e68..01631c3 100644
 -                min_column: 1,
 -                max_column: 1,
 -            };
-+        let (min_row, min_column, max_row, max_column) =
-+            self.sheet_data.used_area().unwrap_or((1, 1, 1, 1));
-+        WorksheetDimension {
-+            min_row,
-+            max_row,
-+            min_column,
-+            max_column,
-         }
+-        }
 -
 -        let mut row_range: Option<(i32, i32)> = None;
 -        let mut column_range: Option<(i32, i32)> = None;
@@ -17714,7 +19828,14 @@ index 7e15e68..01631c3 100644
 -            } else {
 -                Some((column_index, column_index))
 -            };
--        }
++        let (min_row, min_column, max_row, max_column) =
++            self.sheet_data.used_area().unwrap_or((1, 1, 1, 1));
++        WorksheetDimension {
++            min_row,
++            max_row,
++            min_column,
++            max_column,
+         }
 -
 -        let dimension = if let Some((min_row, max_row)) = row_range {
 -            if let Some((min_column, max_column)) = column_range {
