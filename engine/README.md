@@ -13,11 +13,11 @@ What the patch does, roughly:
 
 - **Results.** Number and date formats show what Excel shows, `yyyy年m月d日` and `[>=1000000]0.0,,"M"` included. `SUM(Jan:Mar!B5)` works, `SUMPRODUCT` takes any function inside it, `COUNTIF` reads `">50%"` as a number, and functions for one value also work on lists. Formulas with cells of another file, or with a function that isn't there, keep the value the file has for them.
 - **Files.** It opens workbooks that IronCalc couldn't: without styles, "strict" ones, with cells that don't say where they are, with what-if tables. It reads rows in any order.
-- **Rows, columns, copy and paste.** Text that looks like a number ("00123", an 18-digit ID) stays text when it is moved, copied or filled. Ranges, named ranges and conditional formats follow when their first or last row is deleted or moved.
+- **Rows, columns, copy and paste.** Text that looks like a number ("00123", an 18-digit ID) stays text when it is moved, copied or filled. Ranges, named ranges and conditional formats follow when their first or last row is deleted or moved. The text of a copy, for other programs, has the empty cells at its beginning, too.
 - **What you type.** Phone numbers, codes and dates are read the way Excel reads them, with the date order of your region.
-- **Speed.** Lookups over whole columns no longer look at a million empty cells.
+- **Speed.** Formulas over whole columns, rows or sheets no longer look at millions of empty cells, and tens of thousands of merged cells are no trouble.
 - **New.** Sorting, filters, searching, input methods such as Pinyin typed straight into a cell, and saving a cell you are still typing in. Filling goes on with dates, times, `Item 1` and the names of days and months, in Chinese too.
-- **Whole columns, rows and sheets.** Formatting or clearing them no longer makes a cell for each place, which with everything selected took all the memory there is.
+- **Whole columns, rows and sheets.** Formatting, clearing or copying them no longer makes a cell for each place, which with everything selected took all the memory there is. No formula makes an array or a text that large, either, and the cells of a long result are gone when its formula is.
 - **Size.** Without its feature `full` the engine leaves out the tables of all time zones and the large regular expressions; the program needs neither.
 
 Loading and saving files is done by offsed itself ([`src/xlsx`](../src/xlsx)): only the cells you changed go into the file, everything else in it stays as it was.
