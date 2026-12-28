@@ -110,6 +110,24 @@ impl Picture {
     }
 }
 
+/// Phones save photos the way they were held, with a note on how to turn them that Office
+/// takes no notice of. Such a photo is turned for good before it goes into a document.
+pub fn upright(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let turned = || {
+        let mut from = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+        let how = image::ImageDecoder::orientation(&mut from).ok().filter(|o| *o != image::metadata::Orientation::NoTransforms)?;
+        let mut picture = image::DynamicImage::from_decoder(from).ok()?;
+        picture.apply_orientation(how);
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92).encode_image(&picture.into_rgb8()).ok()?;
+        Some(out)
+    };
+    match image::guess_format(bytes) {
+        Ok(image::ImageFormat::Jpeg) => turned().map_or(bytes.into(), Into::into),
+        _ => bytes.into(),
+    }
+}
+
 /// The pictures of a file, once they were needed
 #[derive(Default)]
 pub struct Pictures {

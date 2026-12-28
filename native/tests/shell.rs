@@ -1,6 +1,6 @@
 //! The program around the documents: opening, saving, asking, and work that was not saved.
 
-use offsed_app::app::{Action, Built, Cx, Document};
+use offsed_app::app::Action;
 use offsed_app::driver::Driver;
 use offsed_app::host::Kind;
 use offsed_app::i18n;
@@ -162,53 +162,24 @@ fn files_that_are_dropped() {
     assert!(note(&d).contains("icon.png"));
 }
 
-/// A document in which something goes wrong
-struct Broken(usize);
-impl Document for Broken {
-    fn kind(&self) -> Kind {
-        Kind::Word
-    }
-    fn show(&mut self, _: &mut egui::Ui, _: &mut Cx) {
-        if self.0 > 0 {
-            self.0 -= 1;
-            panic!("(this is a test)");
-        }
-    }
-    fn dirty(&self) -> bool {
-        true
-    }
-    fn version(&self) -> u64 {
-        1
-    }
-    fn mark_saved(&mut self) {}
-    fn mark_unsaved(&mut self) {}
-    fn build(&mut self, _: &str) -> anyhow::Result<Built> {
-        Ok(Built { bytes: b"the work".to_vec(), missing: None })
-    }
-    fn find(&mut self, _: bool) {}
-    fn work(&mut self, _: &mut offsed_app::app::Tools) -> bool {
-        false
-    }
-}
-
 #[test]
-fn mistakes_do_not_end_it() {
-    let own = folder("broken");
+fn a_mistake_in_the_program_costs_nothing() {
+    let own = folder("rescue");
+    // nothing open, or nothing changed: there is nothing to keep
     let mut d = start(&own, None);
-    d.shell.app.name = "Report.docx".into();
-    d.shell.app.doc = Some(Box::new(Broken(1)));
+    assert_eq!(d.shell.app.rescue(), None);
+    d.shell.app.request(Action::Open(example("deck.pptx")));
     d.settle();
-    assert!(note(&d).starts_with("Something went wrong"));
-    assert!(kind(&d).is_some());
-    // the copy is there, for the case that it does end
-    let copies = std::fs::read_dir(own.join("settings/recovery")).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "bin")).count();
-    assert_eq!(copies, 1);
-    // again and again: the document is closed, and its copy is offered
-    d.shell.app.doc = Some(Box::new(Broken(100)));
-    d.settle();
-    assert!(kind(&d).is_none());
-    d.press("Restore");
-    assert!(note(&d).starts_with("Could not open"), "{}", note(&d));
+    assert_eq!(d.shell.app.rescue(), Some(example("deck.pptx").to_string_lossy().into_owned()));
+    // unsaved work is there in the next one, without a question
+    d.press("Duplicate this slide");
+    let with = d.shell.app.rescue();
+    let mut e = start(&own, None);
+    e.shell.app.go_on(with);
+    e.settle();
+    assert_eq!(e.shell.app.title(), "● deck.pptx - offsed");
+    assert_eq!(e.shell.app.path, Some(example("deck.pptx")));
+    assert!(note(&e).contains("started again"));
 }
 
 #[test]

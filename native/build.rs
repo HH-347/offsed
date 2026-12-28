@@ -1,4 +1,5 @@
-//! Gives the program its icon and version on Windows, and the new look of its dialogs.
+//! Packs texts, and gives the program its icon, its version and the new look of dialogs
+//! on Windows.
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
@@ -29,8 +30,19 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>
 "#;
 
+/// Texts that are only needed now and then are packed.
+fn pack(from: &str) {
+    println!("cargo:rerun-if-changed={from}");
+    let name = from.rsplit('/').next().unwrap();
+    let to = std::path::Path::new(&std::env::var_os("OUT_DIR").unwrap()).join(name);
+    let text = std::fs::read(from).unwrap();
+    std::fs::write(to, miniz_oxide::deflate::compress_to_vec(&text, 10)).unwrap();
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    pack("notices.txt");
+    pack("src/sheet/functions.txt");
     println!("cargo:rerun-if-changed=icon.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

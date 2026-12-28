@@ -92,6 +92,18 @@ impl<'a> Tool<'a> {
     }
 }
 
+/// A text that `build.rs` has packed
+macro_rules! packed {
+    ($name:literal) => {
+        $crate::tools::unpack(include_bytes!(concat!(env!("OUT_DIR"), "/", $name)))
+    };
+}
+pub(crate) use packed;
+pub fn unpack(bytes: &[u8]) -> String {
+    let bytes = miniz_oxide::inflate::decompress_to_vec(bytes).unwrap_or_default();
+    String::from_utf8(bytes).unwrap_or_default()
+}
+
 /// Tests find what they press by its name.
 pub fn known(ui: &Ui, name: &str, place: Rect) {
     if cfg!(debug_assertions) {

@@ -40,9 +40,8 @@ fn problem(e: impl std::fmt::Display) -> anyhow::Error {
 fn with_region<T>(make: impl Fn(&str, &str) -> std::result::Result<T, String>) -> Result<T> {
     // (the engine calls the two ways to write a date after countries)
     let locale = if crate::host::region().day_first { "en-GB" } else { "en" };
-    let zone = iana_time_zone::get_timezone().unwrap_or_default();
-    // the engine does not know every time zone the system may name
-    make(locale, &zone).or_else(|_| make(locale, "UTC")).map_err(problem)
+    // (without its feature `full` the engine knows two time zones: UTC, and this one)
+    make(locale, "local").map_err(problem)
 }
 
 fn read(bytes: &[u8], title: &str, info: &Info) -> Result<UserModel<'static>> {

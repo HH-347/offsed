@@ -88,9 +88,9 @@ impl Recovery {
         }
     }
 
-    /// Lets the copy go without deleting it, as if the program had ended.
-    pub fn leave_behind(&self) {
-        *self.own.lock().unwrap() = None;
+    /// Lets the copy go without deleting it, as if the program had ended. Tells its id.
+    pub fn leave_behind(&self) -> Option<String> {
+        self.own.lock().unwrap().take().map(|own| own.0)
     }
 
     /// At the end of the program.

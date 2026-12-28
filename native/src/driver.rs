@@ -125,7 +125,7 @@ impl Driver {
                 self.computer.borrow_mut().clip = Clip { text, ..Default::default() };
             }
         }
-        self.shell.work();
+        self.shell.app.work();
         self
     }
     /// Paints until nothing is left to do.

@@ -5,6 +5,7 @@ use offsed_app::{Shell, host::Desktop};
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{StartCause, WindowEvent};
@@ -17,6 +18,8 @@ struct Program {
     shell: Shell,
     window: Option<(Rc<Window>, Surface, egui_winit::State)>,
     first: Option<PathBuf>,
+    /// This one goes on where another had to end; with what, if there was something open
+    after: Option<Option<String>>,
     title: String,
 }
 
@@ -36,11 +39,6 @@ impl Program {
         }
         let Ok(mut buffer) = surface.buffer_mut() else { return };
         let frame = self.shell.frame(input, &mut buffer, w.get() as usize, h.get() as usize);
-        if frame.broken {
-            *state = events(&self.shell, el, window);
-            window.request_redraw();
-            return;
-        }
         window.pre_present_notify();
         let _ = buffer.present();
         state.handle_platform_output(window, frame.output);
@@ -54,11 +52,7 @@ impl Program {
             window.set_fullscreen(full.then_some(Fullscreen::Borderless(None)));
         }
         // dialogs of the system and the like, now that the picture is shown
-        let (again, broken) = self.shell.work();
-        if broken {
-            *state = events(&self.shell, el, window);
-        }
-        if again {
+        if self.shell.app.work() {
             window.request_redraw();
         }
         if self.shell.app.quit {
@@ -100,12 +94,15 @@ impl ApplicationHandler for Program {
             Ok(s) => s,
             Err(e) => return self.give_up(el, &e.to_string()),
         };
-        let state = events(&self.shell, el, &window);
+        let state = egui_winit::State::new(self.shell.ctx.clone(), egui::ViewportId::ROOT, el, Some(window.scale_factor() as f32), window.theme(), Some(8192));
         let mut host = Desktop::new();
         host.window = Some(window.clone());
         self.shell.app.host = Box::new(host);
         self.window = Some((window, surface, state));
         self.shell.app.start(self.first.take());
+        if let Some(with) = self.after.take() {
+            self.shell.app.go_on(with);
+        }
         self.frame(el);
     }
 
@@ -135,22 +132,59 @@ impl ApplicationHandler for Program {
     }
 }
 
-/// What turns the events of the window into those of egui
-fn events(shell: &Shell, el: &ActiveEventLoop, window: &Window) -> egui_winit::State {
-    egui_winit::State::new(shell.ctx.clone(), egui::ViewportId::ROOT, el, Some(window.scale_factor() as f32), window.theme(), Some(8192))
-}
-
 fn icon() -> Option<winit::window::Icon> {
     let image = image::load_from_memory(include_bytes!("../icon.png")).ok()?.into_rgba8();
     let (w, h) = image.dimensions();
     winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
 }
 
+/// Where the program is, for the case that it has to be rescued
+static SHELL: AtomicPtr<Shell> = AtomicPtr::new(std::ptr::null_mut());
+
+/// A mistake in the program must not cost anybody's work: what is unsaved is kept, and the
+/// program starts again with it. `after` says that this has just happened.
+fn prepare_for_mistakes(after: bool) {
+    let (thread, start) = (std::thread::current().id(), Instant::now());
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        usual(info);
+        if std::thread::current().id() != thread {
+            return;
+        }
+        // (only the first time: what follows could go wrong, too)
+        let shell = SHELL.swap(std::ptr::null_mut(), Ordering::AcqRel);
+        if shell.is_null() {
+            return;
+        }
+        // SAFETY: it belongs to this thread, and what was under way in it does not go on:
+        // the program ends here.
+        let app = unsafe { &mut (*shell).app };
+        if let (Some(folder), Some(place)) = (app.host.folder(), info.location()) {
+            // where it was in the program, and nothing of what was in the document
+            let _ = std::fs::write(folder.join("problem.txt"), format!("offsed {} on {}: {place}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
+        }
+        let with = app.rescue();
+        if after && start.elapsed().as_secs() < 20 {
+            // again, and at once
+            offsed_app::host::tell(offsed_app::i18n::t().gives_up);
+        } else if let Ok(program) = std::env::current_exe() {
+            let _ = std::process::Command::new(program).arg("--after").args(with).spawn();
+        }
+        std::process::exit(1);
+    }));
+}
+
 fn main() {
-    let first = std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.is_file());
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    let after = (first.as_deref() == Some("--after".as_ref())).then(|| args.next().map(|a| a.to_string_lossy().into_owned()));
+    prepare_for_mistakes(after.is_some());
     let shell = Shell::new(Box::new(Desktop::new()));
-    let mut program = Program { shell, window: None, first, title: String::new() };
-    if let Err(e) = EventLoop::new().and_then(|el| el.run_app(&mut program)) {
+    let mut program = Program { shell, window: None, first: first.map(PathBuf::from).filter(|p| p.is_file()), after, title: String::new() };
+    SHELL.store(&mut program.shell, Ordering::Release);
+    let result = EventLoop::new().and_then(|el| el.run_app(&mut program));
+    SHELL.store(std::ptr::null_mut(), Ordering::Release);
+    if let Err(e) = result {
         offsed_app::host::tell(&e.to_string());
     }
 }

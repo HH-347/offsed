@@ -290,26 +290,6 @@ pub fn region() -> Region {
 }
 
 /// How far the clock on the wall is ahead of UTC, in seconds
-#[cfg(windows)]
 pub fn offset() -> i64 {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetTimeZoneInformation(info: *mut [u32; 43]) -> u32;
-    }
-    // (minutes to add to the local time to get UTC; then those for winter and for summer)
-    let mut info = [0u32; 43];
-    let season = unsafe { GetTimeZoneInformation(&mut info) };
-    let more = match season {
-        1 => info[21],
-        2 => info[42],
-        _ => 0,
-    };
-    -60 * (i64::from(info[0] as i32) + i64::from(more as i32))
-}
-#[cfg(not(windows))]
-pub fn offset() -> i64 {
-    // as `date +%z` says it: +0800
-    let out = std::process::Command::new("date").arg("+%z").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-    let n: i64 = out.trim_start_matches('+').parse().unwrap_or(0);
-    (n / 100 * 60 + n % 100) * 60
+    chrono::Local::now().offset().local_minus_utc().into()
 }

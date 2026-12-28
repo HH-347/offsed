@@ -62,6 +62,7 @@ pub fn picture_ending(bytes: &[u8]) -> Option<&'static str> {
 
 /// A new picture for the text, not wider than `width` twentieths of a point
 pub fn new_picture(file: &mut WordDoc, bytes: &[u8], name: &str, size: Option<(f64, f64)>, width: f64) -> Option<Atom> {
+    let bytes = &*crate::canvas::upright(bytes);
     let ending = picture_ending(bytes)?;
     let (mut w, mut h) = match size.filter(|s| s.0 >= 1.0 && s.1 >= 1.0) {
         Some(s) => s,

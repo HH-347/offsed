@@ -404,6 +404,7 @@ impl Deck {
             Ok(image::ImageFormat::Bmp) => "bmp",
             _ => return false,
         };
+        let bytes = crate::canvas::upright(&bytes).into_owned();
         let Some(picture) = Picture::decode(&bytes) else { return false };
         if self.slides.is_empty() {
             return true;

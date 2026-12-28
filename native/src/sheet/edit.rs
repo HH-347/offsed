@@ -62,6 +62,7 @@ impl Function {
 }
 
 pub fn functions() -> &'static [Function] {
+    static TEXT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     static LIST: std::sync::OnceLock<Vec<Function>> = std::sync::OnceLock::new();
     LIST.get_or_init(|| {
         let line = |l: &'static str| {
@@ -73,7 +74,7 @@ pub fn functions() -> &'static [Function] {
                 chinese: parts.next()?,
             })
         };
-        include_str!("functions.txt").lines().filter_map(line).collect()
+        TEXT.get_or_init(|| crate::tools::packed!("functions.txt")).lines().filter_map(line).collect()
     })
 }
 

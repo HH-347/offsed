@@ -77,8 +77,6 @@ struct Stats {
 pub struct Workbook {
     pub m: UserModel<'static>,
     origin: Origin,
-    /// The engine queues every change for syncing; this is the size of an empty queue.
-    quiet: usize,
     changed: bool,
     version: u64,
     scrolls: HashMap<u32, Scroll>,
@@ -130,11 +128,10 @@ impl Workbook {
     }
 
     fn new((mut m, origin): (UserModel<'static>, Origin)) -> Workbook {
-        let quiet = m.flush_send_queue().len();
+        m.take_changes();
         let mut book = Workbook {
             m,
             origin,
-            quiet,
             changed: false,
             version: 1,
             scrolls: HashMap::new(),
@@ -226,7 +223,7 @@ impl Workbook {
 
     /// Notices what the engine has changed.
     fn poll(&mut self) {
-        if self.m.flush_send_queue().len() > self.quiet {
+        if self.m.take_changes() {
             self.changed = true;
             self.version += 1;
         }

@@ -201,7 +201,8 @@ words! {
     on_each_page: "每页放", "On each page";
     one_slide: "1 张", "1 slide";
     several_slides: "{} 张（A4 讲义）", "{} slides (A4 handout)";
-    went_wrong: "刚才出了点问题，那一步可能没做完。没保存的内容已经留了副本。", "Something went wrong, and that step may not be complete. A copy of what is unsaved was kept.";
+    went_wrong: "刚才 offsed 出错了，已经重新打开。最后一步可能要再做一次。", "offsed ran into a problem and started again. The last step may have to be repeated.";
+    gives_up: "offsed 又出错了，只好关闭。没保存的内容留了副本，下次打开时可以恢复。", "offsed ran into a problem again and has to close. A copy of what you haven't saved is kept: you can restore it the next time you open offsed.";
     no_printer: "没有找到打印机", "No printer was found";
     print_failed: "打印失败：{}", "Could not print: {}";
     sent_to_printer: "已发送到打印机", "Sent to the printer";

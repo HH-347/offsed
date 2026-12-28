@@ -157,7 +157,8 @@ pub struct App {
     copied: (Instant, u64),
     home_height: f32,
     marks: Vec<(Kind, u32, Color32, egui::TextureHandle)>,
-    licences: bool,
+    /// The licences of others, while they are shown
+    licences: Option<String>,
     fresh: bool,
 }
 
@@ -190,7 +191,7 @@ impl App {
             copied: (Instant::now(), 0),
             home_height: 480.0,
             marks: Vec::new(),
-            licences: false,
+            licences: None,
             fresh: true,
         }
     }
@@ -219,22 +220,22 @@ impl App {
             self.recovery.close(&folder);
         }
     }
-    /// Something has gone wrong within the program, for the `times`th time in a row. What
-    /// is unsaved is kept, and if it happens again and again the document is closed.
-    pub fn start_over(&mut self, times: usize) {
-        self.icons = Icons::default();
-        self.marks.clear();
-        (self.dialog, self.todo, self.after) = (None, None, None);
-        if self.doc.as_ref().is_some_and(|d| d.dirty()) {
+    /// The program has to end because of a mistake in it. Keeps what is unsaved, and tells
+    /// what the next one has to open.
+    pub fn rescue(&mut self) -> Option<String> {
+        let doc = self.doc.as_ref()?;
+        if doc.dirty() {
             self.keep_copy();
+            return self.recovery.leave_behind();
         }
-        if times > 2 {
-            self.doc = None;
-            self.path = None;
-            if let Some(folder) = self.recovery_folder() {
-                self.recovery.leave_behind();
-                self.copies = self.recovery.list(&folder);
-            }
+        self.path.as_ref().map(|p| p.to_string_lossy().into_owned())
+    }
+    /// Goes on where the program before had to end, see `rescue`.
+    pub fn go_on(&mut self, with: Option<String>) {
+        match with {
+            Some(id) if self.copies.iter().any(|c| c.id == id) => self.act(Action::Restore(id)),
+            Some(path) => self.act(Action::Open(path.into())),
+            None => {}
         }
         self.notes.warn(t().went_wrong);
     }
@@ -892,11 +893,11 @@ impl App {
                     ui.add(egui::Label::new(t().privacy_text).wrap());
                     ui.add_space(8.0);
                     if ui.link(t().made_with).clicked() {
-                        self.licences = !self.licences;
+                        self.licences = if self.licences.is_none() { Some(crate::tools::packed!("notices.txt")) } else { None };
                     }
-                    if self.licences {
+                    if let Some(text) = &self.licences {
                         egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-                            ui.add(egui::Label::new(egui::RichText::new(include_str!("../notices.txt")).monospace()).wrap());
+                            ui.add(egui::Label::new(egui::RichText::new(text).monospace()).wrap());
                         });
                     }
                     ui.add_space(14.0);

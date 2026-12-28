@@ -21,8 +21,8 @@ path = "src/lib.rs"
 
 [dependencies]
 offsed = { path = "..", default-features = false }
-ironcalc = { path = "../engine/ironcalc/xlsx" }
-ironcalc_base = { path = "../engine/ironcalc/base" }
+ironcalc = { path = "../engine/ironcalc/xlsx", default-features = false }
+ironcalc_base = { path = "../engine/ironcalc/base", default-features = false }
 # the window, the toolbars and dialogs
 egui = { version = "0.38.1", default-features = false }
 egui-winit = { version = "0.38.1", default-features = false, features = ["clipboard"] }
@@ -41,7 +41,7 @@ subsetter = { version = "0.2.6", default-features = false }
 miniz_oxide = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
 anyhow = "1"
-iana-time-zone = "0.1"
+chrono = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -51,14 +51,16 @@ softbuffer = { version = "0.4.8", default-features = false, features = ["x11", "
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 
 [build-dependencies]
+miniz_oxide = "0.8"
 # the icon and version of the program on Windows
 winresource = { version = "0.1.34", default-features = false }
 
-# (A mistake in the program must not end it, see Shell::frame: so no panic = "abort".)
 [profile.release]
 opt-level = "s"
 lto = true
 codegen-units = 1
+# (what happens to unsaved work then is in src/main.rs)
+panic = "abort"
 strip = true
 
 # What draws and works things out is worth some more space.
