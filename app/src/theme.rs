@@ -136,6 +136,8 @@ pub fn set_up(ctx: &egui::Context, collection: &Collection) {
         // Ctrl and the wheel make the document larger, not the program
         o.zoom_with_keyboard = false;
         o.theme_preference = egui::ThemePreference::System;
+        // (for systems that do not say)
+        o.fallback_theme = egui::Theme::Light;
     });
     ctx.set_font_providers(vec![Arc::new(UiFonts { fonts: Mutex::new((collection.clone(), SourceCache::default())) })]);
 }

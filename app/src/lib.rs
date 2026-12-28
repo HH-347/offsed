@@ -26,6 +26,12 @@ use egui::epaint::textures::TexturesDelta;
 use std::time::Duration;
 use vello_cpu::{PixmapMut, RasterizerSettings, RenderContext, Resources};
 
+/// A finished version is called what its tag on GitHub is called (.github/workflows/app.yml).
+pub const VERSION: &str = match option_env!("OFFSED_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// The program without its window: it takes what was pressed and typed, and paints a picture.
 pub struct Shell {
     pub ctx: egui::Context,

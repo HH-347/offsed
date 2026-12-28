@@ -78,3 +78,27 @@ fn shapes_and_pictures_are_the_same() {
     });
     assert!(worst < 60.0, "{worst}");
 }
+
+#[test]
+fn a_real_printer_takes_it() {
+    let file = std::env::temp_dir().join(format!("offsed-print-{}.pdf", std::process::id()));
+    let mut engine = TextEngine::default();
+    let sheets = [vec2(595.3, 841.9), vec2(841.9, 595.3)];
+    let printed = gdi::print_to_file("Microsoft Print to PDF", &file, "Test", &sheets, &mut |number, paper| {
+        let look = Look::new("Arial", 20.0, Ink::BLACK);
+        engine.line(&format!("Sheet {number} 你好"), &look).draw(&mut Canvas::on_paper(paper), pos2(72.0, 72.0));
+    });
+    // (not every Windows has it)
+    let Some(printed) = printed else { return println!("no printer for files here") };
+    assert_eq!(printed, Ok(true));
+    // the file is written by another program, a little later
+    let done = |bytes: &[u8]| bytes.starts_with(b"%PDF") && bytes.windows(5).rev().take(64).any(|w| w == b"%%EOF");
+    for _ in 0..200 {
+        if std::fs::read(&file).is_ok_and(|b| done(&b)) {
+            let _ = std::fs::remove_file(&file);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("there is no complete file: {:?}", std::fs::metadata(&file));
+}

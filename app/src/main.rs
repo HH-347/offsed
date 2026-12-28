@@ -123,6 +123,9 @@ impl ApplicationHandler for Program {
                 window.request_redraw();
             }
             WindowEvent::RedrawRequested => self.frame(el),
+            // (to see that nothing is lost when something goes wrong)
+            #[cfg(debug_assertions)]
+            WindowEvent::KeyboardInput { event, .. } if event.logical_key == winit::keyboard::NamedKey::F12 && event.state.is_pressed() => panic!("F12"),
             _ => {}
         }
     }
@@ -161,7 +164,7 @@ fn prepare_for_mistakes(after: bool) {
         let app = unsafe { &mut (*shell).app };
         if let (Some(folder), Some(place)) = (app.host.folder(), info.location()) {
             // where it was in the program, and nothing of what was in the document
-            let _ = std::fs::write(folder.join("problem.txt"), format!("offsed {} on {}: {place}\n", env!("CARGO_PKG_VERSION"), std::env::consts::OS));
+            let _ = std::fs::write(folder.join("problem.txt"), format!("offsed {} on {}: {place}\n", offsed_app::VERSION, std::env::consts::OS));
         }
         let with = app.rescue();
         if after && start.elapsed().as_secs() < 20 {

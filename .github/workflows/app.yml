@@ -1,6 +1,6 @@
 name: app
-# The editor: one web page (offsed.html), and the desktop program around it, a single
-# portable offsed.exe. It needs no installer and uses the WebView2 of Windows 10 and 11.
+# The editor: offsed.exe, one file for Windows that needs nothing else, and the web page,
+# one file for the browser.
 on:
   push:
     branches: [main]
@@ -60,46 +60,43 @@ jobs:
             dist/index.html
             dist/tools.html
 
-  windows:
-    needs: page
+  program:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app -> target
           cache-on-failure: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: offsed-web
-          path: page
-      - run: |
-          mkdir -p editor/dist
-          cp page/index.html editor/dist/
+      - run: engine/fetch.sh
         shell: bash
-      - name: desktop app
+      - name: tests
         working-directory: app
+        shell: bash
         run: |
-          cargo test --release
+          set -o pipefail
+          cargo test --no-fail-fast 2>&1 | tee test.log || {
+            # (what failed is shown on the page of the run, too)
+            grep -A12 '^error\|panicked at' test.log | head -80 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g;s/^/::error title=tests::/'
+            exit 1
+          }
+      - name: offsed.exe
+        working-directory: app
+        shell: bash
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) export OFFSED_VERSION="${GITHUB_REF_NAME#v}" ;;
+            *) export OFFSED_VERSION="0.1.0-dev.${GITHUB_SHA::7}" ;;
+          esac
           cargo build --release
-      - run: npm ci
-        working-directory: editor
-      # how the next step gets into its window (the runner is an administrator, for whom
-      # WebView2 takes this from the registry only)
-      - run: reg add HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v offsed.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
-        shell: cmd
-      - name: run the finished offsed.exe
-        working-directory: editor
-        run: node test/desktop.mjs ../app/target/release/offsed.exe ../shots
-      # again with the fonts Windows has
-      - name: try the page in Chrome
-        if: always()
-        working-directory: editor
-        run: npm test
+      - name: use it
+        working-directory: app
+        shell: bash
+        env:
+          OFFSED_EXE: target/release/offsed.exe
+          OFFSED_SHOTS: ../shots
+        run: cargo test --test window somebody_uses_it -- --ignored --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -116,14 +113,26 @@ jobs:
         with:
           name: offsed-windows-x64
           path: out/offsed.exe
-      - name: name them for the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          cp out/offsed.exe "offsed-${GITHUB_REF_NAME}-windows-x64.exe"
-          cp editor/dist/index.html "offsed-${GITHUB_REF_NAME}-web.html"
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+
+  # A tag makes a release, once both work.
+  release:
+    needs: [page, program]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: offsed-windows-x64
+          path: program
+      - uses: actions/download-artifact@v4
+        with:
+          name: offsed-web
+          path: page
+      - run: |
+          mv program/offsed.exe "offsed-${GITHUB_REF_NAME}-windows-x64.exe"
+          mv page/index.html "offsed-${GITHUB_REF_NAME}-web.html"
+      - uses: softprops/action-gh-release@v2
         with:
           name: offsed ${{ github.ref_name }}
           files: |

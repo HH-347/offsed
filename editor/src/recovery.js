@@ -1,7 +1,6 @@
 // Copies of unsaved work, in case the program or the computer stops before the
 // person saves. A copy is made while there are unsaved changes and is deleted
 // when they are saved or given up on purpose.
-import { host } from './host.js';
 
 const FIRST = 15000; // how long after a change the first copy is made
 const EVERY = 30000; // and the next ones, unless making one takes long
@@ -28,7 +27,7 @@ const ask = async (mode, fn) => {
   } finally { d.close(); }
 };
 
-const inBrowser = {
+const store = {
   id: null,
   async keep(meta, bytes) {
     if (!this.id) {
@@ -47,7 +46,6 @@ const inBrowser = {
   async drop(id) { await ask('readwrite', (s) => s.delete(id)); },
 };
 
-const store = host.recovery || inBrowser;
 
 // ---------------------------------------------------------------- making copies
 

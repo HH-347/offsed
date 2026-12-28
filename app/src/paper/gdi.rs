@@ -212,7 +212,7 @@ pub fn print(window: isize, title: &str, sheets: &[Vec2], paint: Paint) -> Resul
         Err(crate::i18n::t().no_printer.into())
     } else {
         let pages = if dialog.flags & PAGE_NUMBERS != 0 { usize::from(dialog.from.max(1)) - 1..usize::from(dialog.to).min(sheets.len()) } else { 0..sheets.len() };
-        let result = pages_to(dialog.dc, dialog.mode, title, sheets, pages, paint);
+        let result = pages_to(dialog.dc, dialog.mode, title, None, sheets, pages, paint);
         unsafe { DeleteDC(dialog.dc) };
         result
     };
@@ -224,9 +224,24 @@ pub fn print(window: isize, title: &str, sheets: &[Vec2], paint: Paint) -> Resul
     result
 }
 
-fn pages_to(dc: Handle, mode: Handle, title: &str, sheets: &[Vec2], pages: std::ops::Range<usize>, paint: Paint) -> Result<bool, String> {
-    let name = wide(title);
-    let info = DocInfo { size: std::mem::size_of::<DocInfo>() as i32, name: name.as_ptr(), output: null(), kind: null(), flags: 0 };
+/// Prints to a file, without asking anything: for tests. There may be no such printer.
+pub fn print_to_file(printer: &str, file: &std::path::Path, title: &str, sheets: &[Vec2], paint: Paint) -> Option<Result<bool, String>> {
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateDCW(driver: *const u16, device: *const u16, port: *const u16, mode: *const Mode) -> Handle;
+    }
+    let dc = unsafe { CreateDCW(null(), wide(printer).as_ptr(), null(), null()) };
+    if dc == 0 {
+        return None;
+    }
+    let result = pages_to(dc, 0, title, Some(&file.to_string_lossy()), sheets, 0..sheets.len(), paint);
+    unsafe { DeleteDC(dc) };
+    Some(result)
+}
+
+fn pages_to(dc: Handle, mode: Handle, title: &str, output: Option<&str>, sheets: &[Vec2], pages: std::ops::Range<usize>, paint: Paint) -> Result<bool, String> {
+    let (name, output) = (wide(title), output.map(wide));
+    let info = DocInfo { size: std::mem::size_of::<DocInfo>() as i32, name: name.as_ptr(), output: output.as_ref().map_or(null(), |o| o.as_ptr()), kind: null(), flags: 0 };
     // SAFETY: all calls get what they want; `mode` is locked while it is read
     unsafe {
         if StartDocW(dc, &info) <= 0 {

@@ -1,5 +1,4 @@
-// Opening and saving files: through the desktop app (Tauri) when it runs as
-// the .exe, otherwise through the browser.
+// Opening and saving files through the browser.
 
 const MS = 'application/vnd.ms-';
 const OX = 'application/vnd.openxmlformats-officedocument.';
@@ -25,76 +24,7 @@ export const TYPES = {
 export const extOf = (name) => (/\.([^.\\/]+)$/.exec(name || '')?.[1] || '').toLowerCase();
 const OPENS = Object.keys(TYPES);
 
-const tauri = window.__TAURI__;
-
-export const isDesktop = !!tauri?.core;
-
-const baseName = (p) => p.split(/[\\/]/).pop();
-
-// ---------------------------------------------------------------- desktop
-
 const lang = () => (document.documentElement.lang.startsWith('zh') ? 'zh' : 'en');
-
-const desktop = {
-  kind: 'desktop',
-  async pickOpen() {
-    const path = await tauri.core.invoke('pick_open', { lang: lang() });
-    return path ? this.read(path) : null;
-  },
-  async read(path) {
-    const buf = await tauri.core.invoke('read_file', { path });
-    return { name: baseName(path), path, bytes: new Uint8Array(buf) };
-  },
-  // Asks where a file goes. `types` are the endings to offer, the usual one first.
-  async pickSave(name, types) {
-    const path = await tauri.core.invoke('pick_save', { name, types: types.map((x) => [TYPES[x][lang()], x]) });
-    return path ? { name: baseName(path), path } : null;
-  },
-  canWrite: (ref) => !!ref?.path,
-  async write(ref, bytes) {
-    await tauri.core.invoke('write_file', bytes, { headers: { path: encodeURIComponent(ref.path) } });
-    return { name: baseName(ref.path), path: ref.path };
-  },
-  region: () => tauri.core.invoke('region'),
-  openSite: () => tauri.core.invoke('open_site'),
-  recovery: {
-    keep: (meta, bytes) => tauri.core.invoke('recovery_keep', bytes, { headers: { meta: encodeURIComponent(JSON.stringify(meta)) } }),
-    clear: () => tauri.core.invoke('recovery_clear'),
-    list: () => tauri.core.invoke('recovery_list'),
-    read: async (id) => new Uint8Array(await tauri.core.invoke('recovery_read', { id })),
-    drop: (id) => tauri.core.invoke('recovery_drop', { id }),
-  },
-  async initialFile() {
-    const path = await tauri.core.invoke('initial_file');
-    return path ? this.read(path) : null;
-  },
-  setTitle(title) {
-    tauri.core.invoke('set_title', { title }).catch(() => {});
-  },
-  // The window's close button: ask first when there are unsaved changes.
-  onCloseRequest(ask) {
-    let asking = false;
-    tauri.event.listen('close-requested', async () => {
-      if (asking) return;
-      asking = true;
-      try {
-        if (await ask()) await tauri.core.invoke('quit');
-      } finally {
-        asking = false;
-      }
-    }).then(() => tauri.core.invoke('ready'));
-  },
-  onFileDrop(open) {
-    tauri.event.listen('tauri://drag-drop', (e) => {
-      const p = e.payload?.paths?.[0];
-      if (p) open(p);
-    });
-  },
-  canPrint: true,
-  print() { window.print(); },
-};
-
-// ---------------------------------------------------------------- browser
 
 function pickWithInput(endings) {
   return new Promise((resolve) => {
@@ -121,8 +51,7 @@ const accept = (types) => Object.fromEntries(types.map((x) => [TYPES[x].mime, [`
 // inside Claude: its downloads ask the person where the file goes
 const inClaude = typeof window.claude?.use === 'function';
 
-const browser = {
-  kind: 'browser',
+export const host = {
   async pickOpen() {
     if (canPick) {
       try {
@@ -178,18 +107,13 @@ const browser = {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     return { name: ref.name, downloaded: true };
   },
-  region: async () => null,
-  async initialFile() { return null; },
   setTitle(title) { document.title = title; },
-  onCloseRequest(ask, isDirty) {
+  onClose(isDirty) {
     window.addEventListener('beforeunload', (e) => {
       if (isDirty()) { e.preventDefault(); e.returnValue = ''; }
     });
   },
-  onFileDrop() { /* handled by the page's own drop events */ },
   // A page shown inside Claude runs in a frame that may not print.
   canPrint: !(window.self !== window.top && inClaude),
   print() { window.print(); },
 };
-
-export const host = isDesktop ? desktop : browser;

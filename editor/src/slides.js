@@ -12,6 +12,7 @@ import { textsOf, textAt, dress, slideText } from './slide-text.js';
 import * as C from './commands.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+import { upright } from './photo.js';
 import { MM, printNodes } from './print.js';
 
 const PX = 9525; // EMU in a pixel at 96 dpi
@@ -789,7 +790,8 @@ export class Deck {
     input.click();
   }
 
-  async addImage(file) {
+  async addImage(picture) {
+    const file = await upright(picture);
     const ext = IMG_EXT[file.type];
     if (!ext || !this.slide) return;
     this.stopEdit();

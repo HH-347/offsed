@@ -1,21 +1,6 @@
 // How dates are written where the person is: 23/12/2026 or 12/23/2026.
 //
-// Typed dates are read this way. The desktop app knows the setting of the system
-// (as Excel uses it); a browser only tells its language and the time zone.
-
-let known = null;
-
-// `pattern` is the system's short date, such as "dd/MM/yyyy"; `tag` a language tag.
-export function setRegion({ pattern, tag } = {}) {
-  known = (pattern && orderOf(pattern)) || (tag && orderOfTag(tag)) || null;
-}
-
-function orderOf(pattern) {
-  const d = pattern.search(/d/i);
-  const m = pattern.search(/M/);
-  if (d < 0 || m < 0) return null;
-  return d < m ? 'dmy' : 'mdy';
-}
+// Typed dates are read this way. A browser only tells its language and the time zone.
 
 function orderOfTag(tag) {
   try {
@@ -36,7 +21,6 @@ export function guess(tag, zone) {
 }
 
 export function dateOrder() {
-  if (known) return known;
   let zone = '';
   try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* unknown */ }
   return guess(navigator.language || 'en', zone);

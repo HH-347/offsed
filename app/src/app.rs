@@ -155,6 +155,8 @@ pub struct App {
     copies: Vec<Meta>,
     /// When the last copy was made, and of which version
     copied: (Instant, u64),
+    /// How long to wait for the next one
+    pause: Duration,
     home_height: f32,
     marks: Vec<(Kind, u32, Color32, egui::TextureHandle)>,
     /// The licences of others, while they are shown
@@ -189,6 +191,7 @@ impl App {
             recovery: Recovery::default(),
             copies: Vec::new(),
             copied: (Instant::now(), 0),
+            pause: COPY_EVERY,
             home_height: 480.0,
             marks: Vec::new(),
             licences: None,
@@ -317,6 +320,7 @@ impl App {
         self.forget_copy();
         self.doc = Some(doc);
         self.copied = (Instant::now(), 0);
+        self.pause = COPY_EVERY;
         self.fresh = true;
     }
 
@@ -468,7 +472,10 @@ impl App {
         self.copied = (Instant::now(), doc.version());
         let own = ending(&self.name);
         let end = if kind_of(&own) == Some(doc.kind()) && own != "csv" && own != "tsv" { own } else { doc.kind().ending().to_string() };
-        if let Ok(built) = doc.build(&end) {
+        let built = doc.build(&end);
+        // (what takes long is done less often)
+        self.pause = COPY_EVERY.max(self.copied.0.elapsed() * 20);
+        if let Ok(built) = built {
             let path = self.path.as_ref().map(|p| p.to_string_lossy().into_owned());
             let _ = self.recovery.keep(&folder, Meta { id: String::new(), name: self.name.clone(), path, time: 0 }, &built.bytes);
         }
@@ -504,7 +511,7 @@ impl App {
             None => {}
         }
         if let Some(doc) = &mut self.doc {
-            if doc.dirty() && doc.version() != self.copied.1 && self.copied.0.elapsed() > COPY_EVERY {
+            if doc.dirty() && doc.version() != self.copied.1 && self.copied.0.elapsed() > self.pause {
                 self.keep_copy();
             }
         }
@@ -540,7 +547,7 @@ impl App {
             if let Some(doc) = doc {
                 doc.show(ui, &mut Cx { canvas, text, icons, theme, notes, keys: free });
                 if doc.dirty() {
-                    ui.ctx().request_repaint_after(COPY_EVERY);
+                    ui.ctx().request_repaint_after(self.pause);
                 }
             }
         } else {
@@ -878,7 +885,7 @@ impl App {
                 let mut open = true;
                 let closed = window(&ctx, "about", 540.0, |ui| {
                     heading(ui, t().about);
-                    ui.label(fill(t().version, &[&env!("CARGO_PKG_VERSION")]));
+                    ui.label(fill(t().version, &[&crate::VERSION]));
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;

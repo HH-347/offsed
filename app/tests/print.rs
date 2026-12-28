@@ -81,7 +81,8 @@ fn a_sheet_on_paper() {
     let (mut d, _) = open("sheet", "List.csv", format!("No,What,How much\n{rows}").into_bytes());
     d.key("Ctrl+P").settle();
     d.press("Print…");
-    assert_eq!(pages(&d.computer.borrow().printed[0]), vec!["0 0 595.3 841.9"; 3]);
+    let usual = if offsed_app::host::region().inches { "0 0 612 792" } else { "0 0 595.3 841.9" };
+    assert_eq!(pages(&d.computer.borrow().printed[0]), vec![usual; 3]);
     d.key("Ctrl+P").settle();
     d.press("Orientation");
     d.press("Landscape");
