@@ -308,14 +308,17 @@ fn somebody_uses_it() {
 #[ignore = "it takes the keyboard, and needs the Chinese one"]
 fn chinese_is_typed() {
     const CHINESE: isize = 0x0804_0804;
-    for (name, first) in [("invitation.docx", "word"), ("budget.xlsx", "excel")] {
+    for (name, first) in [("invitation.docx", "word"), ("budget.xlsx", "excel"), ("deck.pptx", "powerpoint")] {
         let file = example(name);
         let mut p = Program::start(Some(&file));
         unsafe { PostMessageW(p.window, WM_INPUTLANGCHANGEREQUEST, 0, CHINESE) };
         sleep(3000);
+        // (on a slide this only selects the shape there)
         let (x, y) = p.middle();
         click(x, y);
-        press(&[VK_CONTROL], VK_END);
+        if first != "powerpoint" {
+            press(&[VK_CONTROL], VK_END);
+        }
         if first == "excel" {
             press(&[], VK_DOWN);
         }
