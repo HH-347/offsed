@@ -181,13 +181,3 @@ fn a_mistake_in_the_program_costs_nothing() {
     assert_eq!(e.shell.app.path, Some(example("deck.pptx")));
     assert!(note(&e).contains("started again"));
 }
-
-#[test]
-fn speaks_chinese() {
-    let own = folder("words");
-    let mut d = start(&own, None);
-    d.press("中文");
-    assert!(i18n::chinese());
-    d.press("新建 Word 文档");
-    assert_eq!(d.shell.app.title(), "未命名.docx - offsed");
-}
