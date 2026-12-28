@@ -86,6 +86,11 @@ impl Shell {
         raster::paint(&mut raster::Frame { pixels, width, height }, textures, &triangles, out.pixels_per_point);
         textures.free(&change);
         change.clear();
+        // egui breaks a word off when the keyboard goes to another field, and with Chinese typed
+        // into a cell the first letter would be lost
+        if let (true, Some(ime)) = (app.doc.as_mut().is_some_and(|d| d.goes_on_composing()), &mut out.platform_output.ime) {
+            ime.should_interrupt_composition = false;
+        }
         let again = out.viewport_output.get(&egui::ViewportId::ROOT).map_or(Duration::MAX, |v| v.repaint_delay);
         Frame { output: out.platform_output, again }
     }

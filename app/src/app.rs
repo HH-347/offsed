@@ -71,6 +71,11 @@ pub trait Document {
     fn full_screen(&self) -> bool {
         false
     }
+    /// Has an input method begun a word that goes on in a field which is there only now?
+    /// (Asked once after each picture.)
+    fn goes_on_composing(&mut self) -> bool {
+        false
+    }
     /// Takes in pictures from files; tells whether it can do that.
     fn add_pictures(&mut self, _files: &[PathBuf], _notes: &mut Notes) -> bool {
         false

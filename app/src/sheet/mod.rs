@@ -88,6 +88,8 @@ pub struct Workbook {
     area: std::cell::Cell<(u64, u32, (i32, i32))>,
     view: Option<View>,
     editing: Option<Editing>,
+    /// An input method has begun a word, and with it to edit a cell
+    composing: bool,
     drag: Option<Drag>,
     copied: Option<Copied>,
     /// Around what was copied, until something else is done
@@ -144,6 +146,7 @@ impl Workbook {
             area: Default::default(),
             view: None,
             editing: None,
+            composing: false,
             drag: None,
             copied: None,
             marked: None,
@@ -362,7 +365,10 @@ impl Workbook {
             }
             match event {
                 Event::Text(text) if !text.is_empty() && !text.chars().any(char::is_control) => self.start_editing(Some(""), false),
-                Event::Ime(egui::ImeEvent::Preedit { text, .. }) if !text.is_empty() => self.start_editing(Some(""), false),
+                Event::Ime(egui::ImeEvent::Preedit { text, .. }) if !text.is_empty() => {
+                    self.start_editing(Some(""), false);
+                    self.composing = true;
+                }
                 Event::Ime(egui::ImeEvent::Commit(text)) if !text.is_empty() => self.start_editing(Some(""), false),
                 Event::Copy => self.copy(false),
                 Event::Cut => self.copy(true),
@@ -1685,6 +1691,10 @@ impl Document for Workbook {
         self.cells(ui, cx, keys);
         self.dialogs(ui, cx);
         self.poll();
+    }
+
+    fn goes_on_composing(&mut self) -> bool {
+        std::mem::take(&mut self.composing)
     }
 
     fn dirty(&self) -> bool {

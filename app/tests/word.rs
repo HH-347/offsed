@@ -297,12 +297,13 @@ fn input_methods() {
     let mut d = blank();
     let compose = |d: &mut Driver, text: &str| { d.event(Event::Ime(ImeEvent::Preedit { text: text.into(), active_range_chars: None })).frame(); };
     d.text("a");
+    d.broken_off = 0;
     compose(&mut d, "ni");
     compose(&mut d, "ni hao");
     d.settle();
     compose(&mut d, "");
     d.event(Event::Ime(ImeEvent::Commit("你好".into()))).settle();
-    assert_eq!(text(&mut d), "a你好");
+    assert_eq!((text(&mut d).as_str(), d.broken_off), ("a你好", 0));
     d.key("Ctrl+Z");
     assert!(["", "a"].contains(&text(&mut d).as_str()));
 }
@@ -330,9 +331,9 @@ fn fills_in_forms() {
     let (x, y) = after(&mut d, "Colour: ");
     d.click(x, y).press("Blue");
     let (x, y) = after(&mut d, "Day: ");
-    d.click(x, y).shot("/home/claude/shots/w/f0.png").press("Day 28");
+    d.click(x, y).press("Day 28");
     let (x, y) = after(&mut d, "Name: ");
-    d.click(x, y).shot("/home/claude/shots/w/f1.png").text("Ann").shot("/home/claude/shots/w/f2.png").key("Enter");
+    d.click(x, y).text("Ann").key("Enter");
     assert_eq!(text(&mut d), "Agree: [☒]\nColour: [Blue]\nDay: [28 December 2026]\nName: [Ann]");
     // with the keyboard: Tab goes on to the next one, Escape leaves it as it is
     let (x, y) = after(&mut d, "Colour: ");

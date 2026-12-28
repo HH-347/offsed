@@ -78,6 +78,22 @@ fn formats_what_is_selected() {
 }
 
 #[test]
+fn chinese_is_typed_into_a_selected_shape() {
+    use egui::{Event, ImeEvent};
+    let mut d = open(DECK);
+    d.click(700.0, 550.0).settle();
+    d.broken_off = 0;
+    for text in ["n", "nihao"] {
+        d.event(Event::Ime(ImeEvent::Preedit { text: text.into(), active_range_chars: None })).frame();
+    }
+    d.event(Event::Ime(ImeEvent::Commit("你好".into()))).settle();
+    assert_eq!(d.broken_off, 0);
+    d.key("Escape");
+    let (m, _) = saved(&mut d);
+    assert_eq!(shape_text(&m, 0, 1), "Revenue grew 20% this quarter\nACME is now in 12 countries\nThank you, ACME team!你好");
+}
+
+#[test]
 fn moves_and_resizes() {
     let mut d = open(DECK);
     let place = |d: &mut Driver| {

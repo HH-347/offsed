@@ -105,9 +105,11 @@ fn typing_goes_into_cells() {
 fn chinese_is_typed_at_once() {
     let mut d = blank();
     use egui::{Event, ImeEvent};
-    d.event(Event::Ime(ImeEvent::Preedit { text: "ni".into(), active_range_chars: None })).frame().frame();
+    d.broken_off = 0;
+    d.event(Event::Ime(ImeEvent::Preedit { text: "n".into(), active_range_chars: None })).frame().frame();
     d.event(Event::Ime(ImeEvent::Preedit { text: "nihao".into(), active_range_chars: None })).frame();
     d.event(Event::Ime(ImeEvent::Commit("你好".into()))).frame().frame();
+    assert_eq!(d.broken_off, 0);
     d.key("Enter").settle();
     assert_eq!(shown(&mut d, "A1 A2"), ["你好", ""]);
     // and several characters that come at once without one

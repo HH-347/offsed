@@ -778,19 +778,27 @@ impl Deck {
                 egui::Event::Cut => self.copy(true),
                 egui::Event::Paste(_) | egui::Event::PasteImage(_) => self.todo = Some(Todo::Paste { plain: false }),
                 egui::Event::Key { key, pressed: true, modifiers, .. } => self.key(key, modifiers),
-                // typing over a shape that is selected
-                egui::Event::Text(text) if !text.trim().is_empty() && !text.chars().any(char::is_control) => {
-                    let first = self.sel.and_then(|i| Some((i, self.shape(i)?.texts().into_iter().next()?)));
-                    if let Some((i, path)) = first.filter(|(i, _)| self.shape(*i).is_some_and(|s| s.text.is_some())) {
-                        self.start_editing(i, &path);
-                        if let Some(e) = &mut self.editing {
-                            e.ed.type_text(&text);
-                            self.version += 1;
-                        }
-                    }
+                // typing goes on at the end of the text of the shape that is selected
+                egui::Event::Text(text) | egui::Event::Ime(egui::ImeEvent::Commit(text)) if !text.trim().is_empty() && !text.chars().any(char::is_control) => {
+                    self.type_in_selected(|ed| ed.type_text(&text));
                 }
+                egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) if !text.is_empty() => self.type_in_selected(|ed| ed.compose(&text, false)),
                 _ => {}
             }
+        }
+    }
+    /// The shape that is selected and the first text in it, if one can type there
+    fn typeable(&self) -> Option<(usize, String)> {
+        let i = self.sel?;
+        let s = self.shape(i).filter(|s| s.text.is_some())?;
+        Some((i, s.texts().into_iter().next()?))
+    }
+    fn type_in_selected(&mut self, act: impl FnOnce(&mut Editor)) {
+        let Some((i, path)) = self.typeable() else { return };
+        self.start_editing(i, &path);
+        if let Some(e) = &mut self.editing {
+            act(&mut e.ed);
+            self.version += 1;
         }
     }
 
@@ -953,6 +961,11 @@ impl Deck {
             if has_keys {
                 self.tell_input_method(ui, cx, origin);
             }
+        } else if let Some(s) = self.typeable().filter(|_| has_keys).and_then(|(i, _)| self.shape(i)) {
+            // so that an input method can be used to start typing
+            let corner = pos2((s.x / EMU) as f32, (s.y / EMU) as f32);
+            let place = Rect::from_min_size(origin + corner.to_vec2() * scale, vec2(1.0, 20.0));
+            ui.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect: place, cursor_rect: place, should_interrupt_composition: false }));
         }
         self.stage_menu(&response, cx);
     }

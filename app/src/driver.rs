@@ -78,6 +78,8 @@ pub struct Driver {
     pub pixels: Vec<u32>,
     /// Files that are let go over the window next
     pub dropped: Vec<PathBuf>,
+    /// Pictures at whose end a word that an input method was composing would be lost
+    pub broken_off: usize,
     events: Vec<Event>,
     modifiers: Modifiers,
     time: f64,
@@ -96,6 +98,7 @@ impl Driver {
             dark: false,
             pixels: Vec::new(),
             dropped: Vec::new(),
+            broken_off: 0,
             events: Vec::new(),
             modifiers: Modifiers::NONE,
             time: 0.0,
@@ -125,6 +128,7 @@ impl Driver {
                 self.computer.borrow_mut().clip = Clip { text, ..Default::default() };
             }
         }
+        self.broken_off += usize::from(out.output.ime.is_none_or(|i| i.should_interrupt_composition));
         self.shell.app.work();
         self
     }

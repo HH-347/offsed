@@ -27,6 +27,9 @@ const LIKE: &[(&str, &str)] = &[
     ("ＭＳ 明朝", "'MS Mincho', 'Noto Serif CJK JP'"), ("ＭＳ ゴシック", "'MS Gothic', 'Noto Sans CJK JP'"), ("ＭＳ Ｐゴシック", "'MS PGothic', 'Noto Sans CJK JP'"), ("游ゴシック", "'Yu Gothic', 'Noto Sans CJK JP'"), ("游明朝", "'Yu Mincho', 'Noto Serif CJK JP'"),
     ("맑은 고딕", "'Malgun Gothic', 'Noto Sans CJK KR'"),
     ("Calibri", "Carlito"), ("Calibri Light", "Calibri, Carlito"), ("Cambria", "Caladea"), ("Aptos", "Calibri, Carlito"), ("Aptos Narrow", "Calibri, Carlito"), ("Aptos Display", "Calibri, Carlito"),
+    // (what LibreOffice and Google write into files, where it is not there)
+    ("Liberation Sans", "Arial"), ("Liberation Serif", "'Times New Roman'"), ("Liberation Mono", "'Courier New'"), ("Carlito", "Calibri"), ("Caladea", "Cambria"),
+    ("Arimo", "Arial, 'Liberation Sans'"), ("Tinos", "'Times New Roman', 'Liberation Serif'"), ("Cousine", "'Courier New', 'Liberation Mono'"),
     ("Arial", "'Liberation Sans'"), ("Helvetica", "Arial, 'Liberation Sans'"), ("Times New Roman", "'Liberation Serif'"), ("Times", "'Times New Roman', 'Liberation Serif'"), ("Courier New", "'Liberation Mono'"),
 ];
 
