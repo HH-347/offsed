@@ -1,5 +1,5 @@
+# the same files on Windows, too
+* text=auto eol=lf
 *.bat text eol=crlf
-# (on Windows, too)
-*.sh text eol=lf
-*.rev text eol=lf
+*.csv -text
 *.patch -text
