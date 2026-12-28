@@ -11,7 +11,7 @@ fn main() {
     };
     let mut engine = offsed_app::text::TextEngine::default();
     let name = a[1].rsplit('/').next().unwrap();
-    doc.prepare_print(name).unwrap();
+    doc.prepare_print(name, &mut engine).unwrap();
     let t = std::time::Instant::now();
     let pdf = offsed_app::paper::to_pdf(&mut *doc, &mut engine, "test");
     println!("{} bytes, {:?}", pdf.len(), t.elapsed());
