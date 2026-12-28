@@ -227,9 +227,12 @@ impl Workbook {
             self.dialog = Some(Dialog::Problem(fill(t().bad_cell, &[&problem])));
             return;
         }
+        // (it is undone in one go, whatever it consists of)
+        let before = self.m.count_changes();
         if let Err(problem) = act(self) {
             self.dialog = Some(Dialog::Problem(problem));
         }
+        self.m.join_changes(before);
         self.poll();
     }
     fn restyle(&mut self, path: &str, value: &str) {
@@ -478,18 +481,43 @@ impl Workbook {
         self.search_again();
     }
 
-    /// Fills the selection from its first row or column.
+    /// Copies the first row or column of the selection into the others.
     fn fill_from_edge(&mut self, down: bool) {
+        let to = self.range();
+        let [r1, c1, r2, c2] = to;
+        if if down { r1 == r2 } else { c1 == c2 } {
+            return;
+        }
+        let edge = if down { [r1, c1, r1, c2] } else { [r1, c1, r2, c1] };
         self.act(|b| {
-            let a = b.area();
-            if down && a.height > 1 {
-                b.m.auto_fill_rows(&Area { height: 1, ..a }, a.row + a.height - 1)
-            } else if !down && a.width > 1 {
-                b.m.auto_fill_columns(&Area { width: 1, ..a }, a.column + a.width - 1)
-            } else {
-                Ok(())
-            }
+            b.m.set_selected_cell(edge[0], edge[1])?;
+            b.m.set_selected_range(edge[0], edge[1], edge[2], edge[3])?;
+            let own = b.m.copy_to_clipboard()?;
+            let (sheet, data) = (own.sheet, own.data);
+            b.tile(sheet, (edge[0], edge[1], edge[2], edge[3]), &data, if down { [r1 + 1, c1, r2, c2] } else { [r1, c1 + 1, r2, c2] })?;
+            b.m.set_selected_cell(r1, c1)?;
+            b.m.set_selected_range(r1, c1, r2, c2)
         });
+    }
+
+    /// Pastes as often as it takes to fill an area.
+    fn tile(&mut self, sheet: u32, from: (i32, i32, i32, i32), data: &ClipboardData, to: [i32; 4]) -> Result<(), String> {
+        let (height, width) = (from.2 - from.0 + 1, from.3 - from.1 + 1);
+        self.m.pause_evaluation();
+        let mut result = Ok(());
+        'all: for r in (to[0]..=to[2]).step_by(height as usize) {
+            for c in (to[1]..=to[3]).step_by(width as usize) {
+                result = self.m.set_selected_cell(r, c).and_then(|()| self.m.paste_from_clipboard(sheet, from, data, false));
+                if result.is_err() {
+                    break 'all;
+                }
+            }
+        }
+        self.m.resume_evaluation();
+        self.m.evaluate();
+        self.m.set_selected_cell(to[0], to[1])?;
+        self.m.set_selected_range(to[0], to[1], to[2], to[3])?;
+        result
     }
 
     /// Ctrl+; types the date, with Shift the time.
@@ -624,7 +652,13 @@ impl Workbook {
         let own = self.copied.take().filter(|c| same(&c.text, &clip.text));
         self.marked = None;
         if let Some(own) = own.filter(|_| !values) {
-            self.act(|b| b.m.paste_from_clipboard(own.sheet, own.range, &own.data, own.cut));
+            let (r1, c1, r2, c2) = own.range;
+            let (height, width) = (r2 - r1 + 1, c2 - c1 + 1);
+            let to = self.range();
+            let (rows, columns) = (to[2] - to[0] + 1, to[3] - to[1] + 1);
+            // cells that are selected and that it fits into several times are filled with it
+            let several = !own.cut && (rows, columns) != (height, width) && rows % height == 0 && columns % width == 0 && i64::from(rows) * i64::from(columns) <= 200_000;
+            self.act(|b| if several { b.tile(own.sheet, own.range, &own.data, to) } else { b.m.paste_from_clipboard(own.sheet, own.range, &own.data, own.cut) });
             if !own.cut {
                 self.copied = Some(own);
             }
@@ -1069,8 +1103,11 @@ impl Workbook {
                     self.drag = Some(Drag::Row { row, start, size });
                 }
             }
-            Some(Drag::Fill { area, .. }) => {
+            Some(Drag::Fill { area, to }) => {
                 let [r1, c1, r2, c2] = area;
+                // (the pointer begins at the corner of four cells; a click moves nothing)
+                let moved = to.is_some() || ui.input(|i| i.pointer.is_decidedly_dragging());
+                let (row, column) = if moved { view.cell_at(p - vec2(4.0, 4.0)) } else { (r2, c2) };
                 let (down, right) = ((row - r2).max(r1 - row).max(0), (column - c2).max(c1 - column).max(0));
                 let to = if down == 0 && right == 0 { None } else if down >= right { Some((true, row)) } else { Some((false, column)) };
                 self.drag = Some(Drag::Fill { area, to });
@@ -1404,6 +1441,8 @@ impl Workbook {
         }
         inside.set_clip_rect(place.intersect(ui.clip_rect()));
         let r = inside.add(field);
+        // (Escape is for us, too: it would only take the keyboard away)
+        ui.memory_mut(|m| m.set_focus_lock_filter(id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
         if r.gained_focus() && !active {
             e.in_bar = in_bar;
             e.typing = false;
@@ -1587,6 +1626,14 @@ impl Document for Workbook {
 
     fn show(&mut self, ui: &mut Ui, cx: &mut Cx) {
         self.poll();
+        if let Some(e) = &mut self.editing {
+            if e.sheet != self.m.get_selected_sheet() && !e.in_bar {
+                // cells of another sheet are picked: its own is not seen, so the bar it is
+                let caret = e.caret(ui);
+                e.cursor.get_or_insert(caret);
+                (e.in_bar, e.focus) = (true, true);
+            }
+        }
         let keys = cx.keys && self.dialog.is_none();
         self.toolbar(ui, cx);
         self.formula_bar(ui, cx);
@@ -1639,6 +1686,23 @@ impl Document for Workbook {
             Some(bar) => bar.focus(replace),
             None => self.find = Some(FindBar::open(String::new(), replace)),
         }
+    }
+    /// A cell such as `B3`, the head of a column (`B:`) or row (`3:`), or the `handle`
+    fn place_of(&mut self, name: &str, _engine: &mut crate::text::TextEngine) -> Option<Rect> {
+        let (view, sizes) = (self.view.as_ref()?, self.sizes());
+        if name == "handle" {
+            return self.handle(view, sizes);
+        }
+        if let Some(head) = name.strip_suffix(':') {
+            let line = |lines: &[grid::Line], name: &dyn Fn(i32) -> String| lines.iter().find(|l| name(l.index) == head).copied();
+            if let Some(l) = line(&view.columns, &grid::column_name) {
+                return Some(Rect::from_min_max(pos2(l.at, view.area.min.y), pos2(l.at + l.size, view.cells.min.y)));
+            }
+            let l = line(&view.rows, &|i| i.to_string())?;
+            return Some(Rect::from_min_max(pos2(view.area.min.x, l.at), pos2(view.cells.min.x, l.at + l.size)));
+        }
+        let (row, column) = grid::parse_cell(name)?;
+        view.boxes(&self.m, sizes, [row, column, row, column]).last().map(|b| b.0)
     }
     fn work(&mut self, tools: &mut Tools) -> bool {
         if let Some(clip) = self.to_clipboard.take() {

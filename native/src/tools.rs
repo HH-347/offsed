@@ -470,8 +470,17 @@ impl FindBar {
         let (find, with) = (egui::Id::unique("find"), egui::Id::unique("replace with"));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
+            // Tab goes from one field to the other, over the buttons between them
+            let focused = ui.memory(|m| m.focused());
+            for (from, to, shift) in [(find, with, false), (with, find, true)] {
+                let modifiers = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
+                if focused == Some(from) && take_key(ui, modifiers, egui::Key::Tab) {
+                    ui.memory_mut(|m| m.request_focus(to));
+                    select_all(ui, to, if shift { &self.text } else { &self.with });
+                }
+            }
             let field = |ui: &mut Ui, id: egui::Id, text: &mut String, hint: &str, width: f32| {
-                ui.add_sized([width, 28.0], egui::TextEdit::singleline(text).id(id).hint_text(hint).margin(egui::Margin::symmetric(8, 0)).align(egui::Align2::LEFT_CENTER))
+                ui.add_sized([width, 28.0], egui::TextEdit::singleline(text).id(id).hint_text(hint).lock_focus(true).margin(egui::Margin::symmetric(8, 0)).align(egui::Align2::LEFT_CENTER))
             };
             let enter = |ui: &Ui, r: &Response| r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let q = field(ui, find, &mut self.text, t().find_ph, 190.0);
@@ -511,7 +520,7 @@ impl FindBar {
             if tool("close", t().close).show(ui, icons).clicked() {
                 act = Some(Find::Close);
             }
-            if (q.has_focus() || r.has_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if [&q, &r].iter().any(|f| f.has_focus() || f.lost_focus()) && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 act = Some(Find::Close);
             }
             if let Some(replace) = self.focus.take() {

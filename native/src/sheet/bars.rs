@@ -541,6 +541,7 @@ impl Workbook {
                 ui.painter().vline(rect.max.x, rect.y_range(), egui::Stroke::new(1.0, theme.rule));
                 ui.painter().galley(rect.center() - words.size() / 2.0, words, theme.ink);
                 r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, &s.name));
+                crate::tools::known(ui, &s.name, rect);
                 if on && std::mem::take(&mut self.show_tab) {
                     r.scroll_to_me(None);
                 }
@@ -729,6 +730,7 @@ impl Workbook {
                 }
                 let on = f.columns.iter().any(|c| c.column == column);
                 let id = egui::Id::unique(("filter", view.sheet, f.table.clone(), column));
+                crate::tools::known(ui, &format!("Filter {}", grid::column_name(column)), place);
                 let r = ui.interact(place, id, Sense::click());
                 let light = theme::LIGHT;
                 ui.painter().rect(place, 3, if r.hovered() { light.hover } else { light.chrome }, egui::Stroke::new(1.0, light.rule), egui::StrokeKind::Inside);
@@ -885,7 +887,9 @@ fn filter_menu(ui: &mut Ui, cx: &mut Cx, m: &mut FilterMenu, on: bool) -> Option
     let found: Vec<usize> = (0..m.choices.len()).filter(|i| wanted.is_empty() || m.choices[*i].text.to_lowercase().contains(&wanted)).collect();
     ui.add_space(3.0);
     let mut all = found.iter().all(|i| m.choices[*i].on);
-    if ui.checkbox(&mut all, t().filter_all).changed() {
+    let r = ui.checkbox(&mut all, t().filter_all);
+    crate::tools::known(ui, t().filter_all, r.rect);
+    if r.changed() {
         for i in &found {
             m.choices[*i].on = all;
         }
@@ -898,7 +902,9 @@ fn filter_menu(ui: &mut Ui, cx: &mut Cx, m: &mut FilterMenu, on: bool) -> Option
                 let text = if c.text.is_empty() { t().filter_empty.to_string() } else { c.text.replace('\n', " ") };
                 let short: String = text.chars().take(26).collect();
                 let short = if short.len() < text.len() { format!("{short}…") } else { short };
-                ui.checkbox(&mut c.on, short).on_hover_text(text);
+                let r = ui.checkbox(&mut c.on, short);
+                crate::tools::known(ui, &text, r.rect);
+                r.on_hover_text(text);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new(c.count.to_string()).size(11.0).color(theme.mute));
