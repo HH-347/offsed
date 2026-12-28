@@ -1273,7 +1273,7 @@ impl Document for Deck {
         self.keep_typed();
         Ok(Built { bytes: offsed::ooxml::retarget(self.file.save(&model::edits(&self.slides))?, ending)?, missing: None })
     }
-    fn prepare_print(&mut self, _name: &str) -> Result<(), &'static str> {
+    fn prepare_print(&mut self, _name: &str, _engine: &mut crate::text::TextEngine) -> Result<(), &'static str> {
         if self.slides.iter().any(|s| !s.hidden) { Ok(()) } else { Err(t().no_slides) }
     }
     fn print_options(&mut self, ui: &mut Ui, icons: &mut crate::icons::Icons) {

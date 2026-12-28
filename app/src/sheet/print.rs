@@ -37,6 +37,8 @@ pub struct Setup {
     footer: String,
     drawings: bool,
     pages: Vec<SheetPage>,
+    /// What the pages were worked out for: paper, landscape, shrunk, repeated
+    pages_of: Option<(usize, bool, bool, bool)>,
 }
 
 struct SheetPage {
@@ -143,10 +145,14 @@ impl Setup {
             drawings: page.drawings,
             areas,
             pages: Vec::new(),
+            pages_of: None,
         })
     }
     pub fn is_empty(&self) -> bool {
         self.areas.is_empty()
+    }
+    fn chosen(&self) -> (usize, bool, bool, bool) {
+        (self.paper, self.landscape, self.fit, self.repeat)
     }
 
     fn paper(&self) -> Vec2 {
@@ -161,6 +167,7 @@ impl Setup {
 
     /// Works out which rows and columns are on which page.
     fn pages(&mut self, book: &Workbook) {
+        self.pages_of = Some(self.chosen());
         let (m, sheet, sizes, room) = (&book.m, self.sheet, &book.sizes(), self.room());
         self.pages.clear();
         for [r1, c1, r2, c2] in self.areas.clone() {
@@ -169,7 +176,8 @@ impl Setup {
             if total <= 0.0 {
                 continue;
             }
-            let zoom = if self.fit { (room.x / total).min(1.0) } else { self.scale };
+            // (smaller than that nobody can read it: then it is several pages wide after all)
+            let zoom = if self.fit { (room.x / total).clamp(0.1, 1.0) } else { self.scale };
             let heights: Vec<(i32, f32)> = (r1..=r2).map(|r| (r, row_height(m, sizes, sheet, r) * POINT * zoom)).filter(|r| r.1 > 0.0).collect();
             let repeated: Vec<(i32, f32)> = if self.repeat && self.top.0 <= r2 { (self.top.0..=self.top.1.min(self.top.0 + 40)).map(|r| (r, row_height(m, sizes, sheet, r) * POINT * zoom)).filter(|r| r.1 > 0.0).collect() } else { Vec::new() };
             let head: f32 = repeated.iter().map(|r| r.1).sum();
@@ -220,7 +228,7 @@ impl Setup {
         }
     }
 
-    pub fn options(&mut self, ui: &mut Ui, icons: &mut Icons) {
+    pub fn options(&mut self, book: &Workbook, ui: &mut Ui, icons: &mut Icons) {
         let theme = crate::theme::Theme::of(ui.ctx());
         let half = (ui.available_width() - 16.0) / 2.0;
         let label = |ui: &mut Ui, text: &str| ui.label(egui::RichText::new(text).color(theme.mute));
@@ -245,6 +253,11 @@ impl Setup {
         ui.checkbox(&mut self.fit, t().fit_width);
         let rows = if self.top.0 == self.top.1 { self.top.0.to_string() } else { format!("{}–{}", self.top.0, self.top.1) };
         ui.checkbox(&mut self.repeat, fill(t().repeat_top, &[&rows]));
+        if self.pages_of != Some(self.chosen()) {
+            self.pages(book);
+        }
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(fill(t().pages, &[&self.pages.len()])).color(theme.mute));
         if self.drawings {
             ui.add_space(4.0);
             ui.label(egui::RichText::new(t().no_charts).color(theme.mute));

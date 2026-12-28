@@ -1748,13 +1748,15 @@ impl Document for Workbook {
     fn build(&mut self, ending: &str) -> anyhow::Result<Built> {
         self.origin.build(&self.m, ending)
     }
-    fn prepare_print(&mut self, name: &str) -> Result<(), &'static str> {
+    fn prepare_print(&mut self, name: &str, engine: &mut crate::text::TextEngine) -> Result<(), &'static str> {
+        self.look_at_rows((1, self.used(self.sheet()).0), engine);
         self.printing = print::Setup::of(self, name).filter(|s| !s.is_empty());
         self.printing.as_ref().map(|_| ()).ok_or(t().nothing_to_print)
     }
     fn print_options(&mut self, ui: &mut Ui, icons: &mut crate::icons::Icons) {
-        if let Some(setup) = &mut self.printing {
-            setup.options(ui, icons);
+        if let Some(mut setup) = self.printing.take() {
+            setup.options(self, ui, icons);
+            self.printing = Some(setup);
         }
     }
     fn sheets(&mut self, engine: &mut crate::text::TextEngine) -> Vec<Vec2> {

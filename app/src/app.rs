@@ -50,7 +50,7 @@ pub trait Document {
     fn find(&mut self, _replace: bool) {}
     /// Gets ready to be printed; `name` is that of the file. Gives a message if there is
     /// nothing to print.
-    fn prepare_print(&mut self, _name: &str) -> Result<(), &'static str> {
+    fn prepare_print(&mut self, _name: &str, _engine: &mut TextEngine) -> Result<(), &'static str> {
         Ok(())
     }
     /// What can be chosen before it is printed
@@ -432,7 +432,7 @@ impl App {
             self.notes.warn(fill(t().bad_cell, &[&problem]));
             return;
         }
-        match doc.prepare_print(&self.name) {
+        match doc.prepare_print(&self.name, &mut self.text) {
             Ok(()) => self.dialog = Some(Dialog::Print),
             Err(message) => self.notes.say(message),
         }
