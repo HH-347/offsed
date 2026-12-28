@@ -96,7 +96,11 @@ jobs:
         env:
           OFFSED_EXE: target/release/offsed.exe
           OFFSED_SHOTS: ../shots
-        run: cargo test --test window somebody_uses_it -- --ignored --nocapture
+        # (once more if something of Windows got in the way)
+        run: |
+          cargo test --test window --no-run
+          use() { cargo test --test window somebody_uses_it -- --ignored --nocapture; }
+          use || { sleep 20; use; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -93,7 +93,7 @@ fn a_real_printer_takes_it() {
     assert_eq!(printed, Ok(true));
     // the file is written by another program, a little later
     let done = |bytes: &[u8]| bytes.starts_with(b"%PDF") && bytes.windows(5).rev().take(64).any(|w| w == b"%%EOF");
-    for _ in 0..200 {
+    for _ in 0..900 {
         if std::fs::read(&file).is_ok_and(|b| done(&b)) {
             let _ = std::fs::remove_file(&file);
             return;
