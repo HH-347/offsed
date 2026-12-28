@@ -84,6 +84,8 @@ pub struct Workbook {
     texts: Texts,
     blocks: Blocks,
     heights: grid::Heights,
+    /// The part of a sheet that is used: of which version, and of which sheet
+    area: std::cell::Cell<(u64, u32, (i32, i32))>,
     view: Option<View>,
     editing: Option<Editing>,
     drag: Option<Drag>,
@@ -139,6 +141,7 @@ impl Workbook {
             texts: Texts::default(),
             blocks: Blocks::default(),
             heights: grid::Heights::default(),
+            area: Default::default(),
             view: None,
             editing: None,
             drag: None,
@@ -205,8 +208,12 @@ impl Workbook {
     }
     /// Finds out how high rows are that have no height of their own.
     fn look_at_rows(&mut self, rows: (i32, i32), text: &mut crate::text::TextEngine) {
-        let (sheet, id, sizes, merged) = (self.sheet(), self.sheet_id(), self.sizes(), self.merged());
-        self.heights.look(&self.m, self.version, sheet, id, &sizes, &merged, (rows.0.max(1), rows.1), &mut self.texts, text);
+        let (sheet, id, rows) = (self.sheet(), self.sheet_id(), (rows.0.max(1), rows.1));
+        if self.heights.knows(self.version, id, rows) {
+            return;
+        }
+        let (sizes, merged, used) = (self.sizes(), self.merged(), self.used(sheet));
+        self.heights.look(&self.m, self.version, sheet, id, used, &sizes, &merged, rows, &mut self.texts, text);
     }
     /// The selected cells: first row and column, last row and column
     fn range(&self) -> [i32; 4] {
@@ -219,6 +226,18 @@ impl Workbook {
     }
     fn merged(&self) -> Vec<MergedCell> {
         self.m.get_merged_cells(self.sheet()).unwrap_or_default()
+    }
+
+    /// The last row and column of a sheet with something in them. (Finding that out takes
+    /// a while if there is much.)
+    fn used(&self, sheet: u32) -> (i32, i32) {
+        let (version, of, area) = self.area.get();
+        if (version, of) == (self.version, sheet) {
+            return area;
+        }
+        let area = self.m.get_used_area(sheet).unwrap_or((0, 0));
+        self.area.set((self.version, sheet, area));
+        area
     }
 
     /// Notices what the engine has changed.
@@ -586,7 +605,7 @@ impl Workbook {
     /// Makes columns as wide as what is in them.
     fn fit_columns(&mut self, first: i32, last: i32, text: &mut crate::text::TextEngine) {
         let (sheet, sizes) = (self.sheet(), &self.sizes());
-        let Ok((rows, columns)) = self.m.get_used_area(sheet) else { return };
+        let (rows, columns) = self.used(sheet);
         let merged = self.merged();
         let mut widths = Vec::new();
         for c in first..=last.min(columns) {
@@ -626,7 +645,7 @@ impl Workbook {
     /// The cells as a table, for other programs
     fn html_of(&self, (r1, c1, r2, c2): (i32, i32, i32, i32)) -> String {
         let sheet = self.sheet();
-        let (rows, columns) = self.m.get_used_area(sheet).unwrap_or((1, 1));
+        let (rows, columns) = self.used(sheet);
         let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\n', "<br>");
         let mut html = String::from("<table>");
         for r in r1..=r2.min(rows.max(r1)).min(r1 + 5000) {
@@ -964,7 +983,7 @@ impl Workbook {
     }
 
     fn scrollbars(&mut self, ui: &mut Ui, view: &View, whole: Rect, scroll: &mut Scroll) {
-        let (rows, columns) = self.m.get_used_area(view.sheet).unwrap_or((1, 1));
+        let (rows, columns) = self.used(view.sheet);
         let bar = 13.0;
         let one = |ui: &mut Ui, name: &str, track: Rect, at: &mut i32, offset: &mut f32, frozen: i32, used: i32, seen: usize, last: i32| {
             let seen = seen.max(1) as i32;

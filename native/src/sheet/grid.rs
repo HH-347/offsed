@@ -336,6 +336,8 @@ pub struct Heights {
     /// The number the file gives the sheet
     sheet: u32,
     known: HashSet<i32>,
+    /// The last row and column with something in them
+    used: (i32, i32),
     high: Rc<HashMap<i32, f32>>,
 }
 
@@ -344,13 +346,18 @@ impl Heights {
         if (self.version, self.sheet) == (version, sheet) { self.high.clone() } else { Rc::default() }
     }
 
-    /// Looks at these rows, if that was not done before.
+    /// Were these rows looked at already?
+    pub fn knows(&self, version: u64, sheet: u32, rows: (i32, i32)) -> bool {
+        (self.version, self.sheet) == (version, sheet) && (rows.0..=rows.1.min(self.used.0)).all(|r| self.known.contains(&r))
+    }
+
+    /// Looks at those of these rows that are new.
     #[allow(clippy::too_many_arguments)]
-    pub fn look(&mut self, m: &UserModel, version: u64, sheet: u32, id: u32, sizes: &Sizes, merged: &[MergedCell], rows: (i32, i32), texts: &mut Texts, engine: &mut TextEngine) {
+    pub fn look(&mut self, m: &UserModel, version: u64, sheet: u32, id: u32, used: (i32, i32), sizes: &Sizes, merged: &[MergedCell], rows: (i32, i32), texts: &mut Texts, engine: &mut TextEngine) {
         if (self.version, self.sheet) != (version, id) {
-            *self = Heights { version, sheet: id, ..Heights::default() };
+            *self = Heights { version, sheet: id, used, ..Heights::default() };
         }
-        let (last_row, last_column) = m.get_used_area(sheet).unwrap_or((0, 0));
+        let (last_row, last_column) = self.used;
         let new = |r: &i32| !self.known.contains(r);
         let (Some(first), Some(last)) = ((rows.0..=rows.1.min(last_row)).find(new), (rows.0..=rows.1.min(last_row)).rev().find(new)) else { return };
         self.known.extend(first..=last);

@@ -433,7 +433,7 @@ impl Workbook {
         let [r1, c1, r2, c2] = key.2;
         let mut s = Stats { min: f64::INFINITY, max: f64::NEG_INFINITY, ..Stats::default() };
         if (r1, c1) != (r2, c2) {
-            let (rows, columns) = self.m.get_used_area(key.1).unwrap_or((0, 0));
+            let (rows, columns) = self.used(key.1);
             for c in c1..=c2.min(columns) {
                 if r1 > rows {
                     break;
