@@ -306,6 +306,13 @@ fn input_methods() {
     assert_eq!((text(&mut d).as_str(), d.broken_off), ("a你好", 0));
     d.key("Ctrl+Z");
     assert!(["", "a"].contains(&text(&mut d).as_str()));
+    // a click somewhere else ends it: what is there stays, and the input method begins anew
+    d.key("Ctrl+A").text("one").key("Enter").text("two");
+    d.broken_off = 0;
+    compose(&mut d, "ni");
+    assert_eq!(d.broken_off, 0);
+    d.click_on("one");
+    assert_eq!((text(&mut d).as_str(), d.broken_off), ("one\ntwoni", 1));
 }
 
 fn form() -> Driver {

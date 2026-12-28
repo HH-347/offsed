@@ -1252,7 +1252,8 @@ impl Word {
         }
         if has_keys {
             let rect = Rect::from_min_size(c.min, vec2(1.0, c.height()));
-            ui.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect, cursor_rect: rect, should_interrupt_composition: false }));
+            let over = std::mem::take(&mut self.ed_mut().interrupted);
+            ui.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect, cursor_rect: rect, should_interrupt_composition: over }));
         }
     }
 }

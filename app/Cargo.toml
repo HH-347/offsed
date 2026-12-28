@@ -59,9 +59,10 @@ miniz_oxide = "0.9"
 # the icon and version of the program on Windows
 winresource = { version = "0.1.34", default-features = false }
 
-# With smaller pages for the letters it has drawn (../engine/README.md)
+# What is different in these is in ../engine/README.md.
 [patch.crates-io]
 vello_cpu = { path = "../engine/build/vello_cpu" }
+epaint = { path = "../engine/build/epaint" }
 
 [profile.release]
 opt-level = "z"

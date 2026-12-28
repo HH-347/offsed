@@ -95,7 +95,7 @@ function write(to, found) {
   }
   if (missing.length) throw new Error(`licences nobody has looked at yet:\n${missing.join('\n')}`);
   const out = [
-    'offsed is free software under the MIT licence. It is made with the work of many others: the programs and libraries below, and the standard library of Rust (MIT or Apache-2.0, the Rust Project contributors). The names of languages, months and currencies in spreadsheets come from the Unicode CLDR (Copyright © 1991-present Unicode, Inc.). IronCalc and vello_cpu have been changed for offsed; the changes are in engine/patches of the source.',
+    'offsed is free software under the MIT licence. It is made with the work of many others: the programs and libraries below, and the standard library of Rust (MIT or Apache-2.0, the Rust Project contributors). The names of languages, months and currencies in spreadsheets come from the Unicode CLDR (Copyright © 1991-present Unicode, Inc.). IronCalc, vello_cpu and epaint have been changed for offsed; the changes are in engine/patches of the source.',
   ];
   for (const l of ORDER.filter((x) => groups.has(x))) out.push('', '='.repeat(72), l, '='.repeat(72), '', groups.get(l).join('\n'), '', '-'.repeat(72), '', text(l));
   if (!groups.has('Unicode-3.0')) out.push('', '='.repeat(72), 'Unicode-3.0 (CLDR data)', '='.repeat(72), '', text('Unicode-3.0'));

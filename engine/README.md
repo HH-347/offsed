@@ -1,10 +1,10 @@
-# The spreadsheet engine, and the painter
+# The libraries offsed changes
 
-offsed's spreadsheets run on [IronCalc](https://github.com/ironcalc/IronCalc), an open-source engine written in Rust, and the web version uses its view, too. The program paints its documents with [vello_cpu](https://github.com/linebender/vello). offsed changes both of them a little, and this folder says how:
+offsed's spreadsheets run on [IronCalc](https://github.com/ironcalc/IronCalc), an open-source engine written in Rust, and the web version uses its view, too. The program paints its documents with [vello_cpu](https://github.com/linebender/vello), and [egui](https://github.com/emilk/egui) lays out the texts of its toolbars and dialogs with epaint. offsed changes IronCalc in many places and the other two in one, and this folder says how:
 
 - `ironcalc.rev` has the two commits of IronCalc it starts from: a recent one for the engine, and an older one for the view (`webapp/`), which is smaller and has all we need.
 - `patches/` is what offsed changes, one patch for each.
-- `fetch.sh` gets them and applies the patches: the results are in `build/ironcalc` and `build/vello_cpu`, and the program in `../app` is built with them.
+- `fetch.sh` gets them and applies the patches: the results are in `build/`, and the program in `../app` is built with them.
 - `build.sh` does the same and then builds the engine and its view for the web page, into `editor/engine/`.
 
 ## IronCalc
@@ -17,6 +17,7 @@ What the patch does, roughly:
 - **What you type.** Phone numbers, codes and dates are read the way Excel reads them, with the date order of your region.
 - **Speed.** Lookups over whole columns no longer look at a million empty cells.
 - **New.** Sorting, filters, searching, input methods such as Pinyin typed straight into a cell, and saving a cell you are still typing in. Filling goes on with dates, times, `Item 1` and the names of days and months, in Chinese too.
+- **Whole columns, rows and sheets.** Formatting or clearing them no longer makes a cell for each place, which with everything selected took all the memory there is.
 - **Size.** Without its feature `full` the engine leaves out the tables of all time zones and the large regular expressions; the program needs neither.
 
 Loading and saving files is done by offsed itself ([`src/xlsx`](../src/xlsx)): only the cells you changed go into the file, everything else in it stays as it was.
@@ -26,3 +27,7 @@ To work on the engine, run `engine/fetch.sh` once: `engine/build/ironcalc` is th
 ## vello_cpu
 
 It keeps the letters it has painted in large pictures, to use them again. One of these took 64 MB of memory, and was gone through again with each new letter. In offsed one takes 4 MB, there are more of them if needed, and the first picture of the window is there in a third of the time.
+
+## epaint
+
+It counted some letters of Arabic and Hebrew words twice. In a text field the cursor then went to places behind the end of the text, and that ended the program.

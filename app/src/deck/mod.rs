@@ -1045,7 +1045,8 @@ impl Deck {
         let r = (spot.to_slide * to_box).transform_rect_bbox(crate::canvas::rect(caret));
         let place = |x: f64, y: f64| origin + vec2(x as f32, y as f32) * scale;
         let rect = Rect::from_min_max(place(r.x0, r.y0), place(r.x1, r.y1) + vec2(1.0, 0.0));
-        ui.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect, cursor_rect: rect, should_interrupt_composition: false }));
+        let over = self.editing.as_mut().is_some_and(|e| std::mem::take(&mut e.ed.interrupted));
+        ui.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect, cursor_rect: rect, should_interrupt_composition: over }));
     }
 
     /// A slide as a picture so many pixels wide

@@ -1,0 +1,49 @@
+diff --git a/src/text/text_layout.rs b/src/text/text_layout.rs
+index 88157b4..9ce0465 100644
+--- a/src/text/text_layout.rs
++++ b/src/text/text_layout.rs
+@@ -252,6 +252,14 @@ fn layout_shaped_run(
+     // continuation glyphs when a cluster has more chars than glyphs.
+     let mut cluster_start_byte: usize = 0;
+     let mut cluster_glyph_count: usize = 0;
++    // (offsed: Arabic and Hebrew come from right to left, the last cluster first. Each one
++    // then ends where the one before it began.)
++    let infos = glyph_buffer.glyph_infos();
++    let backward = match (infos.first(), infos.last()) {
++        (Some(first), Some(last)) => first.cluster > last.cluster,
++        _ => false,
++    };
++    let mut cluster_end_byte: usize = run_text.len();
+ 
+     for (info, pos) in iter::zip(glyph_buffer.glyph_infos(), glyph_buffer.glyph_positions()) {
+         let glyph_id = skrifa::GlyphId::new(info.glyph_id);
+@@ -294,10 +302,15 @@ fn layout_shaped_run(
+                     ctx,
+                     paragraph,
+                     run_text,
+-                    cluster_start_byte..cluster as usize,
++                    if backward {
++                        cluster_start_byte..cluster_end_byte
++                    } else {
++                        cluster_start_byte..cluster as usize
++                    },
+                     cluster_glyph_count,
+                     face_metrics,
+                 );
++                cluster_end_byte = cluster_start_byte;
+             }
+             if !ctx.is_first_glyph_in_section {
+                 paragraph.cursor_x_px += ctx.extra_letter_spacing * ctx.pixels_per_point;
+@@ -399,7 +412,11 @@ fn layout_shaped_run(
+             ctx,
+             paragraph,
+             run_text,
+-            cluster_start_byte..run_text.len(),
++            if backward {
++                cluster_start_byte..cluster_end_byte
++            } else {
++                cluster_start_byte..run_text.len()
++            },
+             cluster_glyph_count,
+             face_metrics,
+         );

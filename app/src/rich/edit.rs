@@ -42,6 +42,9 @@ pub struct Editor {
     last: Option<(Step, Instant)>,
     /// How long the text of an input method is that is not certain yet; it is before the focus
     pub composing: usize,
+    /// Something else was done while a word was composed. What there was of it stays, and
+    /// the input method has to be told that it is over.
+    pub interrupted: bool,
     /// Several changes are one step
     together: bool,
 }
@@ -113,7 +116,7 @@ pub fn is_hidden(atom: &Atom) -> bool {
 impl Editor {
     pub fn new(doc: Doc) -> Editor {
         let start = doc.start();
-        Editor { doc, anchor: start.clone(), focus: start, at_line_end: false, goal: None, stored: None, version: 0, undo: Vec::new(), redo: Vec::new(), last: None, composing: 0, together: false }
+        Editor { doc, anchor: start.clone(), focus: start, at_line_end: false, goal: None, stored: None, version: 0, undo: Vec::new(), redo: Vec::new(), last: None, composing: 0, interrupted: false, together: false }
     }
 
     // ------------------------------------------------------------ the selection
@@ -131,6 +134,7 @@ impl Editor {
         if to != self.focus || !extend && self.anchor != to {
             self.last = None;
             self.stored = None;
+            self.interrupt();
         }
         self.focus = to;
         if !extend {
@@ -138,6 +142,10 @@ impl Editor {
         }
         self.goal = None;
         self.at_line_end = false;
+    }
+    fn interrupt(&mut self) {
+        self.interrupted |= self.composing > 0;
+        self.composing = 0;
     }
     pub fn select(&mut self, from: Pos, to: Pos) {
         self.go(from, false);
@@ -280,6 +288,9 @@ impl Editor {
 
     /// Has to be called before every change.
     pub fn begin(&mut self, step: Step) {
+        if step != Step::Composing {
+            self.interrupt();
+        }
         let now = Instant::now();
         let goes_on = self.together || step != Step::Other && self.last.is_some_and(|(s, t)| s == step && (step == Step::Composing || now - t < Duration::from_millis(1200)));
         if !goes_on {
@@ -312,7 +323,7 @@ impl Editor {
         !self.redo.is_empty()
     }
     fn swap(&mut self, back: bool) {
-        self.composing = 0;
+        self.interrupt();
         let (from, to) = if back { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
         let Some(state) = from.pop() else { return };
         to.push(State { doc: std::mem::replace(&mut self.doc, state.doc), anchor: std::mem::replace(&mut self.anchor, state.anchor), focus: std::mem::replace(&mut self.focus, state.focus) });
@@ -433,9 +444,11 @@ impl Editor {
         if self.composing > 0 {
             self.anchor = Pos::new(self.focus.path.clone(), self.focus.at.saturating_sub(self.composing));
         }
-        self.insert_now(Content::plain(text, &marks));
+        let content = Content::plain(text, &marks);
+        let len = content.text.len();
+        self.insert_now(content);
         self.stored = (!certain).then_some(marks);
-        self.composing = if certain { 0 } else { text.len() };
+        self.composing = if certain { 0 } else { len };
         if certain || text.is_empty() {
             self.last = certain.then(|| (Step::Typing, Instant::now()));
         }
@@ -1230,6 +1243,20 @@ mod tests {
         e.compose("x", false);
         e.compose("", false);
         assert_eq!((e.doc.plain().as_str(), e.composing), ("ab", 0));
+    }
+
+    #[test]
+    fn something_else_while_composing() {
+        let mut e = editor(vec![p("ab"), p("你好")]);
+        e.go(at(&[0], 2), false);
+        e.compose("ni", false);
+        e.go(at(&[1], 3), false);
+        assert_eq!((e.composing, std::mem::take(&mut e.interrupted)), (0, true));
+        e.compose("ha", false);
+        assert_eq!(e.doc.plain(), "abni\n你ha好");
+        e.undo();
+        e.compose("", false);
+        assert_eq!((e.doc.plain().as_str(), e.interrupted), ("abni\n你好", true), "{}", e.doc.plain());
     }
 
     #[test]
