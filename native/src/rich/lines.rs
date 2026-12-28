@@ -54,12 +54,18 @@ pub struct Look {
     /// It is drawn smaller than it is, as raised and lowered text is
     pub small: bool,
     pub caps: Caps,
+    /// Letters that leave a gap are moved together, and some are joined. Word does not,
+    /// unless it is told to; without this lines would end elsewhere.
+    pub kern: bool,
+    pub joined: bool,
+    /// It takes no room at all
+    pub hidden: bool,
 }
 
 impl Look {
     pub fn new(font: &str, size: f32) -> Look {
         let font: Rc<str> = crate::text::font_stack(font).into();
-        Look { east: font.clone(), font, size, bold: false, italic: false, under: Under::None, strike: 0, color: Ink::BLACK, back: Ink::NONE, spacing: 0.0, rise: 0.0, small: false, caps: Caps::None }
+        Look { east: font.clone(), font, size, bold: false, italic: false, under: Under::None, strike: 0, color: Ink::BLACK, back: Ink::NONE, spacing: 0.0, rise: 0.0, small: false, caps: Caps::None, kern: true, joined: true, hidden: false }
     }
 }
 
@@ -326,10 +332,6 @@ fn build(engine: &mut TextEngine, b: &Builder) -> Layout<Tag> {
     if !b.wrap {
         builder.push_default(StyleProperty::TextWrapMode(parley::TextWrapMode::NoWrap));
     }
-    if b.upright {
-        // (brackets and commas have other shapes there)
-        builder.push_default(StyleProperty::FontFeatures(parley::FontFeatures::Source(Cow::Borrowed("\"vert\" 1"))));
-    }
     let mut at = 0;
     for (len, tag) in &b.runs {
         let look = &b.looks[*tag as usize];
@@ -346,6 +348,17 @@ fn build(engine: &mut TextEngine, b: &Builder) -> Layout<Tag> {
         }
         if look.spacing != 0.0 {
             builder.push(StyleProperty::LetterSpacing(look.spacing), range.clone());
+        }
+        // (in upright text brackets and commas have other shapes)
+        let features = match (b.upright, look.kern, look.joined) {
+            (true, ..) => "\"vert\" 1",
+            (_, true, true) => "",
+            (_, true, false) => "\"liga\" 0, \"clig\" 0",
+            (_, false, true) => "\"kern\" 0",
+            (_, false, false) => "\"kern\" 0, \"liga\" 0, \"clig\" 0",
+        };
+        if !features.is_empty() {
+            builder.push(StyleProperty::FontFeatures(parley::FontFeatures::Source(Cow::Borrowed(features))), range.clone());
         }
         builder.push(StyleProperty::Brush(Tag(*tag)), range);
     }
@@ -369,9 +382,16 @@ impl Lines {
         let c = &para.content;
         let (mut at, mut atoms) = (0, c.atoms.iter());
         let last = c.text.len();
+        let mut gone = false;
         for r in &c.runs {
             let look = dress.look(para, &r.marks);
             let mut rest = &c.text[at..at + r.len];
+            if look.hidden {
+                atoms.by_ref().take(rest.matches(OBJECT).count()).for_each(drop);
+                at += r.len;
+                gone = true;
+                continue;
+            }
             while !rest.is_empty() {
                 let to = rest.find([OBJECT, '\t', '\n']).unwrap_or(rest.len());
                 b.words(&rest[..to], &look);
@@ -392,8 +412,8 @@ impl Lines {
                         let shown = b.text.len();
                         match atoms.next().map_or(Shown::Nothing, |a| dress.atom(para, a, &r.marks)) {
                             Shown::Text(text, look) => {
-                                // (what stands for one thing has no tabs or line breaks of its own)
-                                let text: String = text.chars().map(|c| if c.is_control() || c == OBJECT { ' ' } else { c }).collect();
+                                // (what stands for one thing has no tabs of its own)
+                                let text: String = text.replace(['\r', '\u{b}'], "\n").chars().map(|c| if c != '\n' && c.is_control() || c == OBJECT { ' ' } else { c }).collect();
                                 b.words(&text, &look);
                             }
                             Shown::Picture { key, size, name } => b.boxed(Boxed::Picture { key, name }, size, &look),
@@ -469,6 +489,11 @@ impl Lines {
             for l in &mut lines.lines {
                 l.range = 0..0;
             }
+            if gone {
+                // (all of it is hidden: it is not even an empty line)
+                lines.lines.iter_mut().for_each(|l| l.height = 0.0);
+                lines.height = 0.0;
+            }
         }
         lines
     }
@@ -488,11 +513,19 @@ impl Lines {
                         let look = &self.looks[g.style().brush.0 as usize];
                         // raised and lowered text does not make a line higher
                         let k = look.size / run.font_size().max(0.1);
-                        let (a, d) = (m.ascent * k, m.descent * k);
-                        let extra = if set.east_extra && engine.is_east(run.font()) { 1.3 } else { 1.0 };
+                        let (mut a, mut d, mut gap) = (m.ascent * k, m.descent * k, m.leading * k);
+                        let mut extra = 1.0;
+                        if set.east_extra && engine.is_east(run.font()) {
+                            extra = 1.3;
+                            if engine.is_missing(&look.font) {
+                                // like the usual Chinese fonts of Windows, not like the one
+                                // that stands in: its lines can be half as high again
+                                (a, d, gap) = (look.size * 0.86, look.size * 0.14, 0.0);
+                            }
+                        }
                         up = up.max(a);
                         down = down.max(d);
-                        natural = natural.max((a + d + m.leading * k) * extra);
+                        natural = natural.max((a + d + gap) * extra);
                     }
                     PositionedLayoutItem::InlineBox(b) => picture = picture.max(b.height),
                 }

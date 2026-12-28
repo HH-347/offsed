@@ -10,7 +10,7 @@ mod pages;
 mod paste;
 
 use crate::app::{Built, Cx, Document, Tools};
-use crate::canvas::{Ink, Pictures};
+use crate::canvas::{Canvas, Ink, Pictures};
 use crate::host::{Clip, Kind};
 use crate::i18n::{fill, t};
 use crate::rich::doc::*;
@@ -53,7 +53,7 @@ struct Book {
     laid: Option<Doc>,
     /// Something besides the text has changed
     stale: bool,
-    edition: u64,
+    printed: bool,
 }
 
 impl Book {
@@ -64,7 +64,7 @@ impl Book {
         }
         let nothing = Value::Null;
         let paper = Paper::parse(doc.page.as_deref().unwrap_or(&nothing));
-        let src = Source { doc, paper: &paper, parts: &self.parts, even_odd: self.even_odd, notes: &self.notes, styles: &self.styles, edition: self.edition };
+        let src = Source { doc, paper: &paper, parts: &self.parts, even_odd: self.even_odd, notes: &self.notes, styles: &self.styles, printed: self.printed };
         self.layout = lay_out(&src, engine, &mut self.boxes, time);
         self.laid = Some(doc.clone());
         self.stale = false;
@@ -80,7 +80,7 @@ impl Book {
     fn side(&mut self, engine: &mut TextEngine, page: usize, kind: &str, doc: &Doc) -> Layout {
         let Some(p) = self.layout.pages.get(page) else { return Layout::default() };
         let (corner, wide) = (vec2(p.x, p.y), p.wide);
-        let (at, stack) = side_box(engine, &mut self.boxes, &self.styles, self.edition, &self.layout, page, kind, doc);
+        let (at, stack) = side_box(engine, &mut self.boxes, &self.styles, self.printed, &self.layout, page, kind, doc);
         Layout::of_stack(&stack, at + corner, wide)
     }
 }
@@ -223,7 +223,7 @@ fn new_number() -> u64 {
 
 /// How text looks where no table says otherwise
 fn plain_dress(styles: &Styles) -> WordDress<'_> {
-    WordDress { styles, around: None, notes: None, page: None, note: None }
+    WordDress { styles, around: None, notes: None, page: None, note: None, printed: false }
 }
 
 impl Word {
@@ -249,7 +249,7 @@ impl Word {
                 layout: Layout::default(),
                 laid: None,
                 stale: true,
-                edition: 0,
+                printed: false,
             },
             saved: (doc.clone(), parts.clone()),
             opened: (doc.page.clone(), parts),
@@ -1194,8 +1194,7 @@ impl Word {
                         parts: &book.parts,
                         texts: &book.notes,
                         layout: &book.layout,
-                        edition: book.edition,
-                        screen: true,
+                        printed: book.printed,
                         selected: &selected,
                         hits: &*hits,
                         side,
@@ -1346,6 +1345,34 @@ impl Document for Word {
                 self.find = Some(FindBar::open(text, replace));
             }
         }
+    }
+    fn sheets(&mut self, engine: &mut TextEngine) -> Vec<Vec2> {
+        self.close_side();
+        (self.book.printed, self.book.stale) = (true, true);
+        self.book.lay(engine, &self.main.doc, FOREVER);
+        self.book.layout.pages.iter().map(|p| vec2(p.w, p.tall)).collect()
+    }
+    fn end_sheets(&mut self) {
+        (self.book.printed, self.book.stale) = (false, true);
+    }
+    fn paint_sheet(&mut self, number: usize, canvas: &mut Canvas, engine: &mut TextEngine) {
+        let Word { book, pictures, .. } = self;
+        let mut sheet = Sheet {
+            canvas,
+            engine,
+            boxes: &mut book.boxes,
+            pictures,
+            file: &book.file,
+            styles: &book.styles,
+            parts: &book.parts,
+            texts: &book.notes,
+            layout: &book.layout,
+            printed: book.printed,
+            selected: &Selected::default(),
+            hits: &Hits::default(),
+            side: None,
+        };
+        sheet.page(number);
     }
     fn place_of(&mut self, text: &str, engine: &mut TextEngine) -> Option<Rect> {
         let doc = self.ed().doc.clone();

@@ -3,7 +3,7 @@
 use super::frame::{self, Frame, SlideDress};
 use super::model::*;
 use super::shapes;
-use crate::canvas::{Canvas, Ink, Picture, Pictures};
+use crate::canvas::{Canvas, Ink, Pictures};
 use crate::i18n::t;
 use crate::rich::cache::LineCache;
 use crate::rich::doc::{Doc, Pos};
@@ -349,16 +349,4 @@ fn paint(canvas: &mut Canvas, frame: &Frame) {
             lines.draw(c, pos2(0.0, frame.top + y), 0..lines.lines.len(), &mut |_, _, _, _| {});
         }
     });
-}
-
-/// A slide as a small picture
-pub fn thumbnail(stage: &mut dyn FnMut(&mut Canvas), resources: &mut vello_cpu::Resources, size: Vec2, pixels: u16) -> Picture {
-    let height = (f32::from(pixels) * size.y / size.x).round().max(1.0) as u16;
-    let mut scene = vello_cpu::RenderContext::new(pixels, height);
-    let mut canvas = Canvas::new(&mut scene, resources, f64::from(pixels) / f64::from(size.x));
-    stage(&mut canvas);
-    scene.flush();
-    let mut map = vello_cpu::Pixmap::new(pixels, height);
-    scene.render(&mut map, resources);
-    Picture::from_pixmap(map)
 }

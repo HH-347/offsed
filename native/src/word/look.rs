@@ -147,6 +147,12 @@ pub struct Props {
     pub color: Option<Ink>,
     /// Raised (1) or lowered (-1)
     pub vert: Option<i8>,
+    /// Letters are moved together from this size on
+    pub kern: Option<f32>,
+    pub joined: Option<bool>,
+    pub small: Option<bool>,
+    pub gap: Option<f32>,
+    pub vanish: Option<bool>,
     pub align: Option<Align>,
     pub left: Option<f32>,
     pub right: Option<f32>,
@@ -243,6 +249,11 @@ impl Props {
                 "subscript" => -1,
                 _ => 0,
             }),
+            kern: v["kern"].as_f64().map(|k| k as f32 / 2.0),
+            joined: b("liga"),
+            small: b("small"),
+            gap: n("gap"),
+            vanish: b("vanish"),
             align: s("align").and_then(align_from),
             left: n("left"),
             right: n("right"),
@@ -260,7 +271,7 @@ impl Props {
     /// The text part of something that lies over this
     fn text_over(&mut self, o: &Props) {
         macro_rules! take { ($($f:ident),*) => { $(if o.$f.is_some() { self.$f = o.$f.clone(); })* } }
-        take!(ascii, ea, pt, bold, italic, caps, strike, under, color, vert);
+        take!(ascii, ea, pt, bold, italic, caps, strike, under, color, vert, kern, joined, small, gap, vanish);
     }
     pub fn over(&mut self, o: &Props) {
         self.text_over(o);
@@ -354,6 +365,10 @@ pub struct Styles {
     pub tab: f32,
     /// The spaces of two paragraphs are added up, not the larger one taken
     pub add_spaces: bool,
+    /// The line grid of the page counts in tables, too
+    pub grid_in_tables: bool,
+    /// The colour of the paper on the screen
+    pub background: Option<Ink>,
     pub compat: i64,
 }
 
@@ -395,6 +410,8 @@ impl Styles {
             fonts,
             tab: (m["tab"].as_f64().unwrap_or(720.0) as f32 * TWIP).max(1.0),
             add_spaces: m["addSpaces"] == true,
+            grid_in_tables: m["gridInTables"] == true,
+            background: m["background"].as_str().and_then(Ink::parse),
             compat: m["compat"].as_i64().unwrap_or(15),
         }
     }
@@ -511,6 +528,8 @@ pub struct WordDress<'a> {
     pub page: Option<(&'a str, &'a str)>,
     /// The number of the note this is the text of
     pub note: Option<&'a str>,
+    /// For paper: nothing is marked
+    pub printed: bool,
 }
 
 /// The value of an attribute of the first element with this name in a piece of XML
@@ -563,11 +582,15 @@ impl WordDress<'_> {
         let (mut ascii, mut east) = (props.ascii.clone(), props.ea.clone());
         look.bold = props.bold == Some(true);
         look.italic = props.italic == Some(true);
-        look.caps = if props.caps == Some(true) { Caps::All } else { Caps::None };
+        look.caps = if props.caps == Some(true) { Caps::All } else if props.small == Some(true) { Caps::Small } else { Caps::None };
+        look.spacing = props.gap.unwrap_or(0.0);
         look.strike = u8::from(props.strike == Some(true));
         look.under = props.under.unwrap_or(Under::None);
         look.color = props.color.unwrap_or(Ink::BLACK);
         let mut raised = props.vert.unwrap_or(0);
+        let mut kern = props.kern.unwrap_or(0.0);
+        let mut hidden = props.vanish == Some(true);
+        look.joined = props.joined == Some(true);
         for m in marks {
             let on = m.attrs["on"] != false;
             match m.kind {
@@ -606,8 +629,14 @@ impl WordDress<'_> {
             if xml_on(other, "w:dstrike") {
                 look.strike = 2;
             }
-            if xml_on(other, "w:vanish") {
-                (look.color, look.under) = (look.color.alpha(115), Under::Dotted);
+            if other.contains("<w:vanish") {
+                hidden = xml_on(other, "w:vanish");
+            }
+            if let Some(k) = xml_value(other, "w:kern", "w:val").and_then(|v| v.parse::<f32>().ok()) {
+                kern = k / 2.0;
+            }
+            if let Some(l) = xml_value(other, "w14:ligatures", "w14:val") {
+                look.joined = l != "none";
             }
             if let Some(gap) = xml_value(other, "w:spacing", "w:val").and_then(|v| v.parse::<f32>().ok()) {
                 look.spacing = gap * TWIP;
@@ -622,6 +651,12 @@ impl WordDress<'_> {
             _ => xml_value(other, "w:position", "w:val").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0) / 2.0,
         };
         look.small = raised != 0;
+        if hidden {
+            // it is there on the screen, to be changed, but not on paper
+            (look.color, look.under) = (look.color.alpha(115), Under::Dotted);
+            look.hidden = self.printed;
+        }
+        look.kern = kern > 0.0 && look.size >= kern;
         look.font = font_stack(ascii.as_deref().unwrap_or("")).into();
         look.east = font_stack(east.as_deref().or(ascii.as_deref()).unwrap_or("")).into();
         look
@@ -652,6 +687,8 @@ impl Dress for WordDress<'_> {
 
     fn atom(&self, para: &Para, atom: &Atom, marks: &Marks) -> Shown {
         let look = || self.look(para, marks);
+        // something that is a piece of its own, not letters to change
+        let fixed = |back: Ink| if self.printed { look() } else { Look { back, ..look() } };
         match atom.kind.as_str() {
             "image" => {
                 let n = |k: &str| atom.attrs.get(k).and_then(Value::as_f64).unwrap_or(914400.0) as f32 / 12700.0;
@@ -664,7 +701,7 @@ impl Dress for WordDress<'_> {
                 if atom.attrs.get("empty") == Some(&Value::Bool(true)) {
                     l.color = Ink::rgb(0x6b7682);
                 }
-                l.back = if locked { l.back } else { FIELD };
+                l.back = if locked || self.printed { l.back } else { FIELD };
                 let label = atom.text("label");
                 Shown::Text(if label.trim().is_empty() { "\u{2002}".repeat(5) } else { label.into() }, l)
             }
@@ -689,9 +726,10 @@ impl Dress for WordDress<'_> {
                         (Some((n, _)), "PAGE") => Shown::Text(n.into(), look()),
                         (Some((_, all)), "NUMPAGES" | "SECTIONPAGES") => Shown::Text(all.into(), look()),
                         (Some(_), _) => Shown::Text(label.into(), look()),
-                        _ => Shown::Text(label.into(), Look { back: FIXED, ..look() }),
+                        _ => Shown::Text(label.into(), fixed(FIXED)),
                     },
-                    _ => Shown::Text(label.into(), Look { back: FIXED, color: Ink::rgb(0x5a6672), ..look() }),
+                    _ if self.printed => Shown::Text(label.into(), look()),
+                    _ => Shown::Text(label.into(), Look { color: Ink::rgb(0x5a6672), ..fixed(FIXED) }),
                 }
             }
         }
@@ -1010,7 +1048,7 @@ mod tests {
     #[test]
     fn styles_lie_over_each_other() {
         let s = styles();
-        let d = WordDress { styles: &s, around: None, notes: None, page: None, note: None };
+        let d = WordDress { styles: &s, around: None, notes: None, page: None, note: None, printed: false };
         let look = d.look(&para(json!({"style": "h1"})), &no_marks());
         assert_eq!((look.size, look.bold, look.color), (16.0, true, Ink::rgb(0x2f5496)));
         assert!(look.font.starts_with("'Calibri'") && look.east.starts_with("'宋体'"));
@@ -1031,7 +1069,7 @@ mod tests {
         let doc = Doc::from_json(&json!({"content": [p("2", 0), p("2", 1), p("2", 1), p("1", 0), p("2", 0), p("2", 1), {"type": "paragraph"}, p("0", 0)]}));
         let texts: Vec<String> = numbered(&doc, &s).iter().map(|n| n.as_ref().map(|n| n.text.clone()).unwrap_or_default()).collect();
         assert_eq!(texts, ["1.", "1.a)", "1.b)", "•", "2.", "2.a)", "", ""]);
-        let d = WordDress { styles: &s, around: None, notes: None, page: None, note: None };
+        let d = WordDress { styles: &s, around: None, notes: None, page: None, note: None, printed: false };
         let all = numbered(&doc, &s);
         let l = para_look(&d, doc.para(&[1]).unwrap(), all[1].as_deref(), 0.0);
         assert_eq!((l.set.left, l.set.first), (42.0, -21.0));
@@ -1054,7 +1092,7 @@ mod tests {
         assert_eq!((wide(&b), b.fill, b.own), ([0.0, 0.0, 0.5, 0.0], Some(Ink::rgb(0x123456)), [true, false, false, false]));
         assert_eq!((wide(&c), c.fill), ([0.5, 0.0, 0.0, 0.0], None));
         // the space after paragraphs is that of the table's style
-        let d = WordDress { styles: &s, around: Some(&a.props), notes: None, page: None, note: None };
+        let d = WordDress { styles: &s, around: Some(&a.props), notes: None, page: None, note: None, printed: false };
         let l = para_look(&d, &para(json!({})), None, 0.0);
         assert_eq!((l.after, l.set.leading), (0.0, Leading::Times(1.0)));
         assert_eq!(RowRules::of(&Row { attrs: json!({"trpr": "<w:trPr><w:trHeight w:val=\"400\" w:hRule=\"exact\"/><w:tblHeader/></w:trPr>"}).as_object().unwrap().clone(), cells: vec![] }).least, 20.0);

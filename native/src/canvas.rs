@@ -4,7 +4,7 @@ use egui::{Pos2, Rect, Vec2};
 use std::sync::Arc;
 use vello_cpu::color::{AlphaColor, Srgb};
 use vello_cpu::kurbo::{self, Affine, BezPath, Shape as _, Stroke};
-use vello_cpu::{Image, ImageSource, PixelMetadata, Pixmap, RenderContext, Resources};
+use vello_cpu::{Glyph, Image, ImageSource, PaintType, PixelMetadata, Pixmap, RenderContext, Resources};
 
 /// A colour: red, green, blue and how solid it is
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -111,25 +111,72 @@ fn pixmap(image: &image::RgbaImage) -> Arc<Pixmap> {
 }
 
 pub struct Canvas<'a> {
-    pub scene: &'a mut RenderContext,
-    pub resources: &'a mut Resources,
+    to: To<'a>,
     /// Pixels for each point of the interface
     pub scale: f64,
     /// From the units in use to pixels
     place: Affine,
 }
 
+enum To<'a> {
+    Screen { scene: &'a mut RenderContext, resources: &'a mut Resources },
+    Paper(&'a mut dyn Paper),
+}
+
+/// Letters of one font and size, each at its place
+pub struct Letters<'r> {
+    pub font: &'r parley::FontData,
+    pub size: f32,
+    /// The place on the axes of a variable font
+    pub coords: &'r [i16],
+    pub glyphs: &'r [Glyph],
+    /// Leans to the right, for fonts without slanted letters (in turns of the angle)
+    pub lean: f64,
+    /// Turned by itself, for upright text in columns
+    pub turn: Option<Affine>,
+    /// Made bold by so much, for fonts without bold letters
+    pub bolder: f64,
+    pub color: Ink,
+}
+
+/// Something pages are printed on or written to. `place` always leads to the sheet, in
+/// points with zero at its top left corner.
+pub trait Paper {
+    fn fill(&mut self, path: &BezPath, place: Affine, paint: &PaintType);
+    fn letters(&mut self, letters: &Letters, place: Affine);
+    /// `place` leads from a square with sides of 1
+    fn image(&mut self, picture: &Picture, place: Affine);
+    /// Draws only within an outline, until `end`
+    fn clip(&mut self, path: &BezPath, place: Affine);
+    /// Draws so that what is under it shows through, until `end`
+    fn fade(&mut self, how: f32);
+    fn end(&mut self);
+}
+
+const FINE: f64 = 0.05;
+
 impl<'a> Canvas<'a> {
     pub fn new(scene: &'a mut RenderContext, resources: &'a mut Resources, scale: f64) -> Self {
-        Canvas { scene, resources, scale, place: Affine::scale(scale) }
+        Canvas { to: To::Screen { scene, resources }, scale, place: Affine::scale(scale) }
+    }
+    /// For paper: units are points
+    pub fn on_paper(paper: &'a mut dyn Paper) -> Self {
+        Canvas { to: To::Paper(paper), scale: 1.0, place: Affine::IDENTITY }
+    }
+    /// Lines do not have to be as wide as a dot of a screen
+    pub fn is_paper(&self) -> bool {
+        matches!(self.to, To::Paper(_))
     }
 
     /// Draws in other units: `origin` is where their zero is, and `zoom` how large they are
     pub fn placed<R>(&mut self, origin: Pos2, zoom: f32, draw: impl FnOnce(&mut Self) -> R) -> R {
         // whole pixels, so that all lines are equally sharp
-        let origin = self.place * kurbo::Point::new(origin.x as f64, origin.y as f64);
+        let mut origin = self.place * point(origin);
+        if !self.is_paper() {
+            origin = origin.round();
+        }
         let k = self.zoom() * zoom as f64;
-        let place = Affine::new([k, 0.0, 0.0, k, origin.x.round(), origin.y.round()]);
+        let place = Affine::new([k, 0.0, 0.0, k, origin.x, origin.y]);
         self.with(place, draw)
     }
     /// Draws moved, turned or stretched
@@ -158,59 +205,69 @@ impl<'a> Canvas<'a> {
         kurbo::Rect::new(x0, y0, p.x1.round().max(x0 + 1.0), p.y1.round().max(y0 + 1.0))
     }
 
-    /// A box on whole pixels, for the scene itself
-    pub fn pixel_box(&self, r: Rect) -> kurbo::Rect {
-        self.pixels(r)
-    }
     pub fn fill(&mut self, r: Rect, color: Ink) {
         if color.is_none() || r.width() <= 0.0 || r.height() <= 0.0 {
             return;
         }
-        self.scene.set_paint(color.color());
-        if self.is_upright() {
-            let r = self.pixels(r);
-            self.scene.reset_transform();
-            self.scene.fill_rect(&r);
-        } else {
-            self.scene.set_transform(self.place);
-            self.scene.fill_rect(&rect(r));
+        let (upright, pixels) = (self.is_upright(), self.pixels(r));
+        match &mut self.to {
+            To::Paper(paper) => paper.fill(&rect(r).to_path(FINE), self.place, &color.color().into()),
+            To::Screen { scene, .. } => {
+                scene.set_paint(color.color());
+                if upright {
+                    scene.reset_transform();
+                    scene.fill_rect(&pixels);
+                } else {
+                    scene.set_transform(self.place);
+                    scene.fill_rect(&rect(r));
+                }
+            }
         }
     }
     /// A line along an edge, `width` pixels wide and inside of what is left or above of it
     pub fn line(&mut self, from: Pos2, to: Pos2, pixels: f64, color: Ink) {
+        let upright = self.is_upright();
         let (a, b) = (self.place * point(from), self.place * point(to));
-        self.scene.set_paint(color.color());
-        if self.is_upright() && (from.x == to.x || from.y == to.y) {
-            let w = pixels.round().max(1.0);
-            let before = (w / 2.0).floor();
-            let (x0, y0) = (a.x.min(b.x).round(), a.y.min(b.y).round());
-            let (x1, y1) = (a.x.max(b.x).round(), a.y.max(b.y).round());
-            let line = if from.x == to.x {
-                kurbo::Rect::new(x0 - before, y0, x0 - before + w, y1)
-            } else {
-                kurbo::Rect::new(x0, y0 - before, x1, y0 - before + w)
-            };
-            self.scene.reset_transform();
-            self.scene.fill_rect(&line);
-        } else {
-            self.scene.reset_transform();
-            self.scene.set_stroke(Stroke::new(pixels));
-            self.scene.stroke_path(&kurbo::Line::new(a, b).to_path(0.1));
+        match &mut self.to {
+            To::Paper(paper) => {
+                let line = kurbo::Line::new(a, b).to_path(FINE);
+                paper.fill(&outline(&line, &Stroke::new(pixels).with_caps(kurbo::Cap::Square)), Affine::IDENTITY, &color.color().into());
+            }
+            To::Screen { scene, .. } => {
+                scene.set_paint(color.color());
+                scene.reset_transform();
+                if upright && (from.x == to.x || from.y == to.y) {
+                    let w = pixels.round().max(1.0);
+                    let before = (w / 2.0).floor();
+                    let (x0, y0) = (a.x.min(b.x).round(), a.y.min(b.y).round());
+                    let (x1, y1) = (a.x.max(b.x).round(), a.y.max(b.y).round());
+                    let line = if from.x == to.x { kurbo::Rect::new(x0 - before, y0, x0 - before + w, y1) } else { kurbo::Rect::new(x0, y0 - before, x1, y0 - before + w) };
+                    scene.fill_rect(&line);
+                } else {
+                    scene.set_stroke(Stroke::new(pixels));
+                    scene.stroke_path(&kurbo::Line::new(a, b).to_path(0.1));
+                }
+            }
         }
     }
     /// The outline of a box, on the inside of its edge
     pub fn frame(&mut self, r: Rect, pixels: f64, color: Ink) {
         let p = self.pixels(r);
         let w = pixels.round().max(1.0);
-        self.scene.set_paint(color.color());
-        self.scene.reset_transform();
         for side in [
             kurbo::Rect::new(p.x0, p.y0, p.x1, p.y0 + w),
             kurbo::Rect::new(p.x0, p.y1 - w, p.x1, p.y1),
             kurbo::Rect::new(p.x0, p.y0 + w, p.x0 + w, p.y1 - w),
             kurbo::Rect::new(p.x1 - w, p.y0 + w, p.x1, p.y1 - w),
         ] {
-            self.scene.fill_rect(&side);
+            match &mut self.to {
+                To::Paper(paper) => paper.fill(&side.to_path(FINE), Affine::IDENTITY, &color.color().into()),
+                To::Screen { scene, .. } => {
+                    scene.set_paint(color.color());
+                    scene.reset_transform();
+                    scene.fill_rect(&side);
+                }
+            }
         }
     }
     pub fn fill_path(&mut self, path: &BezPath, color: Ink) {
@@ -218,26 +275,40 @@ impl<'a> Canvas<'a> {
             self.fill_path_with(path, color.color());
         }
     }
-    /// A soft shadow under a box
+    /// A soft shadow under a box (on the screen only)
     pub fn shadow(&mut self, r: Rect, blur: f32, color: Ink) {
         let p = self.pixels(r);
-        self.scene.set_paint(color.color());
-        self.scene.reset_transform();
         let down = (2.0 * self.scale).round();
-        self.scene.fill_blurred_rounded_rect(&kurbo::Rect::new(p.x0, p.y0 + down, p.x1, p.y1 + down), 0.0, blur / 2.0 * self.scale as f32);
+        let scale = self.scale as f32;
+        if let To::Screen { scene, .. } = &mut self.to {
+            scene.set_paint(color.color());
+            scene.reset_transform();
+            scene.fill_blurred_rounded_rect(&kurbo::Rect::new(p.x0, p.y0 + down, p.x1, p.y1 + down), 0.0, blur / 2.0 * scale);
+        }
     }
     /// Fills with a gradient or a picture
-    pub fn fill_path_with(&mut self, path: &BezPath, paint: impl Into<vello_cpu::PaintType>) {
-        self.scene.set_paint(paint);
-        self.scene.set_transform(self.place);
-        self.scene.fill_path(path);
+    pub fn fill_path_with(&mut self, path: &BezPath, paint: impl Into<PaintType>) {
+        match &mut self.to {
+            To::Paper(paper) => paper.fill(path, self.place, &paint.into()),
+            To::Screen { scene, .. } => {
+                scene.set_paint(paint);
+                scene.set_transform(self.place);
+                scene.fill_path(path);
+            }
+        }
     }
     pub fn stroke_path(&mut self, path: &BezPath, stroke: Stroke, color: Ink) {
-        if !color.is_none() {
-            self.scene.set_paint(color.color());
-            self.scene.set_transform(self.place);
-            self.scene.set_stroke(stroke);
-            self.scene.stroke_path(path);
+        if color.is_none() {
+            return;
+        }
+        match &mut self.to {
+            To::Paper(paper) => paper.fill(&outline(path, &stroke), self.place, &color.color().into()),
+            To::Screen { scene, .. } => {
+                scene.set_paint(color.color());
+                scene.set_transform(self.place);
+                scene.set_stroke(stroke);
+                scene.stroke_path(path);
+            }
         }
     }
     pub fn image(&mut self, r: Rect, picture: &Picture) {
@@ -248,74 +319,153 @@ impl<'a> Canvas<'a> {
         if r.width() <= 0.0 || r.height() <= 0.0 || part.width() <= 0.0 || part.height() <= 0.0 {
             return;
         }
-        let whole = f64::from(r.width() / part.width());
-        let pixmap = picture.for_width(whole * self.zoom());
-        let (w, h) = (f64::from(pixmap.width()), f64::from(pixmap.height()));
-        let sx = whole / w;
-        let sy = f64::from(r.height() / part.height()) / h;
-        let x = f64::from(r.min.x) - f64::from(part.min.x) * w * sx;
-        let y = f64::from(r.min.y) - f64::from(part.min.y) * h * sy;
-        self.scene.set_paint(Image {
-            image: ImageSource::Pixmap(pixmap.clone()),
-            sampler: vello_cpu::peniko::ImageSampler::default(),
-        });
-        self.scene.set_paint_transform(Affine::new([sx, 0.0, 0.0, sy, x, y]));
-        self.scene.set_transform(self.place);
-        self.scene.fill_rect(&rect(r));
-        self.scene.reset_paint_transform();
+        // the whole picture, of which the box shows a part
+        let (w, h) = (f64::from(r.width() / part.width()), f64::from(r.height() / part.height()));
+        let (x, y) = (f64::from(r.min.x) - f64::from(part.min.x) * w, f64::from(r.min.y) - f64::from(part.min.y) * h);
+        let zoom = self.zoom();
+        match &mut self.to {
+            To::Paper(paper) => {
+                let cut = part != Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0));
+                if cut {
+                    paper.clip(&rect(r).to_path(FINE), self.place);
+                }
+                paper.image(picture, self.place * Affine::new([w, 0.0, 0.0, h, x, y]));
+                if cut {
+                    paper.end();
+                }
+            }
+            To::Screen { scene, .. } => {
+                let pixmap = picture.for_width(w * zoom);
+                let (sx, sy) = (w / f64::from(pixmap.width()), h / f64::from(pixmap.height()));
+                scene.set_paint(Image { image: ImageSource::Pixmap(pixmap.clone()), sampler: vello_cpu::peniko::ImageSampler::default() });
+                scene.set_paint_transform(Affine::new([sx, 0.0, 0.0, sy, x, y]));
+                scene.set_transform(self.place);
+                scene.fill_rect(&rect(r));
+                scene.reset_paint_transform();
+            }
+        }
     }
     /// Draws only within a box
     pub fn clip<R>(&mut self, r: Rect, draw: impl FnOnce(&mut Self) -> R) -> R {
-        if self.is_upright() {
-            let p = self.pixels(r);
-            self.scene.reset_transform();
-            self.scene.push_clip_rect(&p);
-        } else {
-            self.scene.set_transform(self.place);
-            self.scene.push_clip_path(&rect(r).to_path(0.1));
-        }
+        self.begin_clip(r);
         let result = draw(self);
-        self.scene.pop_clip();
+        self.end_clip();
         result
+    }
+    /// The same, until `end_clip`
+    pub fn begin_clip(&mut self, r: Rect) {
+        let (upright, pixels) = (self.is_upright(), self.pixels(r));
+        match &mut self.to {
+            To::Paper(paper) => paper.clip(&rect(r).to_path(FINE), self.place),
+            To::Screen { scene, .. } => {
+                if upright {
+                    scene.reset_transform();
+                    scene.push_clip_rect(&pixels);
+                } else {
+                    scene.set_transform(self.place);
+                    scene.push_clip_path(&rect(r).to_path(0.1));
+                }
+            }
+        }
     }
     /// Draws only within an outline
     pub fn clip_path<R>(&mut self, path: &BezPath, draw: impl FnOnce(&mut Self) -> R) -> R {
-        self.scene.set_transform(self.place);
-        self.scene.push_clip_path(path);
+        match &mut self.to {
+            To::Paper(paper) => paper.clip(path, self.place),
+            To::Screen { scene, .. } => {
+                scene.set_transform(self.place);
+                scene.push_clip_path(path);
+            }
+        }
         let result = draw(self);
-        self.scene.pop_clip();
+        self.end_clip();
         result
+    }
+    pub fn end_clip(&mut self) {
+        match &mut self.to {
+            To::Paper(paper) => paper.end(),
+            To::Screen { scene, .. } => scene.pop_clip(),
+        }
+    }
+    /// Draws so that what is under it shows through, until `end_fade`
+    pub fn begin_fade(&mut self, how: f32) {
+        match &mut self.to {
+            To::Paper(paper) => paper.fade(how),
+            To::Screen { scene, .. } => scene.push_opacity_layer(how),
+        }
+    }
+    pub fn end_fade(&mut self) {
+        match &mut self.to {
+            To::Paper(paper) => paper.end(),
+            To::Screen { scene, .. } => scene.pop_layer(),
+        }
+    }
+    /// Paints a picture by itself, of so many pixels
+    pub fn picture(&mut self, width: u16, height: u16, scale: f64, draw: impl FnOnce(&mut Canvas)) -> Picture {
+        let mut own = Resources::new();
+        let resources = match &mut self.to {
+            // (it has the letters already that are on the screen)
+            To::Screen { resources, .. } => &mut **resources,
+            To::Paper(_) => &mut own,
+        };
+        let mut scene = RenderContext::new(width, height);
+        draw(&mut Canvas::new(&mut scene, resources, scale));
+        scene.flush();
+        let mut map = Pixmap::new(width, height);
+        scene.render(&mut map, resources);
+        Picture::from_pixmap(map)
     }
     /// The part of the picture that is seen, in the units in use
     pub fn visible(&self) -> Rect {
-        let all = kurbo::Rect::new(0.0, 0.0, f64::from(self.scene.width()), f64::from(self.scene.height()));
+        let To::Screen { scene, .. } = &self.to else { return Rect::EVERYTHING };
+        let all = kurbo::Rect::new(0.0, 0.0, f64::from(scene.width()), f64::from(scene.height()));
         let r = self.place.inverse().transform_rect_bbox(all);
         Rect::from_min_max(Pos2::new(r.x0 as f32, r.y0 as f32), Pos2::new(r.x1 as f32, r.y1 as f32))
     }
 
     /// Letters of one font and size, each at its place and turned by itself
-    pub fn glyphs<B: parley::Brush>(&mut self, run: &parley::Run<'_, B>, glyphs: impl Iterator<Item = vello_cpu::Glyph> + Clone, color: Ink, turn: Option<Affine>) {
-        self.scene.set_paint(color.color());
-        self.scene.set_transform(self.place);
+    pub fn glyphs<B: parley::Brush>(&mut self, run: &parley::Run<'_, B>, glyphs: impl Iterator<Item = Glyph> + Clone, color: Ink, turn: Option<Affine>) {
         let coords: Vec<i16> = run.normalized_coords().iter().map(|c| c.to_bits()).collect();
         let synthesis = run.synthesis();
-        let mut draw = self
-            .scene
-            .glyph_run(self.resources, run.font())
-            .font_size(run.font_size())
-            .hint(true)
-            .normalized_coords(&coords)
-            .atlas_cache(true);
-        let skew = synthesis.skew().map(|angle| Affine::skew(f64::from(angle).to_radians().tan(), 0.0));
-        if skew.is_some() || turn.is_some() {
-            draw = draw.glyph_transform(turn.unwrap_or(Affine::IDENTITY) * skew.unwrap_or(Affine::IDENTITY));
+        let lean = synthesis.skew().map(f64::from);
+        let bolder = if synthesis.embolden() { f64::from(run.font_size()) / 40.0 } else { 0.0 };
+        match &mut self.to {
+            To::Paper(paper) => {
+                let glyphs: Vec<Glyph> = glyphs.collect();
+                paper.letters(&Letters { font: run.font(), size: run.font_size(), coords: &coords, glyphs: &glyphs, lean: lean.unwrap_or(0.0), turn, bolder, color }, self.place);
+            }
+            To::Screen { scene, resources } => {
+                scene.set_paint(color.color());
+                scene.set_transform(self.place);
+                let mut draw = scene.glyph_run(resources, run.font()).font_size(run.font_size()).hint(true).normalized_coords(&coords).atlas_cache(true);
+                let skew = lean.map(|angle| Affine::skew(angle.to_radians().tan(), 0.0));
+                if skew.is_some() || turn.is_some() {
+                    draw = draw.glyph_transform(turn.unwrap_or(Affine::IDENTITY) * skew.unwrap_or(Affine::IDENTITY));
+                }
+                if bolder > 0.0 {
+                    draw = draw.font_embolden(glifo::FontEmbolden::new(kurbo::Diagonal2::new(bolder, bolder)));
+                }
+                let _ = draw.fill_glyphs(glyphs);
+            }
         }
-        if synthesis.embolden() {
-            let by = f64::from(run.font_size()) / 40.0;
-            draw = draw.font_embolden(glifo::FontEmbolden::new(kurbo::Diagonal2::new(by, by)));
-        }
-        let _ = draw.fill_glyphs(glyphs);
     }
+}
+
+/// The outline of a line that is drawn with some width
+pub fn outline(path: &BezPath, stroke: &Stroke) -> BezPath {
+    kurbo::stroke(path.iter(), stroke, &kurbo::StrokeOpts::default(), FINE)
+}
+
+/// Paints a picture that is not for the window: its width, its height, and its dots as
+/// red, green, blue and alpha.
+pub fn paint(width: u16, height: u16, scale: f64, draw: &mut dyn FnMut(&mut Canvas)) -> (u16, u16, Vec<u8>) {
+    let (mut scene, mut resources) = (RenderContext::new(width, height), Resources::new());
+    draw(&mut Canvas::new(&mut scene, &mut resources, scale));
+    scene.flush();
+    let mut map = Pixmap::new(width, height);
+    scene.render(&mut map, &mut resources);
+    let data = map.data().iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
+    (width, height, data)
 }
 
 pub fn point(p: Pos2) -> kurbo::Point {

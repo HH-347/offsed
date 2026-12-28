@@ -191,7 +191,7 @@ pub struct Source<'a> {
     pub even_odd: bool,
     pub notes: &'a Notes,
     pub styles: &'a Styles,
-    pub edition: u64,
+    pub printed: bool,
 }
 
 /// The texts of foot- and endnotes, and how they are numbered
@@ -286,7 +286,7 @@ pub fn lay_out(src: &Source, engine: &mut TextEngine, boxes: &mut Boxes, time: D
 
     let mut layout = Layout::default();
     for round in 0..2 {
-        let mut set = Setter { engine: &mut *engine, boxes: &mut *boxes, styles: src.styles, numbers: &numbers, notes: &notes, page: None, note: None, grid: 0.0, edition: src.edition };
+        let mut set = Setter { engine: &mut *engine, boxes: &mut *boxes, styles: src.styles, numbers: &numbers, notes: &notes, page: None, note: None, grid: 0.0, printed: src.printed };
         let (items, complete) = flow(src.doc, &papers, &ends, &mut set, src.styles.add_spaces, began, time);
         let mut pages = Paging::new(&items, &papers, src, &mut set).run();
         place(&mut pages, &papers);
@@ -918,7 +918,7 @@ mod tests {
     fn lay_with(blocks: Vec<Value>, parts: &HashMap<String, Doc>, notes: &Notes) -> (Doc, Layout) {
         let doc = Doc::from_json(&json!({"content": blocks}));
         let (styles, paper) = (styles(), paper());
-        let src = Source { doc: &doc, paper: &paper, parts, even_odd: false, notes, styles: &styles, edition: 0 };
+        let src = Source { doc: &doc, paper: &paper, parts, even_odd: false, notes, styles: &styles, printed: false };
         let l = lay_out(&src, &mut TextEngine::default(), &mut Boxes::default(), Duration::from_secs(9));
         (doc, l)
     }
@@ -1025,7 +1025,7 @@ mod tests {
         let doc = Doc::from_json(&json!({"content": [p("x")]}));
         let parts = HashMap::from([("h.xml".to_string(), part)]);
         let (styles, paper) = (styles(), Paper::parse(&paper));
-        let src = Source { doc: &doc, paper: &paper, parts: &parts, even_odd: false, notes: &Notes::default(), styles: &styles, edition: 0 };
+        let src = Source { doc: &doc, paper: &paper, parts: &parts, even_odd: false, notes: &Notes::default(), styles: &styles, printed: false };
         let l = lay_out(&src, &mut TextEngine::default(), &mut Boxes::default(), Duration::from_secs(9));
         assert_eq!((l.pages[0].top, l.pages[0].header.as_deref()), (85.0, Some("h.xml")));
     }

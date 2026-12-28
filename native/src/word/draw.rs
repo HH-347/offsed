@@ -42,9 +42,8 @@ pub struct Sheet<'a, 'c> {
     pub parts: &'a HashMap<String, Doc>,
     pub texts: &'a Notes,
     pub layout: &'a Layout,
-    pub edition: u64,
-    /// With the marks that are only for the screen
-    pub screen: bool,
+    /// Without the marks that are only for the screen
+    pub printed: bool,
     pub selected: &'a Selected,
     pub hits: &'a Hits,
     /// The header or footer somebody is typing in: on which page, and which one
@@ -56,12 +55,12 @@ const EPS: f32 = 0.02;
 
 /// What is in a header or footer of a page, and where it begins on the paper
 #[allow(clippy::too_many_arguments)]
-pub fn side_box(engine: &mut TextEngine, boxes: &mut Boxes, styles: &Styles, edition: u64, layout: &Layout, page: usize, kind: &str, doc: &Doc) -> (Pos2, Stack) {
+pub fn side_box(engine: &mut TextEngine, boxes: &mut Boxes, styles: &Styles, printed: bool, layout: &Layout, page: usize, kind: &str, doc: &Doc) -> (Pos2, Stack) {
     let p = &layout.pages[page];
     let paper = &layout.papers[p.section];
     let (n, all) = (number(p.number.max(0) as u32, &paper.numbers), layout.pages.len().to_string());
     let numbers = numbered(doc, styles);
-    let mut set = Setter { engine, boxes, styles, numbers: &numbers, notes: &layout.notes, page: Some((&n, &all)), note: None, grid: 0.0, edition };
+    let mut set = Setter { engine, boxes, styles, numbers: &numbers, notes: &layout.notes, page: Some((&n, &all)), note: None, grid: 0.0, printed };
     let stack = set.stack(&doc.blocks, &mut 0, p.wide, None, false);
     let y = if kind == "header" { paper.header } else { p.tall - paper.footer - stack.height };
     (pos2(p.left, y), stack)
@@ -99,7 +98,8 @@ impl<'c> Sheet<'_, 'c> {
     /// A page, on the paper and with its white
     pub fn page(&mut self, i: usize) {
         let p = &self.layout.pages[i];
-        self.canvas.fill(Rect::from_min_size(Pos2::ZERO, vec2(p.w, p.tall)), Ink::WHITE);
+        let paper = self.styles.background.filter(|_| !self.printed).unwrap_or(Ink::WHITE);
+        self.canvas.fill(Rect::from_min_size(Pos2::ZERO, vec2(p.w, p.tall)), paper);
         let layout = self.layout;
         let sides = |s: &mut Self| {
             for kind in ["header", "footer"] {
@@ -109,10 +109,9 @@ impl<'c> Sheet<'_, 'c> {
             }
         };
         // the text and what is around it step back in turn
-        if self.screen {
-            let how = 0.55;
+        if !self.printed {
             if (p.header.is_some() || p.footer.is_some()) && self.has_sides(p) {
-                self.faded(how, sides);
+                self.faded(0.55, sides);
             }
         } else {
             sides(self);
@@ -126,19 +125,19 @@ impl<'c> Sheet<'_, 'c> {
             self.side(i, kind);
         }
     }
+    fn faded(&mut self, how: f32, draw: impl FnOnce(&mut Self)) {
+        self.canvas.begin_fade(how);
+        draw(self);
+        self.canvas.end_fade();
+    }
     fn has_sides(&self, p: &Page) -> bool {
         let some = |n: &Option<String>| n.as_ref().and_then(|n| self.parts.get(n)).is_some_and(|d| d.blocks.len() > 1 || d.para(&[0]).is_none_or(|p| !p.content.is_empty()));
         some(&p.header) || some(&p.footer)
     }
-    fn faded(&mut self, how: f32, draw: impl FnOnce(&mut Self)) {
-        self.canvas.scene.push_opacity_layer(how);
-        draw(self);
-        self.canvas.scene.pop_layer();
-    }
 
     fn stack(&mut self, doc: &Doc, width: f32, page: Option<(&str, &str)>, note: Option<&str>) -> Stack {
         let numbers = numbered(doc, self.styles);
-        let mut set = Setter { engine: self.engine, boxes: self.boxes, styles: self.styles, numbers: &numbers, notes: &self.layout.notes, page, note, grid: 0.0, edition: self.edition };
+        let mut set = Setter { engine: self.engine, boxes: self.boxes, styles: self.styles, numbers: &numbers, notes: &self.layout.notes, page, note, grid: 0.0, printed: self.printed };
         set.stack(&doc.blocks, &mut 0, width, None, false)
     }
 
@@ -146,7 +145,7 @@ impl<'c> Sheet<'_, 'c> {
         let p = &self.layout.pages[i];
         let parts = self.parts;
         let Some(doc) = p.side(kind).and_then(|n| parts.get(n)) else { return };
-        let (at, stack) = side_box(self.engine, self.boxes, self.styles, self.edition, self.layout, i, kind, doc);
+        let (at, stack) = side_box(self.engine, self.boxes, self.styles, self.printed, self.layout, i, kind, doc);
         // (what is selected is in the one that is being typed in)
         let here = self.side == Some((i, kind));
         self.draw_stack(&stack, at, &mut Vec::new(), f32::NEG_INFINITY..f32::INFINITY, here);
@@ -157,9 +156,8 @@ impl<'c> Sheet<'_, 'c> {
         if let Some((item, rows)) = p.heads {
             if let BlockBox::Table(t) = &layout.items[item].block {
                 let area = Rect::from_min_max(pos2(0.0, p.top - 1.0), pos2(p.w, p.top + p.head));
-                self.canvas.scene.push_opacity_layer(if self.screen { 0.55 } else { 1.0 });
-                self.clipped(area, |s| s.table(t, pos2(p.left, p.top), &mut layout.items[item].path.clone(), 0.0..p.head, rows, false));
-                self.canvas.scene.pop_layer();
+                let again = |s: &mut Self| s.clipped(area, |s| s.table(t, pos2(p.left, p.top), &mut layout.items[item].path.clone(), 0.0..p.head, rows, false));
+                if self.printed { again(self) } else { self.faded(0.55, again) }
             }
         }
         for it in &layout.items[layout.on_page(p)] {
@@ -187,11 +185,9 @@ impl<'c> Sheet<'_, 'c> {
     }
 
     fn clipped(&mut self, area: Rect, draw: impl FnOnce(&mut Self)) {
-        let p = self.canvas.pixel_box(area);
-        self.canvas.scene.reset_transform();
-        self.canvas.scene.push_clip_rect(&p);
+        self.canvas.begin_clip(area);
         draw(self);
-        self.canvas.scene.pop_clip();
+        self.canvas.end_clip();
     }
 
     pub fn draw_stack(&mut self, s: &Stack, at: Pos2, path: &mut Path, seen: Range<f32>, here: bool) {
@@ -221,7 +217,7 @@ impl<'c> Sheet<'_, 'c> {
             BlockBox::Stack(s) => self.draw_stack(s, at, path, seen, here),
             BlockBox::Label(l) => {
                 let area = Rect::from_min_size(at, vec2(l.width, l.height)).expand2(vec2(3.0, 1.0));
-                if self.screen {
+                if !self.printed {
                     self.canvas.fill(area, Ink::rgb(0xf4f6f8));
                     self.canvas.stroke_path(&vello_cpu::kurbo::Shape::to_path(&crate::canvas::rect(area), 0.1), Stroke::new(0.75).with_dashes(0.0, [3.0, 3.0]), Ink::rgb(0xc9d3db));
                 }
@@ -272,12 +268,11 @@ impl<'c> Sheet<'_, 'c> {
                 }
             }
         }
-        let Sheet { canvas, pictures, file, screen, .. } = self;
+        let Sheet { canvas, pictures, file, .. } = self;
         let file = *file;
-        let screen = *screen;
-        p.lines.draw(canvas, from, first..last + 1, &mut |canvas, area, key, name| match pictures.get(key, &|k| Some(file.media(k)?.0)) {
+        p.lines.draw(canvas, from, first..last + 1, &mut |canvas, area, key, _| match pictures.get(key, &|k| Some(file.media(k)?.0)) {
             Some(picture) => canvas.image(area, picture),
-            None => missing(canvas, area, name, screen),
+            None => missing(canvas, area),
         });
         if here {
             if let Some((a, b)) = self.selected.composing.clone().filter(|(a, _)| a.path == *path) {
@@ -287,7 +282,7 @@ impl<'c> Sheet<'_, 'c> {
                 }
             }
         }
-        if self.screen {
+        if !self.printed {
             for b in p.lines.breaks.iter().filter(|b| (first..=last).contains(&(**b - 1))) {
                 self.page_break(p, from, *b - 1);
             }
@@ -371,7 +366,7 @@ impl<'c> Sheet<'_, 'c> {
             }
             path.truncate(path.len() - 2);
         }
-        if self.screen && !t.lined {
+        if !self.printed && !t.lined {
             for c in cells().filter(|c| !c.gap) {
                 let r = cut(c.area).translate(to);
                 let gray = Ink::rgb(0xd3dce3);
@@ -409,7 +404,7 @@ impl<'c> Sheet<'_, 'c> {
 }
 
 /// Stands for a picture that cannot be shown
-fn missing(canvas: &mut Canvas, area: Rect, _name: &str, _screen: bool) {
+fn missing(canvas: &mut Canvas, area: Rect) {
     canvas.fill(area, Ink::rgb(0xf0f2f4));
     let path = vello_cpu::kurbo::Shape::to_path(&crate::canvas::rect(area), 0.1);
     canvas.stroke_path(&path, Stroke::new(0.75).with_dashes(0.0, [3.0, 3.0]), Ink::rgb(0xc9d3db));

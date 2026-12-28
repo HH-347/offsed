@@ -49,6 +49,14 @@ pub trait Document {
     /// Opens the bar to find (and replace)
     fn find(&mut self, _replace: bool) {}
     fn print(&mut self) {}
+    /// The sizes of the sheets of paper it is printed on, in points
+    fn sheets(&mut self, _engine: &mut TextEngine) -> Vec<Vec2> {
+        Vec::new()
+    }
+    /// Draws what is on one of them; units are points.
+    fn paint_sheet(&mut self, _number: usize, _canvas: &mut Canvas, _engine: &mut TextEngine) {}
+    /// All sheets are painted.
+    fn end_sheets(&mut self) {}
     /// What has to wait until the picture is shown, such as dialogs of the system
     fn work(&mut self, _tools: &mut Tools) -> bool {
         false

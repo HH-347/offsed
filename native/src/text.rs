@@ -92,11 +92,13 @@ pub struct TextEngine {
     names: Option<Arc<[String]>>,
     /// Which fonts are made for Chinese, Japanese or Korean
     east: std::collections::HashMap<(u64, u32), bool>,
+    /// Lists of fonts of which this computer has none but the last resorts
+    missing: std::collections::HashMap<std::rc::Rc<str>, bool>,
 }
 
 impl Default for TextEngine {
     fn default() -> Self {
-        TextEngine { fonts: FontContext::new(), layouts: LayoutContext::new(), rich: LayoutContext::new(), names: None, east: Default::default() }
+        TextEngine { fonts: FontContext::new(), layouts: LayoutContext::new(), rich: LayoutContext::new(), names: None, east: Default::default(), missing: Default::default() }
     }
 }
 
@@ -136,6 +138,18 @@ impl TextEngine {
             let font = skrifa::FontRef::from_index(font.data.as_ref(), font.index);
             font.is_ok_and(|f| ['中', '한', 'あ'].iter().any(|c| f.charmap().map(*c).is_some_and(|g| g.to_u32() != 0)))
         })
+    }
+    /// Does another font stand in for the one that a list (see [`font_stack`]) begins with?
+    pub fn is_missing(&mut self, stack: &std::rc::Rc<str>) -> bool {
+        if let Some(known) = self.missing.get(stack) {
+            return *known;
+        }
+        let wanted = stack.strip_suffix(FALLBACK).unwrap_or(stack);
+        let mut names = wanted.split(',').map(|n| n.trim().trim_matches(['\'', '"'])).filter(|n| !n.is_empty()).enumerate();
+        // (one of the names of the font itself, not of one that is only like it)
+        let there = names.any(|(i, n)| (i == 0 || !n.starts_with("Noto") && !n.starts_with("AR PL")) && self.has(n));
+        self.missing.insert(stack.clone(), !there);
+        !there
     }
     pub fn has(&mut self, name: &str) -> bool {
         self.fonts.collection.family_id(name).is_some()

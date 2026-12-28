@@ -9,7 +9,7 @@ mod model;
 mod shapes;
 
 use crate::app::{Built, Cx, Document, Tools};
-use crate::canvas::{Canvas, Ink, Picture};
+use crate::canvas::{Ink, Picture, Pictures};
 use crate::host::{Clip, Kind};
 use crate::i18n::{fill, t};
 use crate::rich::cache::LineCache;
@@ -19,7 +19,6 @@ use crate::rich::format::{self, Command};
 use crate::rich::keys::{Act, Places, typing};
 use crate::rich::{clip, find};
 use crate::tools::{Find, FindBar};
-use crate::canvas::Pictures;
 use draw::{Editing, Stage};
 use egui::{CursorIcon, Key, Modifiers, PointerButton, Pos2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use frame::{SlideDress, Spot, Spotted};
@@ -1040,7 +1039,9 @@ impl Deck {
         let size = self.common.size();
         let Deck { cache, pictures, file, common, .. } = self;
         let engine = &mut *cx.text;
-        let picture = draw::thumbnail(&mut |canvas: &mut Canvas| Stage { canvas, engine, cache, pictures, file, common, guides: false, editing: None }.slide(slide), cx.canvas.resources, size, pixels);
+        let height = (f32::from(pixels) * size.y / size.x).round().max(1.0) as u16;
+        let scale = f64::from(pixels) / f64::from(size.x);
+        let picture = cx.canvas.picture(pixels, height, scale, |canvas| Stage { canvas, engine, cache, pictures, file, common, guides: false, editing: None }.slide(slide));
         self.thumbs.retain(|_, t| Rc::strong_count(&t.0) > 1);
         self.thumbs.insert(Rc::as_ptr(slide), (slide.clone(), pixels, picture.clone()));
         picture

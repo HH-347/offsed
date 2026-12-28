@@ -214,6 +214,10 @@ pub struct WordDoc {
     tab_stop: i64,
     /// spaces after and before are added up (else the larger one counts)
     add_spaces: bool,
+    /// The line grid of a page counts in tables, too (`w:adjustLineHeightInTable`)
+    grid_in_tables: bool,
+    /// The colour of the paper, where the document shows it
+    background: Option<String>,
     /// the version of Word whose layout it asks for (15: 2013 and later)
     compat: i64,
     /// How foot- and endnotes are numbered in all of the document.
@@ -310,6 +314,15 @@ impl WordDoc {
         let add_spaces = set("w:compat")
             .and_then(|c| c.child("w:doNotUseHTMLParagraphAutoSpacing"))
             .is_some_and(on);
+        let background = Some(&doc.root)
+            .filter(|_| set("w:displayBackgroundShape").is_some_and(on))
+            .and_then(|d| d.child("w:background"))
+            .and_then(|b| b.attr("w:color"))
+            .filter(|c| *c != "auto")
+            .map(str::to_string);
+        let grid_in_tables = set("w:compat")
+            .and_then(|c| c.child("w:adjustLineHeightInTable"))
+            .is_some_and(on);
         let compat = set("w:compat")
             .into_iter()
             .flat_map(|c| c.elements())
@@ -336,6 +349,8 @@ impl WordDoc {
             even_odd,
             tab_stop,
             add_spaces,
+            grid_in_tables,
+            background,
             compat,
             notes,
         };
@@ -481,6 +496,8 @@ impl WordDoc {
             "evenOdd": self.even_odd,
             "tab": self.tab_stop,
             "addSpaces": self.add_spaces,
+            "gridInTables": self.grid_in_tables,
+            "background": self.background,
             "compat": self.compat,
             "styles": self.styles_model(),
             "numbering": self.numbering_model(),
@@ -545,6 +562,11 @@ impl WordDoc {
                     "w:caps" => p.caps = Some(on(c)),
                     "w:strike" => p.strike = Some(on(c)),
                     "w:vertAlign" => p.vert = c.attr("w:val").map(str::to_string),
+                    "w:smallCaps" => p.small = Some(on(c)),
+                    "w:vanish" => p.vanish = Some(on(c)),
+                    "w:spacing" => p.gap = c.attr("w:val").and_then(|v| v.parse().ok()),
+                    "w:kern" => p.kern = c.attr("w:val").and_then(|v| v.parse().ok()),
+                    "w14:ligatures" => p.liga = c.attr("w14:val").map(|v| v != "none"),
                     "w:u" => p.under = c.attr("w:val").map(str::to_string),
                     "w:sz" => p.size = c.attr("w:val").and_then(|v| v.parse().ok()),
                     "w:color" => {
@@ -2576,6 +2598,15 @@ struct StyleProps {
     under: Option<String>,
     strike: Option<bool>,
     vert: Option<String>,
+    /// letters are moved together from this size on (in half points; 0: never), and
+    /// some are joined
+    kern: Option<i64>,
+    liga: Option<bool>,
+    /// small capitals, and more room between letters
+    small: Option<bool>,
+    gap: Option<i64>,
+    /// hidden text
+    vanish: Option<bool>,
     /// how it goes with page breaks (see `flow_of`), its tab stops, lines and shading
     flow: Map<String, Value>,
     tabs: Vec<Value>,
@@ -2594,6 +2625,8 @@ impl StyleProps {
             "num": self.num.as_ref().map(|(id, lvl)| json!({"id": id, "lvl": lvl})),
             "contextual": self.contextual,
             "right": self.right, "under": self.under, "strike": self.strike, "vert": self.vert,
+            "kern": self.kern, "liga": self.liga, "small": self.small, "gap": self.gap,
+            "vanish": self.vanish,
             "flow": self.flow, "tabs": self.tabs, "box": self.frame,
         })
     }

@@ -274,13 +274,13 @@ pub struct Setter<'a> {
     pub note: Option<&'a str>,
     /// How far apart the lines of the grid are
     pub grid: f32,
-    /// Another one after a change of the styles
-    pub edition: u64,
+    /// For paper: without what is only there on the screen
+    pub printed: bool,
 }
 
 impl Setter<'_> {
     fn context(&self, width: f32, around: Around) -> u64 {
-        hash(&(width.to_bits(), self.page, self.note, self.grid.to_bits(), self.edition, around.map(|a| a.1)))
+        hash(&(width.to_bits(), self.page, self.note, self.grid.to_bits(), self.printed, around.map(|a| a.1)))
     }
 
     /// Lays out a block. `next` is the number of the next paragraph in the whole text.
@@ -330,7 +330,7 @@ impl Setter<'_> {
     }
 
     fn para(&mut self, p: &Para, number: usize, width: f32, around: Around, joined: (bool, bool)) -> ParaBox {
-        let dress = WordDress { styles: self.styles, around: around.map(|a| a.0), notes: Some(self.notes), page: self.page, note: self.note };
+        let dress = WordDress { styles: self.styles, around: around.map(|a| a.0), notes: Some(self.notes), page: self.page, note: self.note, printed: self.printed };
         let mark = self.numbers.get(number).and_then(|n| n.as_deref());
         let look = para_look(&dress, p, mark, self.grid);
         let lines = Rc::new(Lines::new(self.engine, p, &look.set, width, &dress));
@@ -445,6 +445,10 @@ impl Setter<'_> {
         let mut next = first;
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut at = 0;
+        let grid = self.grid;
+        if !self.styles.grid_in_tables {
+            self.grid = 0.0;
+        }
         for (c, cell) in row.cells.iter().enumerate() {
             let look = look.cell(t, r, c, rows);
             let end = |i: usize| columns.get(i).or(columns.last()).copied().unwrap_or(0.0);
@@ -460,6 +464,7 @@ impl Setter<'_> {
             };
             cells.push((look, Rc::new(stack)));
         }
+        self.grid = grid;
         let value = Rc::new(RowInside { cells, paras });
         self.boxes.work += 1;
         let list = self.boxes.rows.entry(Rc::as_ptr(row)).or_default();
@@ -754,7 +759,7 @@ mod tests {
         let styles = styles();
         let numbers = numbered(doc, &styles);
         let (mut engine, mut boxes) = (TextEngine::default(), Boxes::default());
-        let mut s = Setter { engine: &mut engine, boxes: &mut boxes, styles: &styles, numbers: &numbers, notes: &NoteNumbers::new(), page: None, note: None, grid: 0.0, edition: 0 };
+        let mut s = Setter { engine: &mut engine, boxes: &mut boxes, styles: &styles, numbers: &numbers, notes: &NoteNumbers::new(), page: None, note: None, grid: 0.0, printed: false };
         let mut n = 0;
         s.block(&doc.blocks[0], &mut n, width, None, (false, false))
     }
@@ -807,7 +812,7 @@ mod tests {
         let (mut engine, mut boxes) = (TextEngine::default(), Boxes::default());
         let mut go = |doc: &Doc| {
             let numbers = numbered(doc, &styles);
-            let mut s = Setter { engine: &mut engine, boxes: &mut boxes, styles: &styles, numbers: &numbers, notes: &NoteNumbers::new(), page: None, note: None, grid: 0.0, edition: 0 };
+            let mut s = Setter { engine: &mut engine, boxes: &mut boxes, styles: &styles, numbers: &numbers, notes: &NoteNumbers::new(), page: None, note: None, grid: 0.0, printed: false };
             s.boxes.work = 0;
             s.block(&doc.blocks[0], &mut 0, 300.0, None, (false, false));
             s.boxes.work
