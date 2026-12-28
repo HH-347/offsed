@@ -118,7 +118,7 @@ impl Setup {
             areas.push([1, 1, last_row, last_column]);
         }
         let titles = rows_of(&named("_xlnm.Print_Titles"));
-        let sizes = book.sizes();
+        let sizes = &book.sizes();
         let wide = |a: &[i32; 4]| (a[1]..=a[3]).map(|c| column_width(m, sizes, sheet, c)).sum::<f32>() * POINT;
         let inch = page.margins.unwrap_or([0.7, 0.7, 0.75, 0.75]);
         let margins = inch.map(|v| (v as f32 * 72.0).clamp(0.0, 170.0));
@@ -161,7 +161,7 @@ impl Setup {
 
     /// Works out which rows and columns are on which page.
     fn pages(&mut self, book: &Workbook) {
-        let (m, sheet, sizes, room) = (&book.m, self.sheet, book.sizes(), self.room());
+        let (m, sheet, sizes, room) = (&book.m, self.sheet, &book.sizes(), self.room());
         self.pages.clear();
         for [r1, c1, r2, c2] in self.areas.clone() {
             let widths: Vec<(i32, f32)> = (c1..=c2).map(|c| (c, column_width(m, sizes, sheet, c) * POINT)).filter(|c| c.1 > 0.0).collect();
@@ -253,8 +253,10 @@ impl Setup {
 }
 
 impl Workbook {
-    pub(super) fn print_sheets(&mut self) -> Vec<Vec2> {
+    pub(super) fn print_sheets(&mut self, engine: &mut TextEngine) -> Vec<Vec2> {
         let Some(mut setup) = self.printing.take() else { return Vec::new() };
+        let last = setup.areas.iter().map(|a| a[2]).max().unwrap_or(0);
+        self.look_at_rows((1, last), engine);
         setup.pages(self);
         let sheets = vec![setup.paper(); setup.pages.len()];
         self.printing = Some(setup);
@@ -270,7 +272,7 @@ impl Workbook {
             let end = |l: &[Line]| l.last().map_or(0.0, |l| l.at + l.size);
             let area = Rect::from_min_max(pos2(p.columns[0].at, p.rows[0].at), pos2(end(&p.columns), end(&p.rows)));
             let merged = self.m.get_merged_cells(setup.sheet).unwrap_or_default();
-            let sizes = self.sizes();
+            let sizes = &self.sizes();
             let (mut texts, mut blocks) = (Texts::default(), Blocks::default());
             // (lines along the edge are half outside)
             let clip = area.expand(1.5);

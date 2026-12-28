@@ -85,6 +85,7 @@ pub struct Workbook {
     zoom: f32,
     texts: Texts,
     blocks: Blocks,
+    heights: grid::Heights,
     view: Option<View>,
     editing: Option<Editing>,
     drag: Option<Drag>,
@@ -112,6 +113,8 @@ pub struct Workbook {
     follow: Option<ironcalc_base::types::Link>,
     /// How it is about to be printed
     printing: Option<print::Setup>,
+    /// Sheets of which was said that there is something on them that is not shown
+    told: Vec<u32>,
 }
 
 impl Workbook {
@@ -138,6 +141,7 @@ impl Workbook {
             zoom: 1.0,
             texts: Texts::default(),
             blocks: Blocks::default(),
+            heights: grid::Heights::default(),
             view: None,
             editing: None,
             drag: None,
@@ -159,6 +163,7 @@ impl Workbook {
             show_tab: true,
             follow: None,
             printing: None,
+            told: Vec::new(),
         };
         book.look_as_saved();
         book
@@ -198,7 +203,13 @@ impl Workbook {
         Sizes {
             default_width: page.and_then(|p| p.default_width).map_or(64.0, |w| (w * 7.0 + 0.5).floor() as f32),
             default_height: page.and_then(|p| p.default_height).map_or(20.0, |h| (h * 4.0 / 3.0).round() as f32),
+            high: self.heights.high(self.version, id),
         }
+    }
+    /// Finds out how high rows are that have no height of their own.
+    fn look_at_rows(&mut self, rows: (i32, i32), text: &mut crate::text::TextEngine) {
+        let (sheet, id, sizes, merged) = (self.sheet(), self.sheet_id(), self.sizes(), self.merged());
+        self.heights.look(&self.m, self.version, sheet, id, &sizes, &merged, (rows.0.max(1), rows.1), &mut self.texts, text);
     }
     /// The selected cells: first row and column, last row and column
     fn range(&self) -> [i32; 4] {
@@ -577,7 +588,7 @@ impl Workbook {
 
     /// Makes columns as wide as what is in them.
     fn fit_columns(&mut self, first: i32, last: i32, text: &mut crate::text::TextEngine) {
-        let (sheet, sizes) = (self.sheet(), self.sizes());
+        let (sheet, sizes) = (self.sheet(), &self.sizes());
         let Ok((rows, columns)) = self.m.get_used_area(sheet) else { return };
         let merged = self.merged();
         let mut widths = Vec::new();
@@ -817,9 +828,13 @@ impl Workbook {
         }
 
         let sheet = self.sheet();
-        let sizes = self.sizes();
         let sheet_id = self.sheet_id();
         let mut scroll = self.scrolls.get(&sheet_id).copied().unwrap_or_default();
+        let near = self.m.get_selected_view().row;
+        self.look_at_rows((scroll.row - 60, scroll.row + 120), cx.text);
+        self.look_at_rows((near - 60, near + 60), cx.text);
+        self.look_at_rows((1, self.m.get_frozen_rows_count(sheet).unwrap_or(0)), cx.text);
+        let sizes = &self.sizes();
         self.wheel(ui, &response, sizes, &mut scroll);
         let mut view = View::new(&self.m, sizes, sheet, area, self.zoom, &mut scroll);
         if std::mem::take(&mut self.reveal) && self.reveal_cell(&view, sizes, &mut scroll) {
@@ -855,7 +870,7 @@ impl Workbook {
         self.view = Some(view);
     }
 
-    fn wheel(&mut self, ui: &Ui, response: &egui::Response, sizes: Sizes, scroll: &mut Scroll) {
+    fn wheel(&mut self, ui: &Ui, response: &egui::Response, sizes: &Sizes, scroll: &mut Scroll) {
         if !response.contains_pointer() {
             return;
         }
@@ -871,7 +886,7 @@ impl Workbook {
     }
 
     /// Scrolls by so many points of the sheet at 100%.
-    fn scroll_by(&self, sizes: Sizes, scroll: &mut Scroll, by: Vec2) {
+    fn scroll_by(&self, sizes: &Sizes, scroll: &mut Scroll, by: Vec2) {
         let sheet = self.sheet();
         let run = |at: &mut i32, offset: &mut f32, mut by: f32, first: i32, last: i32, size: &dyn Fn(i32) -> f32| {
             while by > 0.0 {
@@ -909,7 +924,7 @@ impl Workbook {
     }
 
     /// Scrolls so that the cell that moves is seen. Tells whether that was necessary.
-    fn reveal_cell(&self, view: &View, sizes: Sizes, scroll: &mut Scroll) -> bool {
+    fn reveal_cell(&self, view: &View, sizes: &Sizes, scroll: &mut Scroll) -> bool {
         let v = self.m.get_selected_view();
         let [r1, c1, r2, c2] = v.range;
         // of several cells, the corner that moves
@@ -974,7 +989,7 @@ impl Workbook {
     // ------------------------------------------------------------ the pointer
 
     /// The little square at the corner of the selection
-    fn handle(&self, view: &View, sizes: Sizes) -> Option<Rect> {
+    fn handle(&self, view: &View, sizes: &Sizes) -> Option<Rect> {
         let range = self.range();
         if range[2] == LAST_ROW || range[3] == LAST_COLUMN {
             return None;
@@ -983,7 +998,7 @@ impl Workbook {
         clip.expand(3.0).contains(rect.max).then(|| Rect::from_center_size(rect.max, Vec2::splat(7.0)))
     }
 
-    fn pointer(&mut self, ui: &mut Ui, cx: &mut Cx, response: &egui::Response, view: &View, sizes: Sizes, scroll: &mut Scroll) {
+    fn pointer(&mut self, ui: &mut Ui, cx: &mut Cx, response: &egui::Response, view: &View, sizes: &Sizes, scroll: &mut Scroll) {
         let Some(p) = response.interact_pointer_pos().or(response.hover_pos()) else {
             if self.drag.is_some() && !ui.input(|i| i.pointer.any_down()) {
                 self.drag = None;
@@ -1028,6 +1043,13 @@ impl Workbook {
                 let [_, c1, r2, c2] = self.range();
                 let (first, last) = if r2 == LAST_ROW && (c1..=c2).contains(&column) { (c1, c2) } else { (column, column) };
                 self.fit_columns(first, last, cx.text);
+            } else if let Some((row, _)) = row_edge {
+                let [r1, _, r2, c2] = self.range();
+                if !(c2 == LAST_COLUMN && (r1..=r2).contains(&row)) {
+                    let _ = self.m.set_selected_cell(row, 1);
+                    let _ = self.m.set_selected_range(row, 1, row, LAST_COLUMN);
+                }
+                self.fit_rows(cx.text);
             } else if on_handle {
                 self.fill_down();
             } else if !heads && !sides && self.editing.is_none() {
@@ -1252,7 +1274,7 @@ impl Workbook {
 
     // ------------------------------------------------------------ painting
 
-    fn paint_selection(&mut self, view: &View, sizes: Sizes, cx: &mut Cx) {
+    fn paint_selection(&mut self, view: &View, sizes: &Sizes, cx: &mut Cx) {
         let scale = cx.canvas.scale;
         let two = (2.0 * scale).round().max(1.0);
         let sheet = view.sheet;
@@ -1384,7 +1406,7 @@ impl Workbook {
 
     // ------------------------------------------------------------ the field in the cell
 
-    fn cell_editor(&mut self, ui: &mut Ui, cx: &mut Cx, view: &View, sizes: Sizes) {
+    fn cell_editor(&mut self, ui: &mut Ui, cx: &mut Cx, view: &View, sizes: &Sizes) {
         let Some(e) = &self.editing else { return };
         if e.sheet != view.sheet {
             return;
@@ -1634,6 +1656,11 @@ impl Document for Workbook {
                 (e.in_bar, e.focus) = (true, true);
             }
         }
+        let id = self.sheet_id();
+        if self.origin.info.pages.iter().any(|p| p.sheet_id == id && p.drawings) && !self.told.contains(&id) {
+            self.told.push(id);
+            cx.notes.say(t().sheet_drawings);
+        }
         let keys = cx.keys && self.dialog.is_none();
         self.toolbar(ui, cx);
         self.formula_bar(ui, cx);
@@ -1672,8 +1699,8 @@ impl Document for Workbook {
             setup.options(ui, icons);
         }
     }
-    fn sheets(&mut self, _engine: &mut crate::text::TextEngine) -> Vec<Vec2> {
-        self.print_sheets()
+    fn sheets(&mut self, engine: &mut crate::text::TextEngine) -> Vec<Vec2> {
+        self.print_sheets(engine)
     }
     fn paint_sheet(&mut self, number: usize, canvas: &mut crate::canvas::Canvas, engine: &mut crate::text::TextEngine) {
         self.paint_page(number, canvas, engine);
@@ -1689,7 +1716,7 @@ impl Document for Workbook {
     }
     /// A cell such as `B3`, the head of a column (`B:`) or row (`3:`), or the `handle`
     fn place_of(&mut self, name: &str, _engine: &mut crate::text::TextEngine) -> Option<Rect> {
-        let (view, sizes) = (self.view.as_ref()?, self.sizes());
+        let (view, sizes) = (self.view.as_ref()?, &self.sizes());
         if name == "handle" {
             return self.handle(view, sizes);
         }

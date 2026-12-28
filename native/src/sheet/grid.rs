@@ -18,10 +18,13 @@ pub const LAST_COLUMN: i32 = 16_384;
 const PAD: f32 = 2.5;
 
 /// Sizes of rows and columns in a sheet, at 100%
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Sizes {
     pub default_width: f32,
     pub default_height: f32,
+    /// Rows without a height of their own that are higher than others, because of what
+    /// is in them
+    pub high: Rc<HashMap<i32, f32>>,
 }
 
 impl Sizes {
@@ -90,15 +93,22 @@ pub struct View {
     pub split: Pos2,
 }
 
-pub fn row_height(m: &UserModel, sizes: Sizes, sheet: u32, row: i32) -> f32 {
-    sizes.height(m.get_row_height(sheet, row).unwrap_or(0.0))
+pub fn row_height(m: &UserModel, sizes: &Sizes, sheet: u32, row: i32) -> f32 {
+    let own = m.get_row_height(sheet, row).unwrap_or(0.0);
+    if own == ironcalc_base::DEFAULT_ROW_HEIGHT {
+        if let Some(high) = sizes.high.get(&row) {
+            return *high;
+        }
+    }
+    sizes.height(own)
 }
-pub fn column_width(m: &UserModel, sizes: Sizes, sheet: u32, column: i32) -> f32 {
+
+pub fn column_width(m: &UserModel, sizes: &Sizes, sheet: u32, column: i32) -> f32 {
     sizes.width(m.get_column_width(sheet, column).unwrap_or(0.0))
 }
 
 impl View {
-    pub fn new(m: &UserModel, sizes: Sizes, sheet: u32, area: Rect, zoom: f32, scroll: &mut Scroll) -> View {
+    pub fn new(m: &UserModel, sizes: &Sizes, sheet: u32, area: Rect, zoom: f32, scroll: &mut Scroll) -> View {
         let frozen_rows = m.get_frozen_rows_count(sheet).unwrap_or(0);
         let frozen_columns = m.get_frozen_columns_count(sheet).unwrap_or(0);
         if scroll.row <= frozen_rows {
@@ -167,7 +177,7 @@ impl View {
 
     /// The box around some cells, in the four parts of the window it can be in: each
     /// with the part of the window it belongs to
-    pub fn boxes(&self, m: &UserModel, sizes: Sizes, range: [i32; 4]) -> Vec<(Rect, Rect)> {
+    pub fn boxes(&self, m: &UserModel, sizes: &Sizes, range: [i32; 4]) -> Vec<(Rect, Rect)> {
         let [r1, c1, r2, c2] = range;
         let mut found = Vec::new();
         for pane in self.panes() {
@@ -318,6 +328,61 @@ pub fn shorter_number(text: &str, general: bool, fits: &mut dyn FnMut(&str) -> b
     marks
 }
 
+/// How high rows without a height of their own have to be. They are looked at when they
+/// come near.
+#[derive(Default)]
+pub struct Heights {
+    version: u64,
+    /// The number the file gives the sheet
+    sheet: u32,
+    known: HashSet<i32>,
+    high: Rc<HashMap<i32, f32>>,
+}
+
+impl Heights {
+    pub fn high(&self, version: u64, sheet: u32) -> Rc<HashMap<i32, f32>> {
+        if (self.version, self.sheet) == (version, sheet) { self.high.clone() } else { Rc::default() }
+    }
+
+    /// Looks at these rows, if that was not done before.
+    #[allow(clippy::too_many_arguments)]
+    pub fn look(&mut self, m: &UserModel, version: u64, sheet: u32, id: u32, sizes: &Sizes, merged: &[MergedCell], rows: (i32, i32), texts: &mut Texts, engine: &mut TextEngine) {
+        if (self.version, self.sheet) != (version, id) {
+            *self = Heights { version, sheet: id, ..Heights::default() };
+        }
+        let (last_row, last_column) = m.get_used_area(sheet).unwrap_or((0, 0));
+        let new = |r: &i32| !self.known.contains(r);
+        let (Some(first), Some(last)) = ((rows.0..=rows.1.min(last_row)).find(new), (rows.0..=rows.1.min(last_row)).rev().find(new)) else { return };
+        self.known.extend(first..=last);
+        let Ok(block) = m.get_cells_block(sheet, first, 1, last_column.clamp(1, 200), last - first + 1) else { return };
+        // only texts on several lines or in a large font need more room
+        let line = |s: &Style| s.font.sz as f32 * 4.0 / 3.0 * 1.2;
+        let wraps = |s: &Style| s.alignment.as_ref().is_some_and(|a| a.wrap_text);
+        let needy: Vec<bool> = block.styles.iter().map(|s| wraps(&s.style) || line(&s.style) > sizes.default_height).collect();
+        if !needy.contains(&true) {
+            return;
+        }
+        let high = Rc::make_mut(&mut self.high);
+        for t in &block.texts {
+            let i = block.style_indices[((t.row - block.row) * block.width + t.column - block.column) as usize] as usize;
+            if !needy[i] || m.get_row_height(sheet, t.row).unwrap_or(0.0) != ironcalc_base::DEFAULT_ROW_HEIGHT {
+                continue;
+            }
+            if merged.iter().any(|x| (x.row..x.row + x.height).contains(&t.row) && (x.column..x.column + x.width).contains(&t.column)) {
+                continue;
+            }
+            let style = &block.styles[i].style;
+            let width = column_width(m, sizes, sheet, t.column) - 2.0 * PAD;
+            let lines = Lines { width: wraps(style).then_some(width.max(4.0)), ..Lines::default() };
+            let laid = texts.get(engine, &t.text, &cell_look(m, style, 1.0), lines);
+            let height = (laid.size().y + 1.0).ceil().min(546.0);
+            if height > sizes.default_height.max(high.get(&t.row).copied().unwrap_or(0.0)) {
+                high.insert(t.row, height);
+            }
+        }
+    }
+}
+
 /// The cells that are seen, as the engine gives them; asked for again only if
 /// something has changed
 #[derive(Default)]
@@ -345,7 +410,7 @@ impl Blocks {
 /// Everything needed to paint cells
 pub struct Painter<'a> {
     pub m: &'a UserModel<'static>,
-    pub sizes: Sizes,
+    pub sizes: &'a Sizes,
     pub merged: &'a [MergedCell],
     pub texts: &'a mut Texts,
     pub blocks: &'a mut Blocks,

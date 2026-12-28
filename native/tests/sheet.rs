@@ -442,3 +442,29 @@ fn a_wrong_formula_is_not_lost() {
     d.key("ArrowUp").key("F2").key("Backspace").text("2").key("Enter").settle();
     assert_eq!(shown(&mut d, "A1"), ["3"]);
 }
+
+#[test]
+fn rows_are_as_high_as_their_texts() {
+    let mut d = with(&["one two three four five six seven", "b"]);
+    let low = d.place("A2").height();
+    d.click_on("A1");
+    assert_eq!(d.place("A1").height(), low);
+    d.press("Wrap text");
+    let high = d.place("A1").height();
+    assert!(high > 2.0 * low, "{high}");
+    // nothing of that is in the file: whoever opens it works it out again
+    let b = saved(&mut d);
+    assert_eq!(b.m.get_row_height(0, 1).unwrap(), b.m.get_row_height(0, 2).unwrap());
+    // a wider column needs fewer lines
+    let head = d.place("A:");
+    d.drag([head.max.x, head.center().y], [head.max.x + 300.0, head.center().y]);
+    assert_eq!(d.place("A1").height(), low);
+    // a height of its own stays
+    let row = d.place("1:");
+    d.drag([row.center().x, row.max.y], [row.center().x, row.max.y + 30.0]);
+    d.click_on("A1");
+    assert_eq!(d.place("A1").height(), low + 30.0);
+    let row = d.place("1:");
+    d.double_click(row.center().x, row.max.y);
+    assert_eq!(d.place("A1").height(), low);
+}

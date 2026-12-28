@@ -233,14 +233,18 @@ impl Workbook {
         self.fit_rows(text);
     }
 
-    /// Makes the selected rows high enough for what is in them.
+    /// Makes the selected rows high enough for what is in them. (Rows without a height of
+    /// their own are that high anyway.)
     pub fn fit_rows(&mut self, text: &mut crate::text::TextEngine) {
         let area = self.area();
-        let sizes = self.sizes();
+        let sizes = &self.sizes();
         let Ok((rows, columns)) = self.m.get_used_area(area.sheet) else { return };
         let merged = self.merged();
         let mut heights = Vec::new();
         for row in area.row..(area.row + area.height).min(rows + 1).min(area.row + 2000) {
+            if self.m.get_row_height(area.sheet, row).is_ok_and(|h| h == ironcalc_base::DEFAULT_ROW_HEIGHT) {
+                continue;
+            }
             let mut highest = sizes.default_height;
             for column in 1..=columns.min(200) {
                 let Ok(value) = self.m.get_formatted_cell_value(area.sheet, row, column) else { continue };
@@ -715,7 +719,7 @@ impl Workbook {
 
     /// The buttons under which the filters of the columns are
     pub fn filter_buttons(&mut self, ui: &mut Ui, cx: &mut Cx, view: &View) {
-        let sizes = self.sizes();
+        let sizes = &self.sizes();
         let filters = self.m.get_filters(view.sheet).unwrap_or_default();
         for f in filters.iter().filter(|f| f.shown) {
             for column in f.column1..=f.column2 {
