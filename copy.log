@@ -1,0 +1,9 @@
+[1m[92m    Finished[0m `test` profile [optimized + debuginfo] target(s) in 0.30s
+[1m[92m     Running[0m tests\window.rs (target\debug\build\offsed-app/0002f664417ce39a\out\window-0002f664417ce39a.exe)
+
+running 1 test
+::notice title=deck.pptx - offsed::window after 96 ms, 34 MB of memory, 14 MB of it its own
+test shapes_are_copied ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 5.60s
+

@@ -1,0 +1,219 @@
+[1m[92m   Compiling[0m offsed-app v0.1.0 (D:\a\offsed\offsed\app)
+[1m[92m    Finished[0m `test` profile [optimized + debuginfo] target(s) in 43.89s
+[1m[92m     Running[0m unittests src\lib.rs (target\debug\build\offsed-app/640c94dab969e144\out\offsed_app-640c94dab969e144.exe)
+
+running 84 tests
+test app::tests::completes_links ... ok
+test deck::model::tests::reads_fills ... ok
+test deck::shapes::tests::follow_their_handles ... ok
+test deck::model::tests::finds_texts ... ok
+test paper::dots::tests::finds_what_shows_through ... ok
+test deck::shapes::tests::stay_within_their_box ... ok
+test paper::gdi::tests::sheets_and_paper ... ok
+test paper::pdf::tests::writes_numbers ... ok
+test paper::dots::tests::paints_dots ... ok
+test paper::pdf::tests::reads_the_size_of_a_photo ... ok
+test paper::pdf::tests::makes_a_file ... ok
+test rich::doc::tests::changes_content ... ok
+test rich::doc::tests::copies_only_what_changes ... ok
+test rich::doc::tests::finds_its_way ... ok
+test rich::doc::tests::goes_there_and_back ... ok
+test rich::edit::tests::composes ... ok
+test rich::edit::tests::changes_tables ... ok
+test rich::edit::tests::copies_and_pastes ... ok
+test rich::edit::tests::keeps_the_ends_of_sections ... ok
+test rich::edit::tests::marks_what_is_selected ... ok
+test rich::edit::tests::moves_by_words ... ok
+test rich::edit::tests::something_else_while_composing ... ok
+test rich::edit::tests::splits_and_joins ... ok
+test rich::edit::tests::deletes_over_paragraphs_and_tables ... ok
+test rich::edit::tests::types_and_undoes ... ok
+test rich::find::tests::finds ... ok
+test rich::format::tests::an_empty_line_keeps_its_look ... ok
+test rich::format::tests::every_piece_grows_by_itself ... ok
+test rich::format::tests::toggles_against_the_style ... ok
+test rich::html::tests::reads_lists_and_tables ... ok
+test rich::html::tests::reads_text_and_formats ... ok
+test rich::html::tests::writes_what_it_reads ... ok
+test recovery::tests::a_copy_outlives_its_program ... ok
+test rich::lines::tests::breaks_lines ... ok
+test rich::lines::tests::empty_lines_have_a_height ... ok
+test rich::lines::tests::hanging_first_lines_and_marks ... ok
+test rich::lines::tests::heights_of_lines ... ok
+test rich::lines::tests::pages_end_where_somebody_wants_it ... ok
+test rich::numbers::tests::writes_numbers ... ok
+test sheet::bars::tests::more_and_fewer_decimals ... ok
+test sheet::csv::tests::finds_the_separator ... ok
+test rich::lines::tests::things_in_the_text ... ok
+test rich::lines::tests::lines_go_to_their_side ... ok
+test rich::lines::tests::tabs_go_to_their_stops ... ok
+test sheet::csv::tests::reads_values ... ok
+test sheet::csv::tests::values_stay_what_they_are ... ok
+test sheet::csv::tests::writes_what_it_read ... ok
+test sheet::grid::tests::names_of_cells ... ok
+test sheet::grid::tests::numbers_that_do_not_fit ... ok
+test sheet::print::tests::reads_headers ... ok
+test sheet::edit::tests::names ... ok
+test sheet::print::tests::reads_what_names_say ... ok
+test sheet::rules::tests::days ... ok
+test sheet::edit::tests::finds_references ... ok
+test sheet::rules::tests::rules_let_through ... ok
+test sheet::rules::tests::wildcards ... ok
+test word::bars::tests::a_page_can_be_changed ... ok
+test word::bars::tests::days ... ok
+test word::boxes::tests::a_long_word_gets_its_room ... ok
+test word::boxes::tests::cells_over_several_rows ... ok
+test word::boxes::tests::tables_have_cells_and_lines ... ok
+test word::commands::tests::body_text_after_a_heading ... ok
+test word::commands::tests::breaks_pages_in_one_step ... ok
+test word::commands::tests::counts_words ... ok
+test word::commands::tests::hints_go_when_something_is_typed ... ok
+test word::commands::tests::indents_and_spaces ... ok
+test word::commands::tests::links ... ok
+test word::boxes::tests::only_what_changes_is_laid_out_again ... ok
+test sheet::rules::tests::sorts_like_excel ... ok
+test word::look::tests::counts_lists ... ok
+test word::look::tests::cells_look_as_their_table_wants ... ok
+test word::look::tests::reads_lines_and_frames ... ok
+test word::commands::tests::lists ... ok
+test word::look::tests::styles_lie_over_each_other ... ok
+test sheet::csv::tests::keeps_the_encoding ... ok
+test word::pages::tests::a_high_header_pushes_the_text ... ok
+test word::pages::tests::headings_stay_with_what_follows ... ok
+test word::pages::tests::finds_places ... ok
+test word::pages::tests::notes_take_room ... ok
+test word::paste::tests::pictures_go_along ... ok
+test word::paste::tests::web_pages_become_text_of_this_document ... ok
+test word::pages::tests::lines_go_over ... ok
+test word::pages::tests::tables_go_over ... ok
+test word::pages::tests::pages_somebody_wants ... ok
+
+test result: ok. 84 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+[1m[92m     Running[0m unittests src\main.rs (target\debug\build\offsed-app/e3ca795c269c7807\out\offsed-e3ca795c269c7807.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests\chinese.rs (target\debug\build\offsed-app/c3a4ecf7386f3cf0\out\chinese-c3a4ecf7386f3cf0.exe)
+
+running 1 test
+test speaks_chinese ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+[1m[92m     Running[0m tests\deck.rs (target\debug\build\offsed-app/4ed5abfffe6ac915\out\deck-4ed5abfffe6ac915.exe)
+
+running 13 tests
+test chinese_is_typed_into_a_selected_shape ... ok
+test a_text_box_grows_with_its_text ... ok
+test changes_text_and_undoes ... ok
+test adds_copies_moves_and_deletes_slides ... ok
+test formats_what_is_selected ... ok
+test delete_in_the_list_deletes_the_slide ... ok
+test finds_and_replaces ... ok
+test shows_the_slides ... ok
+test moves_and_resizes ... ok
+test takes_pictures_and_text_from_elsewhere ... ok
+test shapes_and_slides_go_into_other_files ... ok
+test tab_changes_the_level ... ok
+test whole_shapes_are_copied ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.84s
+
+[1m[92m     Running[0m tests\gdi.rs (target\debug\build\offsed-app/8f5d613bbe8d484b\out\gdi-8f5d613bbe8d484b.exe)
+
+running 3 tests
+test shapes_and_pictures_are_the_same ... ok
+test letters_are_the_same ... ok
+test a_real_printer_takes_it ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.06s
+
+[1m[92m     Running[0m tests\print.rs (target\debug\build\offsed-app/a102ed7823654ac7\out\print-a102ed7823654ac7.exe)
+
+running 3 tests
+test a_document_becomes_a_pdf_file ... ok
+test a_sheet_on_paper ... ok
+test slides_on_paper ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+
+[1m[92m     Running[0m tests\sheet.rs (target\debug\build\offsed-app/950f6d2049ec12d6\out\sheet-950f6d2049ec12d6.exe)
+
+running 26 tests
+test a_file_is_saved_and_the_rest_of_it_kept ... ok
+test a_wrong_formula_is_not_lost ... ok
+test a_line_break_makes_two_lines ... ok
+test chinese_is_typed_at_once ... ok
+test a_copy_is_exact ... ok
+test copy_and_paste ... ok
+test filling ... ok
+test finding_and_replacing ... ok
+test columns_become_wide_enough_for_numbers ... ok
+test filters ... ok
+test frozen_rows_stay ... ok
+test links ... ok
+test formats ... ok
+test formulas_take_cells_that_are_clicked ... ok
+test new_sheets_are_saved_even_if_nothing_is_in_them ... ok
+test merging_asks_before_it_drops_anything ... ok
+test percentages_are_typed_as_such ... ok
+test rows_and_columns ... ok
+test rows_are_as_high_as_their_texts ... ok
+test sorting ... ok
+test text_files ... ok
+test sizes_of_columns_and_rows ... ok
+test several_sheets ... ok
+test typing_goes_into_cells ... ok
+test the_whole_sheet_at_once ... ok
+test what_a_filter_hides_stays_as_it_is ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.09s
+
+[1m[92m     Running[0m tests\shell.rs (target\debug\build\offsed-app/168c9b3aa8a8cfb6\out\shell-168c9b3aa8a8cfb6.exe)
+
+running 6 tests
+test files_that_cannot_be_opened ... ok
+test files_that_are_dropped ... ok
+test a_mistake_in_the_program_costs_nothing ... ok
+test opens_and_saves ... ok
+test unsaved_work_comes_back ... ok
+test asks_before_work_is_lost ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+[1m[92m     Running[0m tests\window.rs (target\debug\build\offsed-app/0002f664417ce39a\out\window-0002f664417ce39a.exe)
+
+running 3 tests
+test chinese_is_typed ... ignored, it takes the keyboard, and needs the Chinese one
+test shapes_are_copied ... ignored, it takes the keyboard, the mouse and the clipboard
+test somebody_uses_it ... ignored, it takes the keyboard and the mouse
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[1m[92m     Running[0m tests\word.rs (target\debug\build\offsed-app/db40bb25011ebfa3\out\word-db40bb25011ebfa3.exe)
+
+running 12 tests
+test input_methods ... ok
+test finds_and_replaces ... ok
+test headers_and_footers ... ok
+test fills_in_forms ... ok
+test links ... ok
+test moves_around ... ok
+test page_setup ... ok
+test pictures ... ok
+test paragraphs_and_lists ... ok
+test selects_copies_and_pastes ... ok
+test types_and_saves ... ok
+test tables ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.38s
+
+[1m[92m   Doc-tests[0m offsed_app
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,14 @@
+[1m[92m    Finished[0m `test` profile [optimized + debuginfo] target(s) in 0.35s
+[1m[92m     Running[0m tests\window.rs (target\debug\build\offsed-app/0002f664417ce39a\out\window-0002f664417ce39a.exe)
+
+running 1 test
+::notice title=offsed::window after 38 ms, 33 MB of memory, 14 MB of it its own
+::notice title=invitation.docx - offsed::window after 750 ms, 42 MB of memory, 20 MB of it its own
+::notice title=budget.xlsx - offsed::window after 335 ms, 36 MB of memory, 14 MB of it its own
+::notice title=deck.pptx - offsed::window after 106 ms, 34 MB of memory, 14 MB of it its own
+open: "Open"
+print: "Print"
+test somebody_uses_it ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 17.65s
+
