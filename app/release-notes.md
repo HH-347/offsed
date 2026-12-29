@@ -8,9 +8,19 @@ If your PC won't run it, take the `web.html` file instead: save it, double-click
 - Excel: drag the corner of a cell down, and dates, months, weekdays, times and things like "Item 1" go on by themselves. The last version made nonsense of dates there.
 - Excel: clearing or formatting a whole sheet is quick now. And if you copy a table whose first cell is empty, its first row no longer shifts when you paste it into another program.
 - PowerPoint: print two, four or six slides on a page.
+- PowerPoint: copy and paste whole things, not only their text: pictures, tables, coloured boxes, and complete slides, also from one file into another. Tab and Shift+Tab move a line in and out, and Delete removes the slide you clicked in the list.
+- Excel: columns get wider by themselves when a date or a long number needs it, instead of showing `#####`. Alt+Enter really starts a second line. In a percent cell, 15 means 15%.
+- Excel: merging cells that all have something in them asks you first. Before, it just refused.
 - Photos taken with a phone no longer lie on their side when you put them into a file.
 - Should offsed ever crash, it starts again and brings back what you had open, unsaved changes included.
-- Fixed: if you added a sheet and never typed in it, the saved Excel file couldn't be opened again. Files that happened to open now.
+
+**Fixed**
+
+- Excel, and this one matters: with a filter on, Delete, copying and deleting rows also hit the rows the filter was hiding. Now only the rows you can see are touched. Version 0.1.0-preview.3 and older do have this bug.
+- Excel: if you added a sheet and never typed in it, the saved file couldn't be opened again. Files that happened to open now.
+- PowerPoint: after deleting slides, a file with sections, custom shows or links between slides still pointed to them.
+- Word: the text of a text box showed up twice.
+- Web version: on a phone, a new Word document only took taps in a thin strip at the top. After the last slide of a show you ended up on an empty "slide NaN". And a number too long for its column lost its first digits, so you read a different number.
 
 **Good to know**
 

@@ -253,6 +253,24 @@ impl El {
                 "w:tab" => s.push('\t'),
                 "w:br" | "w:cr" => s.push(' '),
                 "w:delText" | "w:instrText" => {}
+                // the same in several ways, such as a text box for older versions of Word
+                "mc:AlternateContent" => {
+                    let before = s.len();
+                    let mut ways = e.elements();
+                    while s.len() == before
+                        && let Some(way) = ways.next()
+                    {
+                        way.collect_visible(s);
+                    }
+                }
+                "w:txbxContent" => {
+                    for (i, p) in e.elements().enumerate() {
+                        if i > 0 && !s.is_empty() && !s.ends_with(' ') {
+                            s.push(' ');
+                        }
+                        p.collect_visible(s);
+                    }
+                }
                 _ => e.collect_visible(s),
             }
         }
@@ -312,6 +330,26 @@ pub fn parse_fragment(xml: &str) -> Result<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_box_is_read_once() {
+        let text = |t: &str| format!("<w:p><w:r><w:t>{t}</w:t></w:r></w:p>");
+        let content = format!(
+            "<w:txbxContent>{}{}</w:txbxContent>",
+            text("one"),
+            text("two")
+        );
+        let both = format!(
+            "<w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing><wps:txbx>{content}</wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox>{content}</v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r>"
+        );
+        assert_eq!(parse_fragment(&both).unwrap().visible_text(), "one two");
+        // the newer way can be a picture without text
+        let old = both
+            .replace("<wps:txbx>", "<x>")
+            .replace("</wps:txbx>", "</x>");
+        let old = old.replacen(&content, "", 1);
+        assert_eq!(parse_fragment(&old).unwrap().visible_text(), "one two");
+    }
 
     #[test]
     fn round_trip() {

@@ -63,7 +63,8 @@ body.dragging .home-drop { border-color: var(--accent); color: var(--accent); ba
 .lang { padding: 4px 0; border: 0; background: none; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ---------- editor frame ---------- */
-.shell { display: grid; grid-template-rows: auto auto auto auto 1fr auto; height: 100%; }
+.shell { display: flex; flex-direction: column; height: 100%; }
+.shell > * { flex: none; }
 .bar { display: flex; align-items: center; gap: 4px; padding: 3px 8px; background: var(--paper); border-bottom: 1px solid var(--rule); }
 .title { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; font: 600 14px var(--head-font); letter-spacing: 0.01em; }
 #docname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -117,14 +118,12 @@ body.dragging .home-drop { border-color: var(--accent); color: var(--accent); ba
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- spreadsheets ---------- */
-.sheet-shell { display: flex; flex-direction: column; }
 .sheet { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--paper); }
 .sheet > * { height: 100%; }
 .big.wide { grid-column: 1 / -1; }
 .dialog-text { margin: 0; color: var(--ink); line-height: 1.5; }
 
 /* ---------- presentations ---------- */
-.deck-shell { display: flex; flex-direction: column; }
 .deck { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .deck-main { flex: 1; min-height: 0; display: flex; }
 .deck-side { flex: none; width: 196px; overflow-y: auto; padding: 10px 8px; background: var(--chrome); border-right: 1px solid var(--rule); }
@@ -197,7 +196,7 @@ body.dragging .home-drop { border-color: var(--accent); color: var(--accent); ba
 .grid-label { margin-top: 6px; color: var(--mute); text-align: center; }
 
 /* ---------- the page ---------- */
-.desk { position: relative; overflow: auto; padding: 28px 20px 64px; }
+.desk { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 28px 20px 64px; }
 body.dragging .desk { outline: 3px dashed var(--accent); outline-offset: -8px; }
 .desk { overflow-anchor: none; }
 .page { position: relative; margin: 0 auto; color: #000; zoom: var(--zoom, 1); color-scheme: light; }
@@ -312,8 +311,9 @@ body.dragging .desk { outline: 3px dashed var(--accent); outline-offset: -8px; }
 
 /* a narrow screen: the text reflows to the screen's width */
 .desk.fluid { padding: 0; }
-.desk.fluid .page { width: auto !important; height: auto !important; min-height: 100%; background: #fff; zoom: 1; }
-.desk.fluid #doc { padding: 18px 16px 48px !important; }
+.desk.fluid .page { display: flex; flex-direction: column; width: auto !important; height: auto !important; min-height: 100%; background: #fff; zoom: 1; }
+/* (all of it can be tapped, not only the lines there are) */
+.desk.fluid #doc { flex: 1; padding: 18px 16px 48px !important; }
 .desk.fluid .gap { display: none !important; }
 .desk.fluid .doc :is(p, .tab.set) { max-width: 100%; }
 .desk.fluid .pic img, .desk.fluid .pic-missing { max-width: calc(100vw - 32px); height: auto !important; }

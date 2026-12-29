@@ -381,6 +381,32 @@ test('on a narrow screen the text flows, and still prints in pages', async () =>
   await app.close();
 });
 
+test('a new document fills a phone, and can be tapped anywhere', async () => {
+  const app = await newPage({ context: { viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true } });
+  await app.page.tap('.home-actions button >> nth=0');
+  await app.page.waitForSelector('.desk.fluid #doc');
+  const box = (sel) => app.page.locator(sel).boundingBox();
+  const [desk, doc, status] = [await box('.desk'), await box('#doc'), await box('.status')];
+  assert.ok(Math.abs(status.y + status.height - 760) < 1 && Math.abs(desk.y + desk.height - status.y) < 1);
+  assert.ok(Math.abs(doc.height - desk.height) < 1, `${doc.height} of ${desk.height}`);
+  await app.page.touchscreen.tap(200, 600);
+  await app.page.keyboard.type('hello');
+  assert.equal(await app.page.locator('#doc').innerText(), 'hello');
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('a text box is read once', async () => {
+  const app = await newPage();
+  const text = (t) => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`;
+  const content = `<w:txbxContent>${text('in the')}${text('box')}</w:txbxContent>`;
+  const both = `<w:p><w:r><w:t>before </w:t></w:r><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" Requires="wps"><w:drawing><wps:txbx>${content}</wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox>${content}</v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+  await app.open('b.docx', docx(both));
+  assert.equal((await app.page.locator('#doc p').first().innerText()).trim(), 'before in the box');
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
 test('footnotes stand at the bottom of their page and endnotes after the text', async () => {
   const app = await newPage();
   const note = (k, id, text) => `<w:${k} w:id="${id}"><w:p><w:r><w:${k}Ref/></w:r><w:r><w:t xml:space="preserve"> ${text}</w:t></w:r></w:p></w:${k}>`;

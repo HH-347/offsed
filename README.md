@@ -26,7 +26,7 @@ It's probably not for you if you write long documents with tracked changes, buil
 
 **Excel.** Edit cells and formulas, which recalculate as you type. Work with several sheets, format numbers, fonts, colours and borders, merge cells, and insert or delete rows and columns. Sort, filter, search and print. CSV files open too, and keep their leading zeros. The spreadsheet part is built on [IronCalc](https://www.ironcalc.com), an open-source spreadsheet engine, with [some changes](engine).
 
-**PowerPoint.** Change the text on a slide, also in tables and groups, with the same formatting tools as Word. Move and resize text boxes, shapes and pictures, or add new ones. Add slides from the deck's own layouts, copy, delete and reorder slides, print or save as PDF, and present full screen with F5.
+**PowerPoint.** Change the text on a slide, also in tables and groups, with the same formatting tools as Word. Move, resize and copy shapes, tables and pictures, and add text boxes and pictures of your own. Add slides from the deck's own layouts, copy, delete and reorder slides, or bring some over from another file. Print or save as PDF, and present full screen with F5.
 
 If the program or the computer crashes, offsed offers you the unsaved text the next time it starts. The interface is in English or Chinese.
 
