@@ -3,6 +3,7 @@
 
 mod bars;
 pub use bars::first_font;
+mod copied;
 mod draw;
 mod frame;
 mod model;
@@ -76,6 +77,8 @@ pub struct Deck {
     slides: Vec<Rc<Slide>>,
     cur: usize,
     sel: Option<usize>,
+    /// The list was clicked last: keys are for the slide in it
+    in_list: bool,
     editing: Option<Edited>,
     drag: Option<Drag>,
     past: Vec<Snap>,
@@ -125,6 +128,7 @@ impl Deck {
             slides,
             cur: 0,
             sel: None,
+            in_list: false,
             editing: None,
             drag: None,
             past: Vec::new(),
@@ -343,15 +347,19 @@ impl Deck {
         self.remember(before);
     }
     fn remove_slide(&mut self, cx: &mut Cx) {
-        self.stop_editing();
-        if self.slides.is_empty() {
-            return;
+        if !self.slides.is_empty() {
+            self.cut_slide();
+            cx.notes.say(t().slide_deleted);
         }
+    }
+    fn cut_slide(&mut self) {
+        self.stop_editing();
         let before = self.snap();
-        self.slides.remove(self.cur);
-        self.go(self.cur);
-        self.remember(before);
-        cx.notes.say(t().slide_deleted);
+        if self.cur < self.slides.len() {
+            self.slides.remove(self.cur);
+            self.go(self.cur);
+            self.remember(before);
+        }
     }
     fn move_slide(&mut self, from: usize, to: usize) {
         self.stop_editing();
@@ -445,25 +453,16 @@ impl Deck {
                     self.version += 1;
                 }
             }
-        } else if let Some(s) = self.sel.and_then(|i| self.shape(i)).cloned() {
-            // the text of a shape
-            let mut blocks = Vec::new();
-            s.each_text("", &mut |_, t| blocks.extend(t.doc.blocks.iter().cloned()));
-            if !blocks.is_empty() {
-                let piece = crate::rich::edit::Fragment { blocks, open_start: false, open_end: false };
-                self.to_clipboard = Some(clip::copy(piece, number, &dress, &|_| None, None));
-            }
-            if cut {
-                self.delete_shape();
-            }
+        } else if self.sel.is_some() || self.in_list {
+            self.copy_shapes(cut);
         }
     }
     fn paste(&mut self, clip: &Clip, plain: bool) {
+        if let Some(image) = clip.image.clone().filter(|_| clip.text.trim().is_empty()) {
+            self.add_picture(image);
+            return;
+        }
         if self.editing.is_none() {
-            if let Some(image) = clip.image.clone().filter(|_| clip.text.trim().is_empty()) {
-                self.add_picture(image);
-                return;
-            }
             if clip.text.trim().is_empty() || self.slides.is_empty() {
                 return;
             }
@@ -662,6 +661,7 @@ impl Deck {
     }
 
     fn press(&mut self, p: Pos2, shift: bool, right: bool, cx: &mut Cx) {
+        self.in_list = false;
         let handle = self.handle_under(p, cx).filter(|_| !right);
         let hit = if handle.is_some() { self.sel } else { self.shape_under(p, cx) };
         let path = hit.and_then(|i| self.text_under(i, p, cx));
@@ -777,6 +777,7 @@ impl Deck {
                 egui::Event::Copy => self.copy(false),
                 egui::Event::Cut => self.copy(true),
                 egui::Event::Paste(_) | egui::Event::PasteImage(_) => self.todo = Some(Todo::Paste { plain: false }),
+                egui::Event::Key { key: Key::Delete | Key::Backspace, pressed: true, .. } if self.in_list && self.sel.is_none() => self.remove_slide(cx),
                 egui::Event::Key { key, pressed: true, modifiers, .. } => self.key(key, modifiers),
                 // typing goes on at the end of the text of the shape that is selected
                 egui::Event::Text(text) | egui::Event::Ime(egui::ImeEvent::Commit(text)) if !text.trim().is_empty() && !text.chars().any(char::is_control) => {
@@ -813,6 +814,7 @@ impl Deck {
             (Key::I, true) => drop(self.format(&Command::Italic)),
             (Key::U, true) => drop(self.format(&Command::Underline)),
             (Key::D, true) if self.sel.is_none() => self.duplicate(),
+            (Key::D, true) => return self.double_shape(),
             _ => {}
         }
         let Some(i) = self.sel else {
@@ -868,14 +870,14 @@ impl Deck {
                     let marks = ed.marks();
                     ed.insert(crate::rich::doc::Content::plain("\n", &marks), crate::rich::edit::Step::Other);
                 }
-                Act::Tab { .. } if !in_table => ed.type_text("\t"),
                 Act::Start => ed.delete(false, false),
                 other => later.push(other),
             });
         });
         for act in later {
             match act {
-                Act::Tab { back } => self.next_cell(back),
+                Act::Tab { back } if in_table => self.next_cell(back),
+                Act::Tab { back } => self.change_level(back),
                 Act::Escape => self.stop_editing(),
                 Act::Copy => self.copy(false),
                 Act::Cut => self.copy(true),
@@ -894,6 +896,34 @@ impl Deck {
                 self.version += 1;
             }
         }
+    }
+    /// Tab at the beginning of a line takes it one level down in the outline, and Shift+Tab
+    /// up again. Within a line it is a tab.
+    fn change_level(&mut self, back: bool) {
+        let Some(slide) = self.slides.get(self.cur) else { return };
+        let Some(e) = &mut self.editing else { return };
+        let Some(shape) = slide.shapes.get(e.shape) else { return };
+        let (from, to) = e.ed.range();
+        let whole = e.ed.doc.para(&to.path).is_some_and(|p| to.at == p.text().len());
+        if !back && from.path == to.path && (from.at > 0 || to.at > 0 && !whole) {
+            e.ed.type_text("\t");
+            return;
+        }
+        let mut changed = Vec::new();
+        for path in e.ed.paras() {
+            let Some(p) = e.ed.doc.para(&path) else { continue };
+            let level = p.attr("lvl").and_then(|l| l.as_u64()).unwrap_or(0) as usize;
+            let level = if back { level.saturating_sub(1) } else { (level + 1).min(8) };
+            let place = serde_json::json!({"slide": slide.key, "n": shape.number, "piece": shape.piece.as_deref(), "path": e.path, "empty": p.content.is_empty()});
+            let new = self.file.at_level(&place, &serde_json::Value::Object(p.attrs.clone()), level);
+            changed.push(new.and_then(|v| v.as_object().cloned()).unwrap_or_else(|| p.attrs.clone()));
+        }
+        let next = std::cell::RefCell::new(changed.into_iter());
+        e.ed.change_paras(&|p| {
+            if let Some(attrs) = next.borrow_mut().next() {
+                p.attrs = attrs;
+            }
+        });
     }
     fn next_cell(&mut self, back: bool) {
         let Some((i, path)) = self.editing.as_ref().map(|e| (e.shape, e.path.clone())) else { return };
@@ -1328,8 +1358,11 @@ impl Document for Deck {
         }
         match self.todo.take() {
             Some(Todo::Paste { plain }) => {
-                let clip = tools.host.clip();
-                self.paste(&clip, plain);
+                let own = tools.host.own_clip().filter(|_| !plain);
+                if !own.is_some_and(|token| self.paste_shapes(token)) {
+                    let clip = tools.host.clip();
+                    self.paste(&clip, plain);
+                }
             }
             Some(Todo::PickPicture) => {
                 let files = tools.host.pick_pictures();

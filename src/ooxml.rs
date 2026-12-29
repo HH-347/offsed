@@ -11,6 +11,8 @@ use std::sync::LazyLock;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use crate::xml::{self, El, Node};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Word,
@@ -194,6 +196,12 @@ impl Package {
         added: &[(String, Vec<u8>)],
         removed: &std::collections::HashSet<String>,
     ) -> Result<Vec<u8>> {
+        const TYPES: &str = "[Content_Types].xml";
+        let types = match changed.get(TYPES) {
+            Some(types) => Some(types.clone()),
+            None => self.read(TYPES).ok(),
+        };
+        let types = types.and_then(|types| tidy_types(&types, added, removed));
         let mut archive = ZipArchive::new(Cursor::new(&self.bytes))?;
         let mut w = ZipWriter::new(Cursor::new(Vec::with_capacity(self.bytes.len() + 4096)));
         let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -202,7 +210,8 @@ impl Package {
             if removed.contains(&name) {
                 continue;
             }
-            if let Some(data) = changed.get(&name) {
+            let types = types.as_ref().filter(|_| name == TYPES);
+            if let Some(data) = types.or_else(|| changed.get(&name)) {
                 w.start_file(name, opts)?;
                 w.write_all(data)?;
             } else {
@@ -231,6 +240,35 @@ impl Package {
         }
         Ok(())
     }
+}
+
+/// Some programs name the type of each part, also of the lists of relationships, instead of
+/// one for all of a kind. New lists need a type then as well, and parts that are gone none.
+/// Returns nothing if all is well.
+fn tidy_types(
+    types: &[u8],
+    added: &[(String, Vec<u8>)],
+    removed: &std::collections::HashSet<String>,
+) -> Option<Vec<u8>> {
+    let mut doc = xml::parse(types).ok()?;
+    let before = doc.root.children.len();
+    doc.root.children.retain(|n| {
+        !matches!(n, Node::El(e) if e.attr("PartName").is_some_and(|p| removed.contains(p.trim_start_matches('/'))))
+    });
+    let mut changed = doc.root.children.len() != before;
+    let known = |e: &El| {
+        e.attr("Extension")
+            .is_some_and(|x| x.eq_ignore_ascii_case("rels"))
+    };
+    if added.iter().any(|(name, _)| name.ends_with(".rels")) && !doc.root.elements().any(known) {
+        let typ = "application/vnd.openxmlformats-package.relationships+xml";
+        let rels = El::new("Default").with_attr("Extension", "rels");
+        doc.root
+            .children
+            .insert(0, Node::El(rels.with_attr("ContentType", typ)));
+        changed = true;
+    }
+    changed.then(|| doc.to_bytes())
 }
 
 /// The content type of the main part, by the end of the file's name.

@@ -309,6 +309,7 @@ impl Deck {
                 }
                 if let Some(i) = act {
                     self.go(i);
+                    self.in_list = true;
                     self.reveal = false;
                 } else {
                     self.reveal = false;
@@ -320,6 +321,19 @@ impl Deck {
     fn slide_menu(&mut self, ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
         let hidden = self.slide().is_some_and(|s| s.hidden);
+        if item(ui, Some((cx.icons, "cut")), t().cut, "Ctrl+X", false, true).clicked() {
+            self.copy(true);
+            ui.close();
+        }
+        if item(ui, Some((cx.icons, "copy")), t().copy, "Ctrl+C", false, true).clicked() {
+            self.copy(false);
+            ui.close();
+        }
+        if item(ui, Some((cx.icons, "paste")), t().paste, "Ctrl+V", false, true).clicked() {
+            self.todo = Some(Todo::Paste { plain: false });
+            ui.close();
+        }
+        menu_line(ui);
         if item(ui, Some((cx.icons, "new")), t().new_slide, "", false, true).clicked() {
             let layout = self.slide().map(|s| s.layout.clone()).unwrap_or_default();
             // after a title slide comes one with content
@@ -329,7 +343,7 @@ impl Deck {
             }
             ui.close();
         }
-        if item(ui, Some((cx.icons, "copy")), t().dup_slide, "", false, true).clicked() {
+        if item(ui, Some((cx.icons, "")), t().dup_slide, "Ctrl+D", false, true).clicked() {
             self.duplicate();
             ui.close();
         }
@@ -347,7 +361,7 @@ impl Deck {
             ui.close();
         }
         menu_line(ui);
-        if item(ui, Some((cx.icons, "delTable")), t().del_slide, "", false, true).clicked() {
+        if item(ui, Some((cx.icons, "delTable")), t().del_slide, "Delete", false, true).clicked() {
             self.remove_slide(cx);
             ui.close();
         }

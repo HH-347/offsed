@@ -206,6 +206,8 @@ pub struct Shape {
     pub moved: bool,
     /// Which one of the shapes in the file it is
     pub number: Option<u64>,
+    /// Or, of a copy, what it is a copy of: see `PptDoc::add_piece`
+    pub piece: Option<Rc<str>>,
 }
 
 impl Shape {
@@ -231,6 +233,7 @@ impl Shape {
             is_new: false,
             moved: false,
             number: None,
+            piece: None,
         }
     }
 
@@ -274,6 +277,7 @@ impl Shape {
             is_new: false,
             moved: false,
             number: v["n"].as_u64(),
+            piece: None,
         }
     }
 
@@ -372,7 +376,7 @@ impl Shape {
                 texts.push(json!({"path": path, "doc": text.doc.to_json()}));
             }
         });
-        json!({"n": self.number, "moved": self.moved, "x": x, "y": y, "w": w, "h": h, "texts": texts})
+        json!({"n": self.number, "piece": self.piece.as_deref(), "moved": self.moved, "x": x, "y": y, "w": w, "h": h, "texts": texts})
     }
 }
 

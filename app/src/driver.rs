@@ -34,7 +34,17 @@ impl Host for Pretend {
         std::mem::take(&mut self.0.borrow_mut().pictures)
     }
     fn clip(&mut self) -> Clip {
-        self.0.borrow().clip.clone()
+        let mut clip = self.0.borrow().clip.clone();
+        if let Some(p) = &clip.pixels {
+            let mut png = std::io::Cursor::new(Vec::new());
+            let image = image::RgbaImage::from_raw(p.0, p.1, p.2.clone()).expect("as many bytes as it says");
+            image.write_to(&mut png, image::ImageFormat::Png).expect("a picture");
+            clip.image = Some(png.into_inner());
+        }
+        clip
+    }
+    fn own_clip(&mut self) -> Option<u64> {
+        Some(self.0.borrow().clip.token).filter(|t| *t != 0)
     }
     fn set_clip(&mut self, clip: &Clip) {
         self.0.borrow_mut().clip = clip.clone();

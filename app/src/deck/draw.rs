@@ -140,7 +140,11 @@ impl<'c> Stage<'_, 'c> {
                 st.table(table, path);
             }
             if let Some(text) = &s.text {
-                let hint = s.placeholder.as_ref().filter(|_| st.guides && !s.locked).map(|p| if matches!(p.as_str(), "title" | "ctrTitle") { t().add_title } else { t().add_text });
+                let hint = s.placeholder.as_ref().filter(|_| st.guides && !s.locked).map(|p| match p.as_str() {
+                    "title" | "ctrTitle" => t().add_title,
+                    "subTitle" => t().add_subtitle,
+                    _ => t().add_text,
+                });
                 st.within(frame::text_place(s, mirrored), |st| st.text(text, size, path, hint));
             }
         });

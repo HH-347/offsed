@@ -150,3 +150,103 @@ test('a table pasted into a slide keeps what it says', async () => {
   assert.deepEqual(app.errors, []);
   await app.close();
 });
+
+const shapes = (xml) => [...xml.matchAll(/<p:(?:sp|pic|graphicFrame|grpSp)>.*?<\/p:(?:sp|pic|graphicFrame|grpSp)>/gs)].map((m) => m[0]);
+
+test('whole shapes and slides are copied, cut and pasted, also into another file', async () => {
+  const app = await newPage({ context: { permissions: ['clipboard-read', 'clipboard-write'] } });
+  const bytes = file('slides.pptx');
+  await app.open('deck.pptx', bytes);
+  const press = (k) => app.page.keyboard.press(k);
+  const count = () => app.page.locator('.deck-stage .shp.own').count();
+  const slides = () => app.page.locator('.thumb').count();
+  // the table goes onto the other slide with everything that is in it
+  await app.page.click(at('c3,0'));
+  const before = await count();
+  await press('Control+x');
+  assert.equal(await count(), before - 1);
+  await app.page.click('.thumb >> nth=1');
+  await press('Control+v');
+  assert.equal(await app.page.locator('.deck-stage .shp.own.sel table').count(), 1);
+  // and once more, a little aside; a copy of a copy too
+  await press('Control+v');
+  await press('Control+c');
+  await press('Control+v');
+  const now = unzip(await app.save('deck.pptx'));
+  const was = unzip(bytes);
+  const tables = (xml) => shapes(xml).filter((s) => s.includes('<a:tbl>'));
+  assert.equal(tables(now['ppt/slides/slide1.xml']).length, 0);
+  const pasted = tables(now['ppt/slides/slide2.xml']);
+  assert.equal(pasted.length, 3);
+  const [old] = tables(was['ppt/slides/slide1.xml']);
+  for (const p of pasted) assert.deepEqual(cells(p), cells(old));
+  assert.equal(new Set(pasted.map((p) => /<a:off x="(\d+)"/.exec(p)[1])).size, 3);
+  const ids = [...now['ppt/slides/slide2.xml'].matchAll(/<p:cNvPr id="(\d+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  // text that was copied since then is what is pasted
+  await app.page.evaluate(() => navigator.clipboard.writeText('just words'));
+  await press('Control+v');
+  await press('Escape');
+  assert.match(await app.page.locator('.deck-stage .shp.own.sel').innerText(), /just words/);
+  // a slide of the list: Delete, copy and paste are for it
+  await app.page.click('.thumb >> nth=0');
+  await press('Control+c');
+  await press('Control+v');
+  assert.equal(await slides(), 3);
+  await press('Delete');
+  assert.equal(await slides(), 2);
+  await app.page.click('.thumb >> nth=0');
+  await press('Control+c');
+  // into another file, which has other layouts
+  await app.save('deck.pptx');
+  await app.page.keyboard.press('Control+n');
+  await app.page.waitForFunction(() => document.querySelectorAll('.thumb').length === 1);
+  await press('Control+v');
+  assert.equal(await slides(), 2);
+  assert.equal(await count(), before - 1);
+  // a shape that is selected is deleted, and pressing the key again does not delete the slide
+  await app.page.locator('.deck-stage .shp.own').first().click({ position: { x: 4, y: 4 } });
+  await press('Delete');
+  await press('Delete');
+  assert.deepEqual([await count(), await slides()], [before - 2, 2]);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('Tab takes a line down in the outline, Shift+Tab up again', async () => {
+  const app = await newPage();
+  await app.open('deck.pptx', file('slides.pptx'));
+  await app.page.click('.thumb >> nth=1');
+  const lines = () => app.page.$$eval('.deck-stage .shp.own[data-i="1"] p', (ps) => ps.map((p) => `${p.dataset.bu} ${p.textContent}`));
+  await edit(app, at(''));
+  await app.page.keyboard.press('Control+Home');
+  await app.page.keyboard.press('ArrowDown');
+  await app.page.keyboard.press('Tab');
+  // (these say themselves how they are numbered)
+  assert.deepEqual(await lines(), ['1. First', '1. Second', 'a) Inner', '2. Third']);
+  await app.page.keyboard.press('Shift+Tab');
+  assert.deepEqual(await lines(), ['1. First', '2. Second', 'a) Inner', '3. Third']);
+  // within a line it is a tab
+  await app.page.keyboard.press('ArrowRight');
+  await app.page.keyboard.press('Tab');
+  assert.equal((await lines())[1], '2. S\tecond');
+  await app.page.keyboard.press('Home');
+  await app.page.keyboard.press('Tab');
+  const xml = unzip(await app.save('deck.pptx'))['ppt/slides/slide2.xml'];
+  assert.match(xml, /<a:pPr[^>]*lvl="1"[^>]*(?:\/>|>.*?<\/a:pPr>)<a:r>(?:<a:rPr[^>]*(?:\/>|>.*?<\/a:rPr>))?<a:t>S\tecond/s);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('the show ends on the last slide, not after it', async () => {
+  const app = await newPage();
+  await app.open('deck.pptx', file('slides.pptx'));
+  await app.page.keyboard.press('F5');
+  await app.page.keyboard.press('Space');
+  await app.page.keyboard.press('Space');
+  assert.equal(await app.page.locator('.show').count(), 0);
+  assert.equal(await app.page.locator('.deck-count').textContent(), 'Slide 2 of 2');
+  assert.ok(await app.page.locator('.deck-stage .shp.own').count() > 0);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});

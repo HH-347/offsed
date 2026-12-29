@@ -15,6 +15,10 @@ use crate::docx::{Rels, mime_of, rels_path, resolve};
 use crate::ooxml::{Kind, Package};
 use crate::xml::{self, El, Node, esc_attr, esc_text};
 
+mod pieces;
+use pieces::Adding;
+pub use pieces::Piece;
+
 const CT_SLIDE: &str = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
 const P_NS: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -56,6 +60,11 @@ impl PartDoc {
     }
 }
 
+/// Notes and comments belong to one slide.
+fn stays_on_a_copy(r: &crate::docx::Rel) -> bool {
+    !r.typ.ends_with("/notesSlide") && !r.typ.ends_with("/comments")
+}
+
 fn dir_of(part: &str) -> String {
     part.rsplit_once('/')
         .map(|(d, _)| d.to_string())
@@ -74,6 +83,7 @@ struct Slide {
 struct NewMedia {
     part: String,
     ext: String,
+    typ: String,
     data: Vec<u8>,
 }
 
@@ -94,8 +104,12 @@ pub struct PptDoc {
     parts: HashMap<String, PartDoc>,
     themes: HashMap<String, Theme>,
     media: Vec<NewMedia>,
+    /// Shapes that were copied and put on a slide again
+    pieces: Vec<Piece>,
     next_new: usize,
     table_styles: Option<xml::Doc>,
+    /// Tells the files apart that are open
+    number: u64,
 }
 
 // ---------------------------------------------------------------- text levels
@@ -618,6 +632,7 @@ impl PptDoc {
             .of_type("/tableStyles")
             .and_then(|r| pkg.read(&resolve("ppt", &r.target)).ok())
             .and_then(|b| xml::parse(&b).ok());
+        static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let mut doc = PptDoc {
             pkg,
             pres,
@@ -626,8 +641,10 @@ impl PptDoc {
             parts: HashMap::new(),
             themes: HashMap::new(),
             media: Vec::new(),
+            pieces: Vec::new(),
             next_new: 1,
             table_styles,
+            number: NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         // masters and their layouts, so that new slides can use any layout
         let masters: Vec<String> = doc
@@ -1401,7 +1418,7 @@ impl PptDoc {
     pub fn media(&self, key: &str) -> Option<(Vec<u8>, &'static str)> {
         let ext = key.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
         if let Some(m) = self.media.iter().find(|m| m.part == key) {
-            return Some((m.data.clone(), mime_of(&m.ext)));
+            return Some((m.data.clone(), mime_of(&ext)));
         }
         Some((self.pkg.read(key).ok()?, mime_of(&ext)))
     }
@@ -1419,6 +1436,7 @@ impl PptDoc {
         };
         self.media.push(NewMedia {
             part: part.clone(),
+            typ: mime_of(&ext).into(),
             ext,
             data,
         });
@@ -1489,8 +1507,8 @@ impl PptDoc {
             .find(|s| s.key == key)
             .ok_or_else(|| anyhow!("no such slide"))?;
         let mut rels = s.rels.clone();
-        // the notes belong to the original slide
-        rels.list.retain(|r| !r.typ.ends_with("/notesSlide"));
+        // the notes and comments belong to the original slide
+        rels.list.retain(stays_on_a_copy);
         // picture links are relative to the folder, which stays the same
         let copy = Slide {
             key: format!("new:{}", self.next_new),
@@ -1503,6 +1521,101 @@ impl PptDoc {
         let k = copy.key.clone();
         self.slides.push(copy);
         Ok(k)
+    }
+}
+
+impl PptDoc {
+    /// The attributes a paragraph has at another level of the outline (0 to 8). `place` says
+    /// where it is: on which `slide`, in which of its shapes (`n`), or in which `piece`; at
+    /// which `path` in it; and whether it is `empty`.
+    pub fn at_level(&self, place: &Value, attrs: &Value, level: usize) -> Option<Value> {
+        let key = place["slide"].as_str()?;
+        let slide = self.slides.iter().find(|s| s.key == key)?;
+        let piece = place["piece"].as_str().and_then(|p| self.piece(p));
+        let mut e = if let Some(piece) = piece {
+            piece.shape().clone()
+        } else if let Some(n) = place["n"].as_u64() {
+            let tree = slide.doc.root.child("p:cSld")?.child("p:spTree")?;
+            let mut shapes = tree.elements().filter(|e| is_shape(&e.name));
+            shapes.nth(n as usize)?.clone()
+        } else {
+            // a new box
+            let place = El::new("a:xfrm")
+                .with_child(El::new("a:off"))
+                .with_child(El::new("a:ext"));
+            El::new("p:sp").with_child(El::new("p:spPr").with_child(place))
+        };
+        // the paragraph alone in its text
+        let own = |k: &str| {
+            let xml = attrs[k].as_str().filter(|x| !x.is_empty())?;
+            let x = xml::parse_fragment(&format!(
+                "<x xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\">{xml}</x>"
+            ));
+            let mut e = x.ok()?.elements().next()?.clone();
+            strip_ns(&mut e);
+            Some(e)
+        };
+        let mut ppr = own("ppr").unwrap_or_else(|| El::new("a:pPr"));
+        for k in ["marL", "indent", "lvl"] {
+            ppr.remove_attr(k);
+        }
+        if level > 0 {
+            ppr.set_attr("lvl", &level.min(8).to_string());
+        }
+        align(&mut ppr, &attrs["align"]);
+        let mut p = El::new("a:p");
+        if !ppr.attrs.is_empty() || !ppr.children.is_empty() {
+            p = p.with_child(ppr);
+        }
+        if place["empty"].as_bool() != Some(true) {
+            let mut t = El::new("a:t");
+            t.children.push(Node::Text("x".into()));
+            p = p.with_child(El::new("a:r").with_child(t));
+        }
+        if let Some(end) = own("end") {
+            p = p.with_child(end);
+        }
+        let path = place["path"].as_str().unwrap_or("");
+        let holder = inner(&mut e, path)?;
+        let name = if holder.name == "a:tc" {
+            "a:txBody"
+        } else {
+            "p:txBody"
+        };
+        if holder.child(name).is_none() {
+            holder.children.push(Node::El(El::new(name)));
+        }
+        let body = holder.child_mut(name)?;
+        body.remove_children("a:p");
+        body.children.push(Node::El(p));
+        // how it looks there
+        let ctx = self.ctx_for(&slide.layout);
+        let own = piece.is_none();
+        let src = Src {
+            dir: "",
+            rels: &slide.rels,
+            layout: self.parts.get(&slide.layout).filter(|_| own),
+            master: self.master_of(&slide.layout).filter(|_| own),
+        };
+        let mut v = &self.shape(&e, &ctx, &src, true, (1.0, 1.0))?;
+        for step in path.split('/').filter(|s| !s.is_empty()) {
+            v = if let Some(n) = step.strip_prefix('g') {
+                let n: u64 = n.parse().ok()?;
+                let mut kids = v["children"].as_array()?.iter();
+                kids.find(|k| k["n"].as_u64() == Some(n))?
+            } else {
+                let (r, c) = step.strip_prefix('c')?.split_once(',')?;
+                &v["table"]["rows"][r.parse::<usize>().ok()?]["cells"][c.parse::<usize>().ok()?]
+            };
+        }
+        let mut new = v["text"]["doc"]["content"][0]["attrs"].clone();
+        if !new.is_object() {
+            return None;
+        }
+        if !attrs["typed"].is_null() {
+            new["typed"] = attrs["typed"].clone();
+        }
+        Some(new)
     }
 }
 
@@ -2213,7 +2326,8 @@ impl PptDoc {
     /// A shape from the file (`n`, counted from the back) keeps its XML; `moved` changes
     /// its place, and `texts` (`[{"path", "doc"}]`, see `inner`) its text and that of its
     /// cells and parts.
-    /// Shapes the list leaves out are deleted; ones with `new` are added.
+    /// Shapes the list leaves out are deleted; ones with `new` are added, and so are those
+    /// with a `piece` (see [`PptDoc::add_piece`]), which can be moved and changed like others.
     pub fn save(&mut self, edit: &Value) -> Result<Vec<u8>> {
         let list = edit["slides"]
             .as_array()
@@ -2225,7 +2339,7 @@ impl PptDoc {
         let mut ct_changed = false;
         let mut pres = self.pres.clone();
         let mut pres_rels = self.pres_rels.clone();
-        let mut used_media: BTreeSet<String> = BTreeSet::new();
+        let mut adding = Adding::default();
 
         // part names for slides added in this session
         let mut next_part = self
@@ -2259,6 +2373,13 @@ impl PptDoc {
             .unwrap_or(255)
             + 1;
         let mut kept: HashSet<String> = HashSet::new();
+        let keys: HashSet<&str> = list.iter().filter_map(|s| s["key"].as_str()).collect();
+        let gone: HashSet<String> = self
+            .slides
+            .iter()
+            .filter(|s| !keys.contains(s.key.as_str()))
+            .filter_map(|s| s.part.clone())
+            .collect();
 
         for s in list {
             let key = s["key"].as_str().unwrap_or("");
@@ -2272,7 +2393,7 @@ impl PptDoc {
             let is_copy = s["copyOf"].is_string() || slide.part.is_none() || slide.key != key;
             let (mut doc, mut rels) = if s["copyOf"].is_string() {
                 let mut r = slide.rels.clone();
-                r.list.retain(|x| !x.typ.ends_with("/notesSlide"));
+                r.list.retain(stays_on_a_copy);
                 (slide.doc.clone(), r)
             } else {
                 (slide.doc.clone(), slide.rels.clone())
@@ -2284,6 +2405,10 @@ impl PptDoc {
             } else {
                 slide.part.clone().unwrap()
             };
+            let dir = dir_of(&part);
+            if is_copy {
+                self.own_parts(&mut rels, &dir, &mut adding);
+            }
             let ctx = self.ctx_for(&slide.layout);
             self.apply_shapes(
                 &mut doc,
@@ -2291,8 +2416,9 @@ impl PptDoc {
                 slide,
                 s["shapes"].as_array().map(Vec::as_slice).unwrap_or(&[]),
                 &ctx,
-                &mut used_media,
+                &mut adding,
             )?;
+            Self::cut_links(&mut doc.root, &mut rels, &dir, &gone);
             let hidden = doc.root.attr("show") == Some("0");
             match s["hidden"].as_bool() {
                 Some(true) if !hidden => doc.root.set_attr("show", "0"),
@@ -2354,7 +2480,13 @@ impl PptDoc {
             }
         }
 
+        self.forget_in_view(&gone, &mut changed)?;
+
         // the new order
+        let order: Vec<(String, String)> = sld_ids
+            .iter()
+            .filter_map(|e| Some((e.attr("id")?.into(), e.attr("r:id")?.into())))
+            .collect();
         if let Some(lst) = pres.root.child_mut("p:sldIdLst") {
             if !lst.elements().eq(sld_ids.iter()) {
                 lst.children = sld_ids.into_iter().map(Node::El).collect();
@@ -2376,6 +2508,7 @@ impl PptDoc {
             pres.root.children.insert(at, Node::El(lst));
         }
         if pres.root != self.pres.root {
+            Self::update_lists(&mut pres.root, &order);
             changed.insert("ppt/presentation.xml".into(), pres.to_bytes());
         }
         if pres_rels.changed {
@@ -2385,13 +2518,18 @@ impl PptDoc {
             );
         }
 
-        // new pictures that are on a slide
-        for m in self.media.iter().filter(|m| used_media.contains(&m.part)) {
-            added.push((m.part.clone(), m.data.clone()));
-            if add_default(&mut ct, &m.ext, mime_of(&m.ext)) {
-                ct_changed = true;
+        // new pictures that are on a slide, and charts of copied ones
+        for m in &self.media {
+            if adding.media.contains(&m.part) {
+                added.push((m.part.clone(), m.data.clone()));
+                ct_changed |= add_default(&mut ct, &m.ext, &m.typ);
             }
         }
+        for (part, typ) in &adding.types {
+            add_override(&mut ct, &format!("/{part}"), typ);
+            ct_changed = true;
+        }
+        added.append(&mut adding.parts);
         if ct_changed {
             changed.insert("[Content_Types].xml".into(), ct.to_bytes());
         }
@@ -2405,8 +2543,9 @@ impl PptDoc {
         slide: &Slide,
         shapes: &[Value],
         ctx: &Ctx,
-        used_media: &mut BTreeSet<String>,
+        adding: &mut Adding,
     ) -> Result<()> {
+        let dir = slide.part.as_deref().map_or("ppt/slides".into(), dir_of);
         let mut max_id = 1i64;
         collect_max_id(&doc.root, &mut max_id);
         let tree = doc
@@ -2440,14 +2579,19 @@ impl PptDoc {
         for s in shapes {
             if s["new"].as_bool() == Some(true) {
                 max_id += 1;
-                let x = self.new_shape(s, max_id, rels, used_media)?;
+                let x = self.new_shape(s, max_id, &dir, rels, &mut adding.media)?;
                 out.push((None, xml::parse_fragment(&x)?));
                 continue;
             }
-            let n = s["n"].as_u64().map(|n| n as usize);
-            let Some(mut e) = n.and_then(|n| old.get_mut(n)?.take()) else {
-                continue;
+            let piece = s["piece"].as_str().and_then(|key| self.piece(key));
+            let mut n = s["n"].as_u64().map(|n| n as usize);
+            let e = if let Some(p) = piece {
+                n = None;
+                Some(self.place(p, &dir, &mut max_id, rels, adding))
+            } else {
+                n.and_then(|n| old.get_mut(n)?.take())
             };
+            let Some(mut e) = e else { continue };
             if s["moved"].as_bool() == Some(true) {
                 set_geom(&mut e, s);
             }
@@ -2460,7 +2604,6 @@ impl PptDoc {
             out.push((n, e));
         }
         // Shapes the page was never shown stay where they were: after the one before them.
-        let dir = slide.part.as_deref().map(dir_of).unwrap_or_default();
         let src = Src {
             dir: &dir,
             rels: &slide.rels,
@@ -2487,6 +2630,7 @@ impl PptDoc {
         &self,
         s: &Value,
         id: i64,
+        dir: &str,
         rels: &mut Rels,
         used_media: &mut BTreeSet<String>,
     ) -> Result<String> {
@@ -2503,7 +2647,7 @@ impl PptDoc {
                 let key = s["img"]
                     .as_str()
                     .ok_or_else(|| anyhow!("picture without an image"))?;
-                let target = relative("ppt/slides", key);
+                let target = relative(dir, key);
                 let rid = rels.add("image", &target, false);
                 used_media.insert(key.to_string());
                 Ok(format!(
@@ -2546,6 +2690,20 @@ fn collect_max_id(e: &El, max: &mut i64) {
 }
 
 fn set_geom(e: &mut El, s: &Value) {
+    if e.name == "mc:AlternateContent" {
+        // the same shape in several ways
+        for n in e.children.iter_mut() {
+            let Node::El(way) = n else { continue };
+            for n in way.children.iter_mut() {
+                if let Node::El(e) = n
+                    && is_shape(&e.name)
+                {
+                    set_geom(e, s);
+                }
+            }
+        }
+        return;
+    }
     let n = |k: &str| s[k].as_i64().unwrap_or(0).to_string();
     let holder: Option<&mut El> = match e.name.as_str() {
         "p:graphicFrame" => {
@@ -2555,7 +2713,6 @@ fn set_geom(e: &mut El, s: &Value) {
             e.child_mut("p:xfrm")
         }
         "p:grpSp" => e.child_mut("p:grpSpPr").map(ensure_xfrm),
-        "mc:AlternateContent" => None,
         _ => {
             if e.child("p:spPr").is_none() {
                 return;
@@ -2709,6 +2866,17 @@ fn strip_ns(e: &mut El) {
     e.attrs.retain(|(k, _)| !k.starts_with("xmlns"));
 }
 
+/// Aligns a paragraph as the editor says.
+fn align(ppr: &mut El, to: &Value) {
+    match to.as_str() {
+        Some("center") => ppr.set_attr("algn", "ctr"),
+        Some("right") => ppr.set_attr("algn", "r"),
+        Some("both") => ppr.set_attr("algn", "just"),
+        Some("left") => ppr.set_attr("algn", "l"),
+        _ => ppr.remove_attr("algn"),
+    }
+}
+
 fn write_para(p: &Value, ctx: &Ctx, out: &mut String) -> Result<()> {
     let a = &p["attrs"];
     out.push_str("<a:p>");
@@ -2722,19 +2890,7 @@ fn write_para(p: &Value, ctx: &Ctx, out: &mut String) -> Result<()> {
         None => El::new("a:pPr"),
     };
     strip_ns(&mut ppr);
-    let orig_align = ppr.attr("algn").map(str::to_string);
-    let want = match a["align"].as_str() {
-        Some("center") => Some("ctr"),
-        Some("right") => Some("r"),
-        Some("both") => Some("just"),
-        Some("left") => Some("l"),
-        _ => None,
-    };
-    match (want, orig_align.as_deref()) {
-        (Some(w), _) => ppr.set_attr("algn", w),
-        (None, Some(_)) => ppr.remove_attr("algn"),
-        _ => {}
-    }
+    align(&mut ppr, &a["align"]);
     if !ppr.attrs.is_empty() || !ppr.children.is_empty() {
         out.push_str(&ppr.to_xml());
     }

@@ -89,18 +89,22 @@ impl Rels {
     }
 
     pub(crate) fn add(&mut self, typ: &str, target: &str, external: bool) -> String {
-        let full = format!("{REL}{typ}");
+        self.add_full(&format!("{REL}{typ}"), target, external)
+    }
+
+    /// The same with the whole name of the type
+    pub(crate) fn add_full(&mut self, typ: &str, target: &str, external: bool) -> String {
         if let Some(r) = self
             .list
             .iter()
-            .find(|r| r.typ == full && r.target == target && r.external == external)
+            .find(|r| r.typ == typ && r.target == target && r.external == external)
         {
             return r.id.clone();
         }
         let id = self.next_id();
         self.list.push(Rel {
             id: id.clone(),
-            typ: format!("{REL}{typ}"),
+            typ: typ.to_string(),
             target: target.to_string(),
             external,
         });
@@ -2348,6 +2352,9 @@ fn raw_inline(el: &El, around: &Around) -> Value {
         // a tab to the left, the middle or the right of the page
         kind = "place";
         instr = t.attr("w:alignment").map(str::to_string);
+    } else if !label.is_empty() && el.find("w:txbxContent").is_some() {
+        // the texts of several boxes do not run together
+        label.push(' ');
     }
     let v = json!({"type": "raw", "attrs": {
         "xml": el.to_xml(), "label": label, "kind": kind, "instr": instr,
@@ -4006,6 +4013,24 @@ mod tests {
                 .unwrap()
                 .contains("w:bookmarkStart")
         );
+    }
+
+    #[test]
+    fn text_boxes_in_a_row_do_not_run_together() {
+        let shape = |text: &str| {
+            let text = format!("<w:txbxContent>{}</w:txbxContent>", p(text));
+            format!(
+                "<w:r><w:pict><v:shape xmlns:v=\"urn:v\"><v:textbox>{text}</v:textbox></v:shape></w:pict></w:r>"
+            )
+        };
+        let body = format!("<w:p>{}{}</w:p>", shape("one"), shape("two"));
+        let mut d = WordDoc::open(file(&body, &[])).unwrap();
+        let m = d.model().unwrap();
+        let shown = &m["doc"]["content"][0]["content"];
+        let label = |i: usize| shown[i]["attrs"]["label"].as_str().unwrap();
+        assert_eq!((label(0), label(1)), ("one ", "two "));
+        let x = part(&d.save(&m["doc"]).unwrap(), "word/document.xml");
+        assert!(x.contains(&body), "{x}");
     }
 
     #[test]

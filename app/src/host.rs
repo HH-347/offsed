@@ -66,6 +66,32 @@ pub struct Clip {
     pub html: String,
     /// A picture, as a PNG file
     pub image: Option<Vec<u8>>,
+    /// The same to put there, instead of text
+    pub pixels: Option<Rc<Pixels>>,
+    /// By this what was put there is recognized as long as it is there (0: it is not)
+    pub token: u64,
+}
+
+/// A picture: its width and height, and red, green, blue and opacity of each point
+pub type Pixels = (u32, u32, Vec<u8>);
+
+/// What a clip as HTML has in it to be recognized
+pub fn mark(token: u64) -> String {
+    format!("offsed-{token}")
+}
+
+/// Goes up whenever something is put on the clipboard; 0 where that is not known.
+fn clipboard_changes() -> u32 {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetClipboardSequenceNumber() -> u32;
+        }
+        unsafe { GetClipboardSequenceNumber() }
+    }
+    #[cfg(not(windows))]
+    0
 }
 
 /// Says that the program cannot go on.
@@ -95,6 +121,8 @@ pub trait Host {
     fn pick_pictures(&mut self) -> Vec<PathBuf>;
     fn clip(&mut self) -> Clip;
     fn set_clip(&mut self, clip: &Clip);
+    /// The token of the clip that was put there last, if it is still there
+    fn own_clip(&mut self) -> Option<u64>;
     fn open_link(&mut self, link: &str);
     /// Prints sheets of these sizes (in points); `paint` draws each of them. Tells whether
     /// it was sent to a printer.
@@ -106,11 +134,13 @@ pub trait Host {
 pub struct Desktop {
     pub window: Option<Rc<winit::window::Window>>,
     clipboard: Option<arboard::Clipboard>,
+    /// What was put there with a token, and how often the clipboard had changed then
+    own: Option<(Clip, u32)>,
 }
 
 impl Desktop {
     pub fn new() -> Desktop {
-        Desktop { window: None, clipboard: arboard::Clipboard::new().ok() }
+        Desktop { window: None, clipboard: arboard::Clipboard::new().ok(), own: None }
     }
     fn dialog(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
@@ -156,11 +186,27 @@ impl Host for Desktop {
             image.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
             Some(png)
         });
-        Clip { text: c.get_text().unwrap_or_default(), html: c.get().html().unwrap_or_default(), image }
+        Clip { text: c.get_text().unwrap_or_default(), html: c.get().html().unwrap_or_default(), image, ..Clip::default() }
     }
     fn set_clip(&mut self, clip: &Clip) {
         let Some(c) = &mut self.clipboard else { return };
-        let _ = if clip.html.is_empty() { c.set_text(clip.text.clone()) } else { c.set_html(clip.html.clone(), Some(clip.text.clone())) };
+        let _ = match &clip.pixels {
+            Some(p) => c.set_image(arboard::ImageData { width: p.0 as usize, height: p.1 as usize, bytes: (&p.2[..]).into() }),
+            None if clip.html.is_empty() => c.set_text(clip.text.clone()),
+            None => c.set_html(clip.html.clone(), Some(clip.text.clone())),
+        };
+        self.own = (clip.token != 0).then(|| (clip.clone(), clipboard_changes()));
+    }
+    fn own_clip(&mut self) -> Option<u64> {
+        let (clip, changes) = self.own.as_ref()?;
+        let c = self.clipboard.as_mut()?;
+        // (a program that watches the clipboard can have put the same there again)
+        let there = *changes != 0 && *changes == clipboard_changes()
+            || match &clip.pixels {
+                Some(p) => c.get_image().is_ok_and(|i| (i.width, i.height) == (p.0 as usize, p.1 as usize) && i.bytes[..] == p.2[..]),
+                None => c.get().html().is_ok_and(|html| html.contains(&mark(clip.token))),
+            };
+        there.then_some(clip.token)
     }
     fn open_link(&mut self, link: &str) {
         // only what a browser or a mail program shows, never a program to run

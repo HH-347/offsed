@@ -180,7 +180,7 @@ fn takes_pictures_and_text_from_elsewhere() {
     d.computer.borrow_mut().clip = offsed_app::host::Clip { image: Some(png), ..Default::default() };
     d.key("Escape").key("Ctrl+V");
     assert_eq!(shapes(&mut d).len(), before + 2);
-    d.computer.borrow_mut().clip = offsed_app::host::Clip { text: "a b".into(), html: "<p>a <b>b</b></p><table><tr><td>c</td></tr></table>".into(), image: None };
+    d.computer.borrow_mut().clip = offsed_app::host::Clip { text: "a b".into(), html: "<p>a <b>b</b></p><table><tr><td>c</td></tr></table>".into(), ..Default::default() };
     d.key("Escape").key("Ctrl+V");
     let now = shapes(&mut d);
     let text = &now.last().unwrap()["text"]["doc"];
@@ -217,4 +217,131 @@ fn shows_the_slides() {
     assert!(!d.shell.app.full_screen());
     d.key("F5").key("Escape");
     assert!(!d.shell.app.full_screen());
+}
+
+/// The shapes of a slide in the file that would be saved
+fn shapes(d: &mut Driver, slide: usize) -> Vec<Value> {
+    saved(d).0["slides"][slide]["shapes"].as_array().unwrap().clone()
+}
+
+#[test]
+fn whole_shapes_are_copied() {
+    let f = folder("copies");
+    let mut png = Vec::new();
+    image::RgbImage::from_fn(300, 150, |x, _| image::Rgb([(x % 256) as u8, 90, 30])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    std::fs::write(f.join("a.png"), &png).unwrap();
+    let mut d = open(DECK);
+    // a picture that is cut can be put in again, on another slide too
+    d.computer.borrow_mut().pictures = vec![f.join("a.png")];
+    d.press("Picture").key("Ctrl+X");
+    assert_eq!(shapes(&mut d, 0).len(), 2);
+    assert!(d.computer.borrow().clip.pixels.as_ref().is_some_and(|p| (p.0, p.1) == (300, 150)));
+    d.key("Ctrl+V").key("Ctrl+V");
+    let now = shapes(&mut d, 0);
+    assert_eq!((now.len(), &now[2]["kind"], &now[3]["kind"]), (4, &Value::from("pic"), &Value::from("pic")));
+    // (the second one a little aside)
+    assert_eq!(now[2]["img"], now[3]["img"]);
+    assert_eq!(now[3]["x"].as_f64().unwrap() - now[2]["x"].as_f64().unwrap(), 14.0 * 12700.0);
+    d.key("Ctrl+Z").key("Ctrl+Z").key("Ctrl+Z");
+    assert_eq!(shapes(&mut d, 0).len(), 3);
+    // a shape of the file goes with all it is, also after it was changed here
+    d.click(640.0, 175.0).key("ArrowRight").key("Ctrl+B").key("Ctrl+C");
+    assert_eq!(d.computer.borrow().clip.text.trim(), "ACME Quarterly Review");
+    d.key("Escape").key("Ctrl+D").key("Ctrl+V");
+    let (first, copy) = (shapes(&mut d, 1)[0].clone(), shapes(&mut d, 1).pop().unwrap());
+    assert_eq!(text_of(&copy["text"]["doc"]), "ACME Quarterly Review");
+    assert!(copy["ph"].is_null() && !first["ph"].is_null());
+    for k in ["w", "h", "fill"] {
+        assert_eq!(copy[k], first[k], "{k}");
+    }
+    let look = |s: &Value| s["text"]["doc"]["content"][0]["attrs"]["look"].clone();
+    assert_eq!(look(&copy), look(&first));
+    let bold = |s: &Value| s["text"]["doc"]["content"][0]["content"][0]["marks"].as_array().unwrap().iter().any(|m| m["type"] == "bold");
+    assert!(bold(&copy) && bold(&first));
+    // beside itself
+    let before = shapes(&mut d, 1).len();
+    d.key("Ctrl+D");
+    assert_eq!(shapes(&mut d, 1).len(), before + 1);
+    // what was copied elsewhere since then is pasted, not the shape
+    d.computer.borrow_mut().clip = offsed_app::host::Clip { text: "words".into(), ..Default::default() };
+    d.key("Escape").key("Ctrl+V");
+    assert_eq!(text_of(&shapes(&mut d, 1).last().unwrap()["text"]["doc"]), "words");
+}
+
+#[test]
+fn shapes_and_slides_go_into_other_files() {
+    let mut d = open(DECK);
+    d.click(640.0, 175.0).key("Ctrl+C").key("Escape");
+    let clip = d.computer.borrow().clip.clone();
+    let mut other = blank();
+    other.computer.borrow_mut().clip = clip;
+    other.key("Ctrl+V");
+    let copy = shapes(&mut other, 0).pop().unwrap();
+    assert_eq!(text_of(&copy["text"]["doc"]), "ACME Quarterly Review");
+    // a whole slide: click on it in the list
+    d.click(110.0, 85.0).key("Ctrl+C");
+    let clip = d.computer.borrow().clip.clone();
+    assert!(clip.text.contains("12 countries"), "{}", clip.text);
+    other.computer.borrow_mut().clip = clip;
+    other.key("Escape").key("Escape").key("Ctrl+V");
+    let (m, _) = saved(&mut other);
+    assert_eq!(m["slides"].as_array().unwrap().len(), 2);
+    assert_eq!((shape_text(&m, 1, 0), m["slides"][1]["shapes"].as_array().unwrap().len()), ("ACME Quarterly Review".into(), 2));
+    assert!(m["slides"][1]["shapes"][0]["ph"].is_null());
+    // and in its own file
+    d.key("Ctrl+V");
+    let (m, _) = saved(&mut d);
+    assert_eq!(m["slides"].as_array().unwrap().len(), 2);
+    assert_eq!((shape_text(&m, 1, 0), &m["slides"][1]["shapes"][0]["ph"]), ("ACME Quarterly Review".into(), &m["slides"][0]["shapes"][0]["ph"]));
+}
+
+#[test]
+fn delete_in_the_list_deletes_the_slide() {
+    let mut d = open(DECK);
+    let count = |d: &mut Driver| saved(d).0["slides"].as_array().unwrap().len();
+    d.key("Ctrl+D").key("Ctrl+D");
+    // nothing is selected on the slide: nothing is deleted
+    d.click(1100.0, 760.0).key("Delete");
+    assert_eq!(count(&mut d), 3);
+    d.click(110.0, 170.0).key("Delete");
+    assert_eq!((count(&mut d), d.shell.app.notes.last()), (2, Some("Deleted. Press Ctrl+Z to undo.")));
+    d.key("Ctrl+Z");
+    assert_eq!(count(&mut d), 3);
+    // cut, and put somewhere else
+    d.click(110.0, 170.0).key("Ctrl+X");
+    assert_eq!(count(&mut d), 2);
+    d.key("Ctrl+V");
+    assert_eq!(count(&mut d), 3);
+    // a shape that is selected goes, and pressing the key once more does no more harm
+    d.click(640.0, 175.0).key("Delete").key("Delete");
+    assert_eq!(count(&mut d), 3);
+}
+
+#[test]
+fn tab_changes_the_level() {
+    let mut d = open(DECK);
+    let of = |d: &mut Driver, i: usize| {
+        let p = shapes(d, 0)[1]["text"]["doc"]["content"][i].clone();
+        let text = p["content"].as_array().unwrap().iter().filter_map(|r| r["text"].as_str()).collect::<String>();
+        (p["attrs"]["lvl"].as_u64().unwrap(), p["attrs"]["look"]["left"].as_f64().unwrap(), text)
+    };
+    let first = of(&mut d, 1);
+    // at the beginning of a line it goes in, elsewhere a tab is typed
+    d.click(700.0, 550.0).click(700.0, 550.0).key("Ctrl+Home").key("ArrowDown").key("Tab");
+    let second = of(&mut d, 1);
+    assert!(second.0 == first.0 + 1 && second.1 > first.1 && second.2 == first.2, "{second:?}");
+    d.key("ArrowRight").key("Tab");
+    assert_eq!((of(&mut d, 1).0, of(&mut d, 1).2), (1, "A\tCME is now in 12 countries".into()));
+    d.key("Ctrl+Z").key("Shift+Tab");
+    assert_eq!(of(&mut d, 1), first);
+    // several lines at once, and back in one step
+    d.key("Ctrl+A").key("Tab");
+    assert_eq!((of(&mut d, 0).0, of(&mut d, 1).0, of(&mut d, 2).0), (1, 1, 1));
+    d.key("Ctrl+Z");
+    assert_eq!((of(&mut d, 0).0, of(&mut d, 1).0, of(&mut d, 2).0), (0, 0, 0));
+    // in a new box
+    d.key("Escape").key("Escape").press("Text box").text("one").key("Enter").key("Tab").text("two").key("Escape");
+    let s = shapes(&mut d, 0).pop().unwrap();
+    let left = |i: usize| s["text"]["doc"]["content"][i]["attrs"]["look"]["left"].as_f64().unwrap_or(0.0);
+    assert!(left(0) == 0.0 && left(1) > 0.0, "{s}");
 }

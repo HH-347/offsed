@@ -301,6 +301,76 @@ fn somebody_uses_it() {
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
+/// Shapes, pictures and whole slides go over the clipboard of Windows and come back, and what
+/// other programs put there comes in.
+#[test]
+#[ignore = "it takes the keyboard, the mouse and the clipboard"]
+fn shapes_are_copied() {
+    const COPY: u16 = b'C' as u16;
+    const CUT: u16 = b'X' as u16;
+    const PASTE: u16 = b'V' as u16;
+    let keys = |code| {
+        press(&[VK_CONTROL], code);
+        sleep(300);
+    };
+    let file = example("deck.pptx");
+    // how many slides there are, and shapes and pictures on them
+    let count = || {
+        let package = offsed::Package::open(&file).unwrap();
+        let slides: Vec<_> = (1..9).filter_map(|n| package.read(&format!("ppt/slides/slide{n}.xml")).ok()).map(|x| String::from_utf8(x).unwrap()).collect();
+        let all = slides.concat();
+        (slides.len(), all.matches("</p:sp>").count(), all.matches("</p:pic>").count())
+    };
+    let elsewhere = || arboard::Clipboard::new().unwrap();
+    let (slides, shapes, _) = count();
+    let mut p = Program::start(Some(&file));
+    let (x, y) = p.middle();
+    click(x, y);
+    keys(COPY);
+    keys(PASTE);
+    picture("copied-shape");
+    p.save();
+    assert_eq!(count(), (slides, shapes + 1, 0));
+
+    elsewhere().set_image(arboard::ImageData { width: 40, height: 30, bytes: [200, 60, 30, 255].repeat(1200).into() }).unwrap();
+    keys(PASTE);
+    p.save();
+    assert_eq!(count(), (slides, shapes + 1, 1));
+    keys(CUT);
+    p.save();
+    assert_eq!(count(), (slides, shapes + 1, 0));
+    let there = elsewhere().get_image().unwrap();
+    assert_eq!((there.width, there.height, &there.bytes[..4]), (40, 30, &[200, 60, 30, 255][..]));
+    keys(PASTE);
+    picture("copied-picture");
+    p.save();
+    assert_eq!(count(), (slides, shapes + 1, 1));
+
+    // the last thing that was copied is somewhere else now
+    elsewhere().set_text("from elsewhere").unwrap();
+    keys(PASTE);
+    press(&[], VK_ESCAPE);
+    p.save();
+    assert_eq!(count(), (slides, shapes + 2, 1));
+    assert!(texts(&file).iter().any(|t| t == "from elsewhere"), "{:?}", texts(&file));
+
+    // a slide, clicked in the list
+    let mut r: RECT = unsafe { std::mem::zeroed() };
+    unsafe { GetWindowRect(p.window, &mut r) };
+    click(r.left + 117, r.top + 156);
+    keys(COPY);
+    keys(PASTE);
+    picture("copied-slide");
+    p.save();
+    assert_eq!(count(), (slides + 1, 2 * (shapes + 2), 2));
+    press(&[], VK_DELETE);
+    p.save();
+    assert_eq!(count(), (slides, shapes + 2, 1));
+    p.close();
+    p.ends();
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
 /// With the Pinyin keyboard of Windows, which has to be installed:
 ///     Add-WindowsCapability -Online -Name Language.Basic~~~zh-CN~0.0.1.0
 ///     Set-WinUserLanguageList zh-CN, en-US -Force

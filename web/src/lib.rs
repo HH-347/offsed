@@ -287,6 +287,12 @@ pub fn set_control(xml: &str, value: &str) -> Result<String, JsError> {
     Ok(new.to_string())
 }
 
+/// A shape that was copied from a slide, with everything it needs.
+#[wasm_bindgen]
+pub struct Piece {
+    piece: offsed::pptx::Piece,
+}
+
 /// A PowerPoint file being edited.
 #[wasm_bindgen]
 pub struct SlideEditor {
@@ -333,6 +339,35 @@ impl SlideEditor {
 
     pub fn duplicate_slide(&mut self, key: &str) -> Result<String, JsError> {
         self.doc.duplicate_slide(key).map_err(err)
+    }
+
+    /// Takes a shape out of a slide, by its number, to put it on another one.
+    pub fn copy_shape(&self, slide: &str, n: usize) -> Option<Piece> {
+        let piece = self.doc.copy_shape(slide, n)?;
+        Some(Piece { piece })
+    }
+
+    /// The same for one that is a copy itself.
+    pub fn copy_piece(&self, key: &str) -> Option<Piece> {
+        let piece = self.doc.copy_piece(key)?;
+        Some(Piece { piece })
+    }
+
+    /// Makes it known here; returns the `piece` by which a shape is drawn and saved.
+    pub fn add_piece(&mut self, piece: &Piece) -> String {
+        self.doc.add_piece(&piece.piece).0
+    }
+
+    /// How a piece looks on a slide with this layout, as JSON (`null` if it is not known).
+    pub fn piece_model(&self, key: &str, layout: &str) -> String {
+        serde_json::json!(self.doc.piece_model(key, layout)).to_string()
+    }
+
+    /// The attributes of a paragraph at another level, as JSON: see `PptDoc::at_level`.
+    pub fn at_level(&self, place: &str, attrs: &str, level: usize) -> Result<String, JsError> {
+        let read = |s| serde_json::from_str(s).map_err(|e| JsError::new(&format!("{e}")));
+        let new = self.doc.at_level(&read(place)?, &read(attrs)?, level);
+        Ok(serde_json::json!(new).to_string())
     }
 
     pub fn save(&mut self, edit: &str) -> Result<Vec<u8>, JsError> {

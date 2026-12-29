@@ -71,6 +71,13 @@ const DASH = { dash: '4 3', sysDash: '3 1', lgDash: '8 3', dot: '1 3', sysDot: '
 const ENDS = { diamond: 'M0,5L5,0L10,5L5,10z', oval: 'M0,5a5,5 0 1,0 10,0a5,5 0 1,0 -10,0', arrow: 'M1,1L9,5L1,9' };
 const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined); // names come from the file
 let arrows = 0;
+let decks = 0;
+// What was copied last from a slide: shapes with everything they need, or a whole slide.
+// The clipboard says by its token whether that is what is on it.
+let copied = null;
+const TOKEN = /data-offsed-copy="([\w-]+)"/;
+// what a level of the outline decides about a paragraph
+const LEVEL = { css: null, lvl: null, bullet: null, auto: null, ppr: '', end: null, typed: null, align: null };
 const isEmptyText = (doc) => !doc.content?.some((p) => p.content?.length);
 
 export class Deck {
@@ -87,12 +94,16 @@ export class Deck {
     this.future = [];
     this.dirty = false;
     this.version = 0; // grows with every change
+    this.id = (decks += 1);
+    this.inList = false; // the list of slides was clicked last: keys are for the slide
     this.root = root;
     this.build();
     this.renderThumbs();
     this.go(0);
     this.onKey = (e) => this.key(e);
     document.addEventListener('keydown', this.onKey);
+    this.onClip = (e) => this.clipboard(e);
+    for (const k of ['copy', 'cut', 'paste']) document.addEventListener(k, this.onClip, true);
     this.onResize = () => this.fit();
     window.addEventListener('resize', this.onResize);
   }
@@ -100,6 +111,7 @@ export class Deck {
   destroy() {
     this.stopEdit();
     document.removeEventListener('keydown', this.onKey);
+    for (const k of ['copy', 'cut', 'paste']) document.removeEventListener(k, this.onClip, true);
     window.removeEventListener('resize', this.onResize);
     for (const u of this.urls.values()) if (u) URL.revokeObjectURL(u);
     try { this.ed.free(); } catch { /* already freed */ }
@@ -365,7 +377,7 @@ export class Deck {
     const body = this.bodyEl(tx);
     if (path != null && sh.ph && isEmptyText(tx.doc)) {
       body.classList.add('ph-empty');
-      body.dataset.hint = /title/i.test(sh.ph) ? t('addTitle') : t('addText');
+      body.dataset.hint = t({ title: 'addTitle', ctrTitle: 'addTitle', subTitle: 'addSubtitle' }[sh.ph] || 'addText');
     }
     box.append(body);
     return box;
@@ -398,7 +410,7 @@ export class Deck {
       const mini = h('div', { class: 'slide' });
       this.drawSlide(mini, s, false);
       mini.style.zoom = 150 / this.W;
-      const btn = h('button', { class: `thumb${i === this.cur ? ' on' : ''}${s.hidden ? ' hidden-slide' : ''}`, type: 'button', 'aria-label': t('slideN', i + 1), onclick: () => this.go(i) },
+      const btn = h('button', { class: `thumb${i === this.cur ? ' on' : ''}${s.hidden ? ' hidden-slide' : ''}`, type: 'button', 'aria-label': t('slideN', i + 1), onclick: () => { this.go(i); this.inList = true; } },
         h('span', { class: 'thumb-n' }, i + 1), h('div', { class: 'thumb-box', style: { width: '150px', height: `${(150 * this.H) / this.W}px` } }, mini));
       return btn;
     }));
@@ -453,6 +465,7 @@ export class Deck {
   }
 
   down(e) {
+    this.inList = false;
     const shapeEl = e.target.closest('.shp.own');
     const at = shapeEl ? this.pathAt(shapeEl, e.target) : null;
     if (this.editing && shapeEl && Number(shapeEl.dataset.i) === this.editing.i && at != null) {
@@ -573,13 +586,37 @@ export class Deck {
       return true;
     };
     const inTable = /(^|\/)c/.test(path);
+    // (Chrome does not go to a line that begins with a bullet)
+    const edge = (to) => (s, d) => { if (d) d(s.tr.setSelection(to(s.doc)).scrollIntoView()); return true; };
+    // Tab at the beginning of a line takes it one level down in the outline, Shift+Tab up
+    // again. Within a line it is a tab.
+    const level = (step) => (s, d) => {
+      const { $from, $to } = s.selection;
+      const part = $from.parentOffset > 0 || ($to.parentOffset > 0 && $to.parentOffset < $to.parent.content.size);
+      if (step > 0 && $from.sameParent($to) && part) {
+        if (d) d(s.tr.insertText('\t').scrollIntoView());
+        return true;
+      }
+      const { tr } = s;
+      s.doc.nodesBetween($from.pos, $to.pos, (n, pos) => {
+        if (n.type !== schema.nodes.paragraph) return true;
+        const place = { slide: this.slide.key, n: sh.n, piece: sh.piece, path, empty: !n.content.size };
+        const to = Math.max(0, Math.min(8, (n.attrs.lvl || 0) + step));
+        const attrs = JSON.parse(this.ed.at_level(JSON.stringify(place), JSON.stringify(n.attrs), to));
+        if (attrs) tr.setNodeMarkup(pos, null, { ...n.attrs, ...LEVEL, ...attrs });
+        return false;
+      });
+      if (d && tr.docChanged) d(tr);
+      return true;
+    };
     const view = new EditorView({ mount: body }, {
       state: EditorState.create({
         doc,
         plugins: [
           keymap({
             Enter: enter, 'Shift-Enter': put(schema.nodes.hard_break),
-            Tab: inTable ? cell(1) : (s, d) => { if (d) d(s.tr.insertText('\t').scrollIntoView()); return true; }, ...(inTable ? { 'Shift-Tab': cell(-1) } : {}),
+            Tab: inTable ? cell(1) : level(1), 'Shift-Tab': inTable ? cell(-1) : level(-1),
+            'Mod-Home': edge(TextSelection.atStart), 'Mod-End': edge(TextSelection.atEnd),
             'Mod-z': undo, 'Mod-y': redo, 'Mod-Shift-z': redo,
             'Mod-b': C.toggleOnOff('bold'), 'Mod-i': C.toggleOnOff('italic'), 'Mod-u': C.toggleUnderline(),
             'Mod-e': C.setAlign('center'), 'Mod-l': C.setAlign('left'), 'Mod-r': C.setAlign('right'),
@@ -823,6 +860,160 @@ export class Deck {
     this.refreshThumb();
   }
 
+  // ------------------------------------------------------------ copying
+
+  // While no text is being edited, whole shapes are copied, or the slide that was clicked in
+  // the list.
+  clipboard(e) {
+    if (!this.root.isConnected || !e.clipboardData || document.querySelector('.scrim, .show')) return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+    if (e.type !== 'paste') {
+      if (!this.editing) this.copy(e);
+      return;
+    }
+    const data = e.clipboardData;
+    const html = data.getData('text/html');
+    const text = data.getData('text/plain');
+    const picture = !text.trim() && [...data.files].find((f) => IMG_EXT[f.type]);
+    const own = copied && TOKEN.exec(html)?.[1] === copied.token;
+    if (this.editing && !own && !picture) return;
+    if (!own && !picture && !text.trim()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (own) this.pasteOwn();
+    else if (picture) this.addImage(picture);
+    else {
+      this.addTextBox();
+      const view = this.editing?.view;
+      if (view && !(html && view.pasteHTML(html))) view.pasteText(text);
+    }
+  }
+
+  // A shape with everything it needs to be put on another slide, also of another file.
+  take(sh) {
+    const piece = sh.piece ? this.ed.copy_piece(sh.piece) : sh.new ? null : this.ed.copy_shape(this.slide.key, sh.n);
+    if (!piece && !sh.new) return null;
+    const picture = sh.new && sh.img ? { bytes: this.ed.media(sh.img), ext: sh.img.split('.').pop() } : null;
+    return { sh: clone(sh), piece, picture };
+  }
+
+  copy(e) {
+    if (!this.slide || (this.sel < 0 && !this.inList)) return;
+    const one = this.slide.shapes[this.sel];
+    const shapes = (one ? [one] : this.slide.shapes).map((sh) => this.take(sh)).filter(Boolean);
+    if (one && !shapes.length) return;
+    e.preventDefault();
+    copied?.shapes.forEach((s) => s.piece?.free());
+    copied = {
+      token: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      from: this.id, size: this.m.size, shapes,
+      slide: one ? null : clone(this.slide), layout: this.layouts[this.slide.layout]?.name,
+    };
+    // other programs get the text, or the picture
+    const html = h('div', {}, h('span', { 'data-offsed-copy': copied.token }));
+    const lines = [];
+    for (const { sh } of shapes) {
+      for (const { holder } of textsOf(sh)) {
+        const doc = schema.nodeFromJSON(holder.text.doc);
+        if (!doc.textContent) continue;
+        html.append(clipboardSerializer.serializeFragment(doc.content));
+        lines.push(doc.textBetween(0, doc.content.size, '\n', '\n'));
+      }
+    }
+    const img = one?.kind === 'pic' && !lines.length && this.ed.media(one.img);
+    if (img && img.length < 3e6 && SHOWS.test(this.ed.media_type(one.img))) {
+      let bytes = '';
+      for (let i = 0; i < img.length; i += 8192) bytes += String.fromCharCode(...img.subarray(i, i + 8192));
+      html.append(h('img', { src: `data:${this.ed.media_type(one.img)};base64,${btoa(bytes)}` }));
+    }
+    e.clipboardData.setData('text/html', html.innerHTML);
+    e.clipboardData.setData('text/plain', lines.join('\n'));
+    if (e.type === 'cut') {
+      if (one) this.deleteShape();
+      else this.removeSlide();
+    }
+  }
+
+  // The shape as one of this file, for a slide with this layout.
+  settle({ sh, piece, picture }, layout) {
+    let s = clone(sh);
+    const elsewhere = copied.from !== this.id;
+    if (piece) {
+      const key = this.ed.add_piece(piece);
+      // in another file it takes on the colours and fonts of that one
+      const own = (elsewhere || s.ph) && JSON.parse(this.ed.piece_model(key, layout));
+      if (own) {
+        for (const { path, holder } of textsOf(s)) {
+          const to = holder.textChanged && textAt(own, path);
+          if (to) Object.assign(to, { textChanged: true, text: { ...to.text, doc: holder.text.doc } });
+        }
+        if (own.table) {
+          own.table.cols = s.table.cols;
+          own.table.rows.forEach((r, i) => { r.h = s.table.rows[i].h; });
+        }
+        s = Object.assign(own, { x: s.x, y: s.y, w: s.w, h: s.h });
+      }
+      Object.assign(s, { piece: key, moved: true });
+      delete s.n;
+    } else if (elsewhere && picture) {
+      s.img = this.ed.add_image(picture.bytes, picture.ext);
+    }
+    delete s.ph;
+    if (elsewhere) { // slides of another size
+      s.x += Math.round((this.m.size.cx - copied.size.cx) / 2);
+      s.y += Math.round((this.m.size.cy - copied.size.cy) / 2);
+    }
+    return s;
+  }
+
+  // Puts a shape on the slide, a little aside if there is one at the same place already.
+  put(shape) {
+    const s = this.settle(shape, this.slide.layout);
+    const near = (a, b) => Math.abs(a - b) < 12700;
+    while (this.slide.shapes.some((o) => near(o.x, s.x) && near(o.y, s.y))) { s.x += 14 * 12700; s.y += 14 * 12700; }
+    this.remember();
+    this.slide.shapes.push(s);
+    this.sel = this.slide.shapes.length - 1;
+    this.touched();
+    this.draw();
+    this.refreshThumb();
+  }
+
+  pasteOwn() {
+    this.stopEdit();
+    if (!copied.slide) {
+      if (this.slide) for (const s of copied.shapes) this.put(s);
+      return;
+    }
+    let slide = clone(copied.slide);
+    if (copied.from === this.id) {
+      slide.key = this.ed.duplicate_slide(slide.key);
+    } else {
+      // a slide with the layout of the same name, or without any, and all the shapes
+      const named = (name) => this.m.layouts.find((l) => l.name === name);
+      const { key } = named(copied.layout) || named('Blank') || this.m.layouts[0];
+      const { hidden } = slide;
+      slide = { ...JSON.parse(this.ed.new_slide(key)), hidden };
+      slide.shapes = copied.shapes.map((s) => this.settle(s, key));
+    }
+    this.remember();
+    this.m.slides.splice(this.cur + 1, 0, slide);
+    this.renderThumbs();
+    this.go(this.cur + 1);
+    this.inList = true;
+    this.touched();
+  }
+
+  // A copy of the shape that is selected beside it, without the clipboard.
+  double() {
+    const was = copied;
+    const taken = this.take(this.slide.shapes[this.sel]);
+    copied = { from: this.id, size: this.m.size };
+    if (taken) this.put(taken);
+    taken?.piece?.free();
+    copied = was;
+  }
+
   // ------------------------------------------------------------ keys
 
   key(e) {
@@ -835,6 +1026,7 @@ export class Deck {
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
     if (e.key === 'F5') { e.preventDefault(); this.present(); return; }
+    if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); if (this.sel >= 0) this.double(); else this.duplicate(); return; }
     if (this.sel >= 0) {
       const sh = this.slide.shapes[this.sel];
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.deleteShape(); return; }
@@ -854,6 +1046,7 @@ export class Deck {
       }
       return;
     }
+    if (this.inList && ['Delete', 'Backspace'].includes(e.key)) { e.preventDefault(); this.removeSlide(); return; }
     if (['PageDown', 'ArrowDown', 'ArrowRight'].includes(e.key)) { e.preventDefault(); this.go(this.cur + 1); }
     if (['PageUp', 'ArrowUp', 'ArrowLeft'].includes(e.key)) { e.preventDefault(); this.go(this.cur - 1); }
   }
@@ -877,7 +1070,7 @@ export class Deck {
       window.removeEventListener('resize', draw);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       show.remove();
-      this.go(order[at]);
+      this.go(order[Math.min(at, order.length - 1)]);
     };
     const next = (d) => {
       at += d;
@@ -942,7 +1135,7 @@ export class Deck {
         hidden: !!s.hidden,
         shapes: s.shapes.map((sh) => (sh.new
           ? { new: true, kind: sh.kind === 'pic' ? 'pic' : 'text', x: sh.x, y: sh.y, w: sh.w, h: sh.h, img: sh.img, doc: sh.text?.doc }
-          : { n: sh.n, moved: !!sh.moved, x: sh.x, y: sh.y, w: sh.w, h: sh.h, texts: textsOf(sh).filter((x) => x.holder.textChanged).map((x) => ({ path: x.path, doc: x.holder.text.doc })) })),
+          : { n: sh.n, piece: sh.piece, moved: !!sh.moved, x: sh.x, y: sh.y, w: sh.w, h: sh.h, texts: textsOf(sh).filter((x) => x.holder.textChanged).map((x) => ({ path: x.path, doc: x.holder.text.doc })) })),
       })),
     };
   }

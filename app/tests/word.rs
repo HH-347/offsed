@@ -145,7 +145,7 @@ fn selects_copies_and_pastes() {
     d.key("Ctrl+V");
     assert_eq!(text(&mut d), "first line\nsecond line\nthird line");
     // from a web page
-    d.computer.borrow_mut().clip = Clip { text: "Big\na\nb".into(), html: "<h2>Big</h2><ul><li>a</li><li><b>b</b></li></ul>".into(), image: None };
+    d.computer.borrow_mut().clip = Clip { text: "Big\na\nb".into(), html: "<h2>Big</h2><ul><li>a</li><li><b>b</b></li></ul>".into(), ..Default::default() };
     d.key("Ctrl+End").key("Enter").key("Ctrl+V");
     let m = saved(&mut d);
     let last = &m["doc"]["content"][5];

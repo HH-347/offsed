@@ -44,7 +44,7 @@ pub fn copy(fragment: Fragment, document: u64, dress: &dyn Dress, media: html::M
     text.retain(|c| c != OBJECT);
     let html = html::write(&fragment.blocks, dress, media);
     COPIED.with(|c| *c.borrow_mut() = Some(Copied { text: text.clone(), fragment, document, with }));
-    Clip { text: if cfg!(windows) { text.replace('\n', "\r\n") } else { text }, html, image: None }
+    Clip { text: if cfg!(windows) { text.replace('\n', "\r\n") } else { text }, html, ..Clip::default() }
 }
 
 /// What came with the text that was copied last
