@@ -269,6 +269,26 @@ index 62cc23e..5b8b9e6 100644
 +regex = { version = "1.0", optional = true }
  
  
+diff --git a/base/build.rs b/base/build.rs
+index 2f03a4c..8c6caa0 100644
+--- a/base/build.rs
++++ b/base/build.rs
+@@ -11,8 +11,13 @@ fn run_git(args: &[&str]) -> Option<String> {
+ }
+ 
+ fn main() {
+-    println!("cargo:rerun-if-changed=.git/HEAD");
+-    println!("cargo:rerun-if-changed=.git/refs");
++    // (cargo builds everything again each time if one of these is not there)
++    println!("cargo:rerun-if-changed=build.rs");
++    for path in ["../.git/HEAD", "../.git/refs"] {
++        if std::path::Path::new(path).exists() {
++            println!("cargo:rerun-if-changed={path}");
++        }
++    }
+ 
+     // Prefer exact tag
+     let version = run_git(&["describe", "--tags", "--exact-match"])
 diff --git a/base/src/actions.rs b/base/src/actions.rs
 index 1666e39..51547d5 100644
 --- a/base/src/actions.rs

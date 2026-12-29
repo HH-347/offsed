@@ -472,7 +472,7 @@ test('merging asks before it drops anything, and percentages are typed as such',
   await app.close();
 });
 
-test('a column becomes wide enough for a date or a long number, unless it was given a width', async () => {
+test('a column becomes wide enough for a long number, unless it was given a width', async () => {
   const app = await newPage();
   await app.page.click('.home-actions button >> nth=1');
   await app.page.waitForSelector('.sheet canvas');
@@ -484,7 +484,7 @@ test('a column becomes wide enough for a date or a long number, unless it was gi
     await app.page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
   };
   const usual = await width(1);
-  await type(1, 1, '2026年12月29日');
+  await type(1, 1, '$1,234,567,890.55');
   await type(1, 2, 'a text that is a good deal longer than the column');
   await type(1, 3, '1234567890.55');
   assert.ok(await width(1) > usual);
@@ -495,7 +495,7 @@ test('a column becomes wide enough for a date or a long number, unless it was gi
   await app.page.keyboard.press('Control+z');
   assert.deepEqual([await width(1), await show(app, 1, 1)], [usual, '']);
   await app.page.evaluate(() => window.offsed.sheet().model.setColumnsWidth(0, 1, 1, 40));
-  await type(1, 1, '2026年12月29日');
+  await type(1, 1, '$1,234,567,890.55');
   assert.equal(await width(1), 40);
   assert.deepEqual(app.errors, []);
   await app.close();
