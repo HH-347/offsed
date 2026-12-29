@@ -156,7 +156,7 @@ body.dragging .home-drop { border-color: var(--accent); color: var(--accent); ba
 .tx-body p[data-bu]:not(:empty)::before { content: attr(data-bu); display: inline-block; min-width: var(--ind, 1.1em); text-indent: 0; white-space: pre; color: var(--bu, var(--first, inherit)); font-size: calc(var(--bsize, 1em) * var(--bs, 1)); }
 .tx-body p:first-child { padding-top: 0 !important; }
 .tx-body .hlink, .tx-body .hlink * { color: var(--link, #0563c1) !important; text-decoration: underline; }
-.tx-body.ph-empty::before { content: attr(data-hint); color: #9aa5b0; font: 20pt var(--ui-font); }
+.tx-body.ph-empty::before { content: attr(data-hint); display: block; text-align: var(--side); color: #9aa5b0; font: 20pt var(--ui-font); }
 .shp.own { cursor: default; }
 .shp.own.sel { outline: 1.5px solid #0b6b8a; outline-offset: 1px; cursor: move; }
 .shp.own.editing { outline: 1.5px dashed #0b6b8a; cursor: text; }

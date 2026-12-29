@@ -366,18 +366,17 @@ export class Deck {
     const tx = sh.text;
     const [l, tp, r, b] = (tx.inset || [91440, 45720, 91440, 45720]).map((v) => `${v / PX}px`);
     const box = h('div', { class: `tx a-${tx.anchor || 't'}${tx.wrap === false ? ' nowrap' : ''}`, 'data-path': path });
-    if (tx.wrap === false) {
-      // text wider than its shape runs over on the side it is not aligned to
-      const p = tx.doc.content?.[0]?.attrs || {};
-      const to = p.align || /text-align:(\w+)/.exec(p.css || '')?.[1];
-      box.style.alignItems = { center: 'center', right: 'flex-end' }[to] || 'flex-start';
-    }
+    const first = tx.doc.content?.[0]?.attrs || {};
+    const side = first.align || /text-align:(\w+)/.exec(first.css || '')?.[1];
+    // text wider than its shape runs over on the side it is not aligned to
+    if (tx.wrap === false) box.style.alignItems = { center: 'center', right: 'flex-end' }[side] || 'flex-start';
     box.style.padding = `${tp} ${r} ${b} ${l}`;
     this.turn(box, tx.vert);
     const body = this.bodyEl(tx);
     if (path != null && sh.ph && isEmptyText(tx.doc)) {
       body.classList.add('ph-empty');
       body.dataset.hint = t({ title: 'addTitle', ctrTitle: 'addTitle', subTitle: 'addSubtitle' }[sh.ph] || 'addText');
+      if (side) body.style.setProperty('--side', side);
     }
     box.append(body);
     return box;
