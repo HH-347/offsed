@@ -291,29 +291,28 @@ pub fn side_of(style: &Style, kind: i32) -> parley::Alignment {
 /// A number that has to be shorter: with fewer decimals if it has no format of its own,
 /// otherwise a row of `#`, since part of a number would look like another number
 pub fn shorter_number(text: &str, general: bool, fits: &mut dyn FnMut(&str) -> bool) -> String {
-    if general {
-        if let (Some(point), Ok(value)) = (text.find('.'), text.parse::<f64>()) {
+    // (zeros at the end of the decimals say nothing)
+    let plain = |s: &str| {
+        let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.') } else { s };
+        if s == "-0" { "0".to_string() } else { s.to_string() }
+    };
+    if let (true, Ok(value)) = (general, text.parse::<f64>()) {
+        if let Some(point) = text.find('.').filter(|_| !text.contains('E')) {
             for decimals in (0..text.len() - point - 1).rev() {
-                let s = format!("{value:.decimals$}");
+                let s = plain(&format!("{value:.decimals$}"));
                 if fits(&s) {
                     return s;
                 }
             }
         }
-        if let Ok(value) = text.parse::<f64>() {
-            for decimals in (0..6).rev() {
-                let s = format!("{value:.decimals$E}");
-                // 1E5 is written 1E+05
-                let s = match s.split_once('E') {
-                    Some((a, b)) => match b.strip_prefix('-') {
-                        Some(b) => format!("{a}E-{b:0>2}"),
-                        None => format!("{a}E+{b:0>2}"),
-                    },
-                    None => s,
-                };
-                if fits(&s) {
-                    return s;
-                }
+        for decimals in (0..6).rev() {
+            let s = format!("{value:.decimals$E}");
+            let (digits, power) = s.split_once('E').unwrap_or((&s, "0"));
+            // 1E5 is written 1E+05
+            let (sign, power) = power.strip_prefix('-').map_or(('+', power), |p| ('-', p));
+            let s = format!("{}E{sign}{power:0>2}", plain(digits));
+            if fits(&s) {
+                return s;
             }
         }
     }
@@ -955,6 +954,11 @@ mod tests {
         let to = |n: usize| move |s: &str| s.len() <= n;
         assert_eq!(shorter_number("3.14159265", true, &mut to(4)), "3.14");
         assert_eq!(shorter_number("123456789", true, &mut to(7)), "1.2E+08");
+        assert_eq!(shorter_number("13800138000", true, &mut to(9)), "1.38E+10");
+        assert_eq!(shorter_number("0.000012", true, &mut to(7)), "0.00001");
+        assert_eq!(shorter_number("1.2345678E-15", true, &mut to(8)), "1.23E-15");
+        assert_eq!(shorter_number("2.99999", true, &mut to(6)), "3");
+        assert_eq!(shorter_number("-0.0001", true, &mut to(3)), "0");
         assert_eq!(shorter_number("2026-12-28", false, &mut to(4)), "####");
         assert_eq!(shorter_number("12345.6", true, &mut to(1)), "#");
     }

@@ -125,6 +125,7 @@ words! {
     cannot_open: "“{}”不是 Word、Excel 或 PowerPoint 文件。", "“{}” is not a Word, Excel or PowerPoint file.";
     bad_cell: "单元格里的内容存不进去：{}", "The cell can't take this: {}";
     part_of_array: "数组公式的单元格要一起改：请先选中它的全部单元格。", "The cells of an array formula can only be changed together. Select all of them first.";
+    filter_in_the_way: "筛选把中间的几行藏起来了。请先取消筛选，再合并。", "A filter hides rows between them. Switch it off before you merge.";
     merged_in_the_way: "这里有合并的单元格，请先取消合并。", "Merged cells are in the way. Split them first.";
     no_room: "下面或右边的位置不够，放不下。", "There isn't enough room below or to the right.";
     sheet_exists: "已经有同名的工作表了。", "There is a sheet with this name already.";
@@ -164,6 +165,7 @@ words! {
     exit_show: "单击或按 → 下一张，按 Esc 退出", "Click or press → for the next slide, Esc to stop";
     deck_hint: "单击选中，拖动移动，拖四角改大小；双击文字就能改。", "Click to select, drag to move, drag a corner to resize. Double-click text to change it.";
     add_title: "单击添加标题", "Click to add a title";
+    add_subtitle: "单击添加副标题", "Click to add a subtitle";
     add_text: "单击添加文本", "Click to add text";
     obj_chart: "图表（在这里不能改）", "Chart (can't be changed here)";
     obj_diagram: "SmartArt 图形（在这里不能改）", "SmartArt (can't be changed here)";
@@ -296,6 +298,7 @@ words! {
     sheet_drawings: "这张表里有图表或图片。offsed 不显示它们，保存时会原样保留。", "This sheet has charts or pictures. offsed doesn't show them, but keeps them when you save.";
     name_box: "单元格", "Cell";
     comma: "千位分隔", "Thousands separator";
+    ask_merge: "合并后只留下第一格的内容，另外 {} 格会清空。", "Merging keeps only what is in the first cell. What is in {} more will be lost.";
     ask_delete_sheet: "要删除“{}”吗？", "Delete “{}”?";
     no_more_rows: "没有放得下的地方", "There is no room for that";
     pdf_saved: "已存为 PDF", "Saved as PDF";

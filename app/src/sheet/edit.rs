@@ -160,7 +160,7 @@ pub fn name_of(range: [i32; 4]) -> String {
 impl Editing {
     pub fn new(m: &UserModel, text: Option<&str>, in_bar: bool) -> Editing {
         let (sheet, row, column) = m.get_selected_cell();
-        let was = m.get_cell_content(sheet, row, column).unwrap_or_default();
+        let was = m.get_cell_content_to_edit(sheet, row, column).unwrap_or_default();
         let typing = text.is_some();
         let text = text.map_or_else(|| was.clone(), str::to_string);
         let cursor = Some(text.chars().count());

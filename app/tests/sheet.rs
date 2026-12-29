@@ -575,3 +575,137 @@ fn rows_are_as_high_as_their_texts() {
     d.double_click(row.center().x, row.max.y);
     assert_eq!(d.place("A1").height(), low);
 }
+
+/// A list of which only the lines of Rome are seen
+fn only_rome() -> Driver {
+    let mut d = with(&["Name\tCity\tAge", "Ann\tOslo\t1", "Bob\tRome\t2", "Cid\tOslo\t3", "Dan\tRome\t4"]);
+    d.click_on("A1");
+    d.key("Ctrl+Shift+L").settle();
+    d.press("Filter B").press("Oslo").press("OK");
+    d
+}
+
+#[test]
+fn what_a_filter_hides_stays_as_it_is() {
+    let all = "Name Ann Bob Cid Dan ";
+    let mut d = only_rome();
+    // copied without the hidden ones, and pasted next to each other
+    select(&mut d, "A3", "C5");
+    d.key("Ctrl+C").settle();
+    assert_eq!(d.computer.borrow().clip.text, "Bob\tRome\t2\nDan\tRome\t4");
+    let html = d.computer.borrow().clip.html.clone();
+    assert!(!html.contains("Cid") && html.contains("Dan"), "{html}");
+    d.click_on("E10").key("Ctrl+V").settle();
+    assert_eq!(shown(&mut d, "E10 E11 E12"), ["Bob", "Dan", ""]);
+    d.key("Ctrl+Z").settle();
+    // whole columns too
+    d.click_on("A1").key("Ctrl+Space").key("Ctrl+C").settle();
+    let clip = d.computer.borrow().clip.clone();
+    assert!(clip.html.contains("Dan") && !clip.html.contains("Ann"), "{}", clip.html);
+    // cleared
+    select(&mut d, "A3", "C5");
+    d.key("Delete").settle();
+    assert_eq!(column(&mut d, "A", 5), "Name Ann  Cid ");
+    d.key("Ctrl+Z").settle();
+    assert_eq!(column(&mut d, "A", 6), all);
+    // filled: only those that are seen, with the first one of them
+    select(&mut d, "A3", "A5");
+    d.key("Ctrl+D").settle();
+    assert_eq!(column(&mut d, "A", 6), "Name Ann Bob Cid Bob ");
+    d.key("Ctrl+Z").settle();
+    // one thing into all of them
+    d.click_on("C3").key("Ctrl+C").settle();
+    select(&mut d, "A3", "A5");
+    d.key("Ctrl+V").settle();
+    assert_eq!(column(&mut d, "A", 6), "Name Ann 2 Cid 2 ");
+    d.key("Ctrl+Z").settle();
+    // and the lines themselves deleted
+    let (from, to) = (d.place("A3").center(), d.place("A5").center());
+    d.drag([14.0, from.y], [14.0, to.y]);
+    d.right_click(14.0, from.y).press("Delete rows");
+    assert_eq!(column(&mut d, "A", 5), "Name Ann Cid  ");
+    d.key("Ctrl+Z").settle();
+    assert_eq!(column(&mut d, "A", 6), all);
+}
+
+#[test]
+fn columns_become_wide_enough_for_numbers() {
+    let wide = |d: &mut Driver, c: i32| saved(d).m.get_column_width(0, c).unwrap();
+    let mut d = blank();
+    let usual = wide(&mut d, 1);
+    d.click_on("A1").text("13800138000").key("Enter").settle();
+    d.click_on("B1").text("2026-12-29").key("Enter").settle();
+    d.click_on("C1").text("a text that is longer than that").key("Enter").settle();
+    d.click_on("D1").text("0.123456789012").key("Enter").settle();
+    assert!(wide(&mut d, 1) > usual && wide(&mut d, 2) > usual);
+    assert_eq!((wide(&mut d, 3), wide(&mut d, 4)), (usual, usual));
+    // in one step with what was typed
+    d.key("Ctrl+Z").key("Ctrl+Z").key("Ctrl+Z").settle();
+    assert_eq!((wide(&mut d, 2), shown(&mut d, "B1")), (usual, vec![String::new()]));
+    // but not a column that was given a width
+    let edge = |d: &mut Driver| {
+        let a = d.place("B1");
+        [a.max.x, a.min.y - 8.0]
+    };
+    let e = edge(&mut d);
+    d.drag(e, [e[0] - 20.0, e[1]]);
+    let narrow = wide(&mut d, 2);
+    assert!(narrow < usual);
+    d.click_on("B1").text("2026-12-29").key("Enter").settle();
+    assert_eq!(wide(&mut d, 2), narrow);
+    // pasted, filled and formatted ones too
+    let mut d = with(&["2026-12-30\t5"]);
+    assert!(wide(&mut d, 1) > usual);
+    d.click_on("B1").text("12345678").key("Enter").settle();
+    assert_eq!(wide(&mut d, 2), usual);
+    d.click_on("B1").press("Currency").settle();
+    assert!(wide(&mut d, 2) > usual);
+}
+
+#[test]
+fn a_line_break_makes_two_lines() {
+    let mut d = blank();
+    d.click_on("B2").text("one").key("Alt+Enter").text("two").key("Enter").settle();
+    let b = saved(&mut d);
+    assert_eq!(b.m.get_cell_content(0, 2, 2).unwrap(), "one\ntwo");
+    assert!(b.m.get_cell_style(0, 2, 2).unwrap().alignment.unwrap().wrap_text);
+    // the row is as high as both, without having been given a height
+    assert!(d.place("B2").height() > 1.7 * d.place("B3").height());
+    assert_eq!(b.m.get_row_height(0, 2).unwrap(), ironcalc_base::DEFAULT_ROW_HEIGHT);
+    // a click on it selects this cell, and none of those that were under the pointer before
+    let c = d.place("B2");
+    d.click(c.center().x, c.min.y + 3.0).settle();
+    d.key("Ctrl+C").settle();
+    assert_eq!(d.computer.borrow().clip.text.trim_matches('"').trim(), "one\ntwo");
+}
+
+#[test]
+fn merging_asks_before_it_drops_anything() {
+    let mut d = with(&["a\tb\tc", "1\t\t"]);
+    select(&mut d, "A1", "C1");
+    d.press("Merge cells").press("Cancel");
+    assert_eq!(saved(&mut d).m.get_merged_cells(0).unwrap().len(), 0);
+    d.press("Merge cells").key("Enter").settle();
+    let b = saved(&mut d);
+    assert_eq!(b.m.get_merged_cells(0).unwrap().len(), 1);
+    assert_eq!(shown(&mut d, "A1 B1 C1 A2"), ["a", "", "", "1"]);
+    // in one step
+    d.key("Ctrl+Z").settle();
+    assert_eq!(saved(&mut d).m.get_merged_cells(0).unwrap().len(), 0);
+    assert_eq!(shown(&mut d, "A1 B1 C1 A2"), ["a", "b", "c", "1"]);
+    // where nothing is lost it does not ask
+    select(&mut d, "A2", "C2");
+    d.press("Merge cells").settle();
+    assert_eq!(saved(&mut d).m.get_merged_cells(0).unwrap().len(), 1);
+}
+
+#[test]
+fn percentages_are_typed_as_such() {
+    let mut d = blank();
+    select(&mut d, "A1", "A3");
+    d.press("Percent");
+    d.text("15").key("Enter").text("2.5").key("Enter").text("7%").key("Enter").settle();
+    assert_eq!(shown(&mut d, "A1 A2 A3"), ["15%", "3%", "7%"]);
+    d.click_on("A2").key("F2").key("Backspace").key("Backspace").text("6").key("Enter").settle();
+    assert_eq!(saved(&mut d).m.get_cell_content(0, 2, 1).unwrap(), "0.026");
+}

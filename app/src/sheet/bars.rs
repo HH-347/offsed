@@ -194,7 +194,11 @@ impl Workbook {
                 let whole = area.width >= LAST_COLUMN || area.height >= LAST_ROW;
                 let tip = if joined { t().unmerge } else { t().merge };
                 if tool("merge", tip).on(joined).enabled(!whole && (joined || (area.width > 1 || area.height > 1))).show(ui, icons).clicked() {
-                    self.act(|b| if joined { b.m.unmerge_cells(&b.area()) } else { b.m.merge_cells_center(&b.area()) });
+                    if joined {
+                        self.act(|b| b.m.unmerge_cells(&b.area()));
+                    } else {
+                        self.merge(false);
+                    }
                 }
                 gap(ui);
                 self.format_tools(ui, icons, &style.num_fmt);
@@ -241,32 +245,12 @@ impl Workbook {
     pub fn fit_rows(&mut self, text: &mut crate::text::TextEngine) {
         let area = self.area();
         let sizes = &self.sizes();
-        let Ok((rows, columns)) = self.m.get_used_area(area.sheet) else { return };
-        let merged = &self.merged();
-        let mut merged = grid::MergedRows::new(merged);
-        let mut heights = Vec::new();
-        for row in area.row..(area.row + area.height).min(rows + 1).min(area.row + 2000) {
-            if self.m.get_row_height(area.sheet, row).is_ok_and(|h| h == ironcalc_base::DEFAULT_ROW_HEIGHT) {
-                continue;
-            }
-            let mut highest = sizes.default_height;
-            for column in 1..=columns.min(200) {
-                let Ok(value) = self.m.get_formatted_cell_value(area.sheet, row, column) else { continue };
-                if value.is_empty() || merged.at(row, column).is_some() {
-                    continue;
-                }
-                let Ok(style) = self.m.get_cell_style(area.sheet, row, column) else { continue };
-                let wrap = style.alignment.as_ref().is_some_and(|a| a.wrap_text);
-                let width = grid::column_width(&self.m, sizes, area.sheet, column) - 5.0;
-                let lines = crate::text::Lines { width: wrap.then_some(width.max(4.0)), ..Default::default() };
-                let laid = self.texts.get(text, &value, &grid::cell_look(&self.m, &style, 1.0), lines);
-                highest = highest.max((laid.size().y + 1.0).ceil());
-            }
-            let now = grid::row_height(&self.m, sizes, area.sheet, row);
-            if now > 0.0 && (now - highest).abs() > 1.0 {
-                heights.push((row, highest));
-            }
-        }
+        let rows: Vec<i32> = (area.row..area.row + area.height.min(2000)).collect();
+        let mut heights = self.heights_needed(area.sheet, &rows, text);
+        heights.retain(|(row, height)| {
+            let now = grid::row_height(&self.m, sizes, area.sheet, *row);
+            now > 0.0 && (now - height).abs() > 1.0
+        });
         if !heights.is_empty() {
             self.act(|b| heights.iter().try_for_each(|(r, h)| b.m.set_rows_height(area.sheet, *r, *r, sizes.engine_height(*h))));
         }
@@ -279,7 +263,11 @@ impl Workbook {
         }
         let a = self.area();
         let style = |r: i32, c: i32| self.m.get_cell_style(a.sheet, r, c).unwrap_or_default();
-        let rows = (a.row..a.row + a.height.min(200)).map(|r| (a.column..a.column + a.width.min(100)).map(|c| style(r, c)).collect()).collect();
+        let rows = self.shown_rows(a.row, a.row + a.height.min(200) - 1);
+        let rows: Vec<Vec<_>> = rows.into_iter().map(|r| (a.column..a.column + a.width.min(100)).map(|c| style(r, c)).collect()).collect();
+        if rows.is_empty() {
+            return;
+        }
         self.painter = Some((rows, keep));
     }
 
@@ -346,9 +334,11 @@ impl Workbook {
         let v = self.m.get_selected_view();
         let text = match &self.editing {
             Some(e) => e.text.clone(),
-            None => self.m.get_cell_content(v.sheet, v.row, v.column).unwrap_or_default(),
+            None => self.m.get_cell_content_to_edit(v.sheet, v.row, v.column).unwrap_or_default(),
         };
-        let lines = text.lines().count().clamp(1, 6) as f32;
+        // (it only becomes higher for who types in it: the cells must not move away under the
+        // pointer that has just clicked one)
+        let lines = if self.editing.as_ref().is_some_and(|e| e.in_bar) { text.split('\n').count().clamp(1, 6) as f32 } else { 1.0 };
         let height = 12.0 + lines * 16.0;
         let frame = egui::Frame::new().fill(theme.paper).inner_margin(egui::Margin::symmetric(6, 2));
         egui::Panel::top("formula").frame(frame).show(ui, |ui| {
@@ -637,8 +627,9 @@ impl Workbook {
                 self.todo = Some(Todo::Paste { values: true });
             }
             menu_line(ui);
-            let (rows, columns) = (r2 - r1 + 1, c2 - c1 + 1);
+            let columns = c2 - c1 + 1;
             if !whole_columns {
+                let rows = (r2 - r1 + 1) as usize - self.m.get_filtered_rows(self.sheet(), r1, r2).map_or(0, |hidden| hidden.len());
                 let label = if rows == 1 { t().insert_row.to_string() } else { fill(t().insert_rows, &[&rows]) };
                 if line(ui, "rowAbove", &label, if whole_rows { "Ctrl++" } else { "" }) {
                     self.insert(Some(true));
@@ -769,6 +760,11 @@ impl Workbook {
                     _ => {}
                 }
             }
+            Dialog::Merge(lost) => match ask(&ctx, cx.theme, &fill(t().ask_merge, &[&lost]), None, &[t().merge, t().cancel]) {
+                None => next = Some(Dialog::Merge(lost)),
+                Some(0) => self.merge(true),
+                _ => {}
+            },
             Dialog::Format(mut format) => {
                 let mut done = None;
                 let closed = window(&ctx, "format", 380.0, |ui| {

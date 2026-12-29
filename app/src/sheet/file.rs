@@ -52,6 +52,7 @@ fn read(bytes: &[u8], title: &str, info: &Info) -> Result<UserModel<'static>> {
         model.evaluate();
     }
     let mut m = UserModel::from_model(model);
+    m.leave_row_heights();
     m.load_filters(serde_json::from_value(serde_json::to_value(&info.filters)?)?);
     Ok(m)
 }
@@ -77,6 +78,7 @@ fn empty(title: &str) -> Result<UserModel<'static>> {
         font.scheme = ironcalc_base::types::FontScheme::None;
     }
     let mut m = UserModel::from_model(model);
+    m.leave_row_heights();
     // by itself it has a way of its own to count days before March 1900
     m.set_date_system(DateSystem::Excel1900);
     Ok(m)

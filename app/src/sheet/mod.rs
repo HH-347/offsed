@@ -46,6 +46,8 @@ enum Drag {
 
 enum Dialog {
     DeleteSheet(u32),
+    /// Merge cells although so many of them lose what is in them
+    Merge(usize),
     Link { url: String, label: String, had: bool },
     Format(String),
     Problem(String),
@@ -68,6 +70,7 @@ struct FilterMenu {
 /// What the engine finds wrong, in words for people
 fn explain(problem: &str) -> String {
     let known = [
+        ("a filter hides rows", t().filter_in_the_way),
         ("merged cell", t().merged_in_the_way),
         ("array formula", t().part_of_array),
         ("not enough room", t().no_room),
@@ -95,6 +98,8 @@ pub struct Workbook {
     /// An input method has begun a word, and with it to edit a cell
     composing: bool,
     drag: Option<Drag>,
+    /// Where the button was pressed, until the pointer has moved from there
+    pressed_at: Option<Pos2>,
     copied: Option<Copied>,
     /// Around what was copied, until something else is done
     marked: Option<(u32, [i32; 4])>,
@@ -121,6 +126,11 @@ pub struct Workbook {
     printing: Option<print::Setup>,
     /// Sheets of which was said that there is something on them that is not shown
     told: Vec<u32>,
+    /// Cells that just got new contents: their columns and rows still have to become large
+    /// enough. And how many changes there were before that
+    unsettled: (Vec<Area>, usize),
+    /// The heights that rows got that way, by the id of the sheet: nobody chose them
+    own_heights: HashMap<(u32, i32), f64>,
 }
 
 impl Workbook {
@@ -152,6 +162,7 @@ impl Workbook {
             editing: None,
             composing: false,
             drag: None,
+            pressed_at: None,
             copied: None,
             marked: None,
             to_clipboard: None,
@@ -171,6 +182,8 @@ impl Workbook {
             follow: None,
             printing: None,
             told: Vec::new(),
+            unsettled: Default::default(),
+            own_heights: HashMap::new(),
         };
         book.look_as_saved();
         book
@@ -286,7 +299,16 @@ impl Workbook {
         self.poll();
     }
     fn restyle(&mut self, path: &str, value: &str) {
+        let before = self.m.count_changes();
         self.act(|b| b.m.update_range_style(&b.area(), path, value));
+        if path == "num_fmt" || path == "alignment.wrap_text" || (path.starts_with("font.") && path != "font.color") {
+            self.settle(self.area(), before);
+        }
+    }
+    /// The rows from `first` to `last` without those that a filter hides
+    fn shown_rows(&self, first: i32, last: i32) -> Vec<i32> {
+        let hidden = self.m.get_filtered_rows(self.sheet(), first, last).unwrap_or_default();
+        (first..=last).filter(|r| hidden.binary_search(r).is_err()).collect()
     }
 
     // ------------------------------------------------------------ typing
@@ -308,10 +330,13 @@ impl Workbook {
     /// Puts what is being typed into its cell.
     fn finish_editing(&mut self) -> Result<(), String> {
         let Some(e) = &self.editing else { return Ok(()) };
-        if e.text != e.was {
-            self.m.set_user_input(e.sheet, e.row, e.column, &e.text)?;
-        }
         let sheet = e.sheet;
+        if e.text != e.was {
+            let before = self.m.count_changes();
+            self.m.set_user_input(e.sheet, e.row, e.column, &e.text)?;
+            let area = Area { sheet: e.sheet, row: e.row, column: e.column, width: 1, height: 1 };
+            self.settle(area, before);
+        }
         self.editing = None;
         if sheet != self.sheet() {
             let _ = self.m.set_selected_sheet(sheet);
@@ -538,19 +563,22 @@ impl Workbook {
     fn fill_from_edge(&mut self, down: bool) {
         let all = self.range();
         let [r1, c1, r2, c2] = self.used_of(all);
-        if if down { r1 == r2 } else { c1 == c2 } {
+        let rows = self.shown_rows(r1, r2);
+        let (Some(&top), Some(&second)) = (rows.first(), rows.get(1).or(rows.first())) else { return };
+        if if down { top == second } else { c1 == c2 } {
             return;
         }
-        let edge = if down { [r1, c1, r1, c2] } else { [r1, c1, r2, c1] };
+        let edge = if down { [top, c1, top, c2] } else { [r1, c1, r2, c1] };
+        let before = self.m.count_changes();
         self.act(|b| {
             b.m.set_selected_cell(edge[0], edge[1])?;
             b.m.set_selected_range(edge[0], edge[1], edge[2], edge[3])?;
             let own = b.m.copy_to_clipboard()?;
-            let (sheet, data) = (own.sheet, own.data);
-            b.tile(sheet, (edge[0], edge[1], edge[2], edge[3]), &data, if down { [r1 + 1, c1, r2, c2] } else { [r1, c1 + 1, r2, c2] })?;
+            b.tile(own.sheet, own.range, &own.data, if down { [second, c1, r2, c2] } else { [r1, c1 + 1, r2, c2] })?;
             b.m.set_selected_cell(r1, c1)?;
             b.m.set_selected_range(r1, c1, all[2], all[3])
         });
+        self.settle(Area { sheet: self.sheet(), row: r1, column: c1, width: c2 - c1 + 1, height: r2 - r1 + 1 }, before);
     }
 
     /// Pastes as often as it takes to fill an area.
@@ -558,7 +586,9 @@ impl Workbook {
         let (height, width) = (from.2 - from.0 + 1, from.3 - from.1 + 1);
         self.m.pause_evaluation();
         let mut result = Ok(());
-        'all: for r in (to[0]..=to[2]).step_by(height as usize) {
+        // (the engine passes over the rows that a filter hides)
+        let rows = self.shown_rows(to[0], to[2]);
+        'all: for r in rows.into_iter().step_by(height as usize) {
             for c in (to[1]..=to[3]).step_by(width as usize) {
                 result = self.m.set_selected_cell(r, c).and_then(|()| self.m.paste_from_clipboard(sheet, from, data, false));
                 if result.is_err() {
@@ -578,14 +608,16 @@ impl Workbook {
         let (sheet, row, column) = self.m.get_selected_cell();
         // the engine knows what time it is where the person is
         let formula = if time { "=TEXT(NOW(),\"h:mm\")" } else { "=TEXT(TODAY(),\"yyyy-mm-dd\")" };
+        let before = self.m.count_changes();
         self.act(|b| {
-            let was = b.m.get_cell_content(sheet, row, column)?;
+            let was = b.m.get_cell_content_to_edit(sheet, row, column)?;
             b.m.set_user_input(sheet, row, column, formula)?;
             let now = b.m.get_formatted_cell_value(sheet, row, column)?;
             b.m.undo()?;
             let _ = was;
             b.m.set_user_input(sheet, row, column, &now)
         });
+        self.settle(Area { sheet, row, column, width: 1, height: 1 }, before);
     }
 
     /// Writes a sum of the numbers above or to the left.
@@ -616,7 +648,9 @@ impl Workbook {
         let rows = rows.unwrap_or(!(r1 == 1 && r2 == LAST_ROW));
         self.act(|b| {
             let sheet = b.sheet();
-            if rows { b.m.insert_rows(sheet, r1, r2 - r1 + 1) } else { b.m.insert_columns(sheet, c1, c2 - c1 + 1) }
+            // (as many as can be seen, without those that a filter hides)
+            let hidden = b.m.get_filtered_rows(sheet, r1, r2)?.len() as i32;
+            if rows { b.m.insert_rows(sheet, r1, (r2 - r1 + 1 - hidden).max(1)) } else { b.m.insert_columns(sheet, c1, c2 - c1 + 1) }
         });
     }
     fn delete(&mut self, rows: Option<bool>) {
@@ -660,27 +694,131 @@ impl Workbook {
         self.act(|b| widths.iter().try_for_each(|(c, w)| b.m.set_columns_width(sheet, *c, *c, sizes.engine_width(*w))));
     }
 
+    /// Remembers that the columns and rows of these cells may have to become larger, if
+    /// anything was changed since there were `before` changes: the texts can only be measured
+    /// while a picture is drawn.
+    fn settle(&mut self, area: Area, before: usize) {
+        let now = self.m.count_changes();
+        if now > before {
+            self.unsettled.0.push(area);
+            self.unsettled.1 = now - 1;
+        }
+    }
+
+    /// Columns and rows whose size nobody chose become large enough for what was just put in
+    /// them.
+    fn settle_sizes(&mut self, text: &mut crate::text::TextEngine) {
+        let (areas, before) = std::mem::take(&mut self.unsettled);
+        let sheet = self.sheet();
+        for area in areas.iter().filter(|a| a.sheet == sheet) {
+            self.widen_columns(area, text);
+            self.raise_rows(area, text);
+        }
+        if !areas.is_empty() {
+            self.m.join_changes(before);
+            self.poll();
+        }
+    }
+
+    /// A date that is a row of `#`, or half a telephone number, helps nobody.
+    fn widen_columns(&mut self, area: &Area, text: &mut crate::text::TextEngine) {
+        let (sheet, sizes) = (area.sheet, self.sizes());
+        let mut widths: HashMap<i32, f32> = HashMap::new();
+        for (row, column, shown) in self.m.get_numbers_to_fit(area).unwrap_or_default() {
+            let Ok(style) = self.m.get_cell_style(sheet, row, column) else { continue };
+            let look = grid::cell_look(&self.m, &style, 1.0);
+            let wide = self.texts.get(text, &shown, &look, crate::text::Lines::default()).layout.full_width();
+            let widest = widths.entry(column).or_default();
+            *widest = widest.max((wide + 8.0).ceil().min(400.0));
+        }
+        for (column, width) in widths {
+            if width > column_width(&self.m, &sizes, sheet, column) {
+                let _ = self.m.widen_column(sheet, column, sizes.engine_width(width));
+            }
+        }
+    }
+
+    /// Rows without a height are as high as what is in them anyway. But files often say how
+    /// high they were when they were saved, which is not enough for one more line.
+    fn raise_rows(&mut self, area: &Area, text: &mut crate::text::TextEngine) {
+        let (sheet, id, sizes) = (area.sheet, self.sheet_id(), self.sizes());
+        let Ok(worksheet) = self.m.get_model().workbook.worksheet(sheet) else { return };
+        let own = |r: i32| self.own_heights.get(&(id, r)).is_some_and(|h| self.m.get_row_height(sheet, r).as_ref() == Ok(h));
+        let of_the_file = |r: &ironcalc_base::types::Row| !r.hidden && (!r.custom_height || own(r.r));
+        let rows: Vec<i32> = worksheet.rows.iter().filter(|r| (area.row..area.row + area.height).contains(&r.r) && of_the_file(r)).map(|r| r.r).take(2000).collect();
+        for (row, height) in self.heights_needed(sheet, &rows, text) {
+            if height > grid::row_height(&self.m, &sizes, sheet, row) + 1.0 && self.m.set_rows_height(sheet, row, row, sizes.engine_height(height)).is_ok() {
+                self.own_heights.insert((id, row), self.m.get_row_height(sheet, row).unwrap_or_default());
+            }
+        }
+    }
+
+    /// How high these rows have to be for what is in them. (Rows without a height of their own
+    /// are that high anyway, and left out.)
+    fn heights_needed(&mut self, sheet: u32, rows: &[i32], text: &mut crate::text::TextEngine) -> Vec<(i32, f32)> {
+        let sizes = &self.sizes();
+        let (last, columns) = self.used(sheet);
+        let merged = &self.merged();
+        let mut merged = grid::MergedRows::new(merged);
+        let mut heights = Vec::new();
+        for row in rows.iter().copied().filter(|r| *r <= last) {
+            if self.m.get_row_height(sheet, row).is_ok_and(|h| h == ironcalc_base::DEFAULT_ROW_HEIGHT) {
+                continue;
+            }
+            let mut highest = sizes.default_height;
+            for column in 1..=columns.min(200) {
+                let Ok(value) = self.m.get_formatted_cell_value(sheet, row, column) else { continue };
+                if value.is_empty() || merged.at(row, column).is_some() {
+                    continue;
+                }
+                let Ok(style) = self.m.get_cell_style(sheet, row, column) else { continue };
+                let wrap = style.alignment.as_ref().is_some_and(|a| a.wrap_text);
+                let width = column_width(&self.m, sizes, sheet, column) - 5.0;
+                let lines = crate::text::Lines { width: wrap.then_some(width.max(4.0)), ..Default::default() };
+                let laid = self.texts.get(text, &value, &grid::cell_look(&self.m, &style, 1.0), lines);
+                highest = highest.max((laid.size().y + 1.0).ceil());
+            }
+            heights.push((row, highest));
+        }
+        heights
+    }
+
+    /// Merges the selected cells. If that drops what is in some of them, the person is asked.
+    fn merge(&mut self, sure: bool) {
+        let area = self.area();
+        let hidden = self.m.get_filtered_rows(area.sheet, area.row, area.row + area.height - 1).unwrap_or_default();
+        let lost = self.m.count_lost_by_merging(&area).unwrap_or(0);
+        if lost > 0 && !sure && hidden.is_empty() {
+            self.dialog = Some(Dialog::Merge(lost));
+            return;
+        }
+        self.act(|b| {
+            b.m.clear_for_merging(&area)?;
+            b.m.merge_cells_center(&area)
+        });
+    }
+
     // ------------------------------------------------------------ clipboard
 
     fn copy(&mut self, cut: bool) {
         let Ok(c) = self.m.copy_to_clipboard() else { return };
-        let html = self.html_of(c.range);
-        self.to_clipboard = Some(Clip { text: c.csv.clone(), html, image: None });
-        let (r1, c1, r2, c2) = c.range;
+        let (r1, c1, r2, c2) = c.area;
+        let html = self.html_of(self.used_of([r1, c1, r2, c2]));
+        self.to_clipboard = Some(Clip { text: c.csv.clone(), html, ..Clip::default() });
         self.marked = Some((c.sheet, [r1, c1, r2, c2]));
         self.copied = Some(Copied { text: c.csv, sheet: c.sheet, range: c.range, data: c.data, cut });
     }
 
     /// The cells as a table, for other programs. They take the text if there is none, as
     /// for very many cells.
-    fn html_of(&self, (r1, c1, r2, c2): (i32, i32, i32, i32)) -> String {
+    fn html_of(&self, [r1, c1, r2, c2]: [i32; 4]) -> String {
         if i64::from(r2 - r1 + 1) * i64::from(c2 - c1 + 1) > 100_000 {
             return String::new();
         }
         let sheet = self.sheet();
         let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\n', "<br>");
         let mut html = String::from("<table>");
-        for r in r1..=r2 {
+        for r in self.shown_rows(r1, r2) {
             html.push_str("<tr>");
             for c in c1..=c2 {
                 let text = self.m.get_formatted_cell_value(sheet, r, c).unwrap_or_default();
@@ -710,13 +848,14 @@ impl Workbook {
         let same = |a: &str, b: &str| a.replace("\r\n", "\n").trim_end_matches('\n') == b.replace("\r\n", "\n").trim_end_matches('\n');
         let own = self.copied.take().filter(|c| same(&c.text, &clip.text));
         self.marked = None;
+        let before = self.m.count_changes();
         if let Some(own) = own.filter(|_| !values) {
             let (r1, c1, r2, c2) = own.range;
             let (height, width) = (r2 - r1 + 1, c2 - c1 + 1);
             let to = self.used_of(self.range());
-            let (rows, columns) = (to[2] - to[0] + 1, to[3] - to[1] + 1);
+            let (rows, columns) = (self.shown_rows(to[0], to[2]).len() as i32, to[3] - to[1] + 1);
             // cells that are selected and that it fits into several times are filled with it
-            let several = !own.cut && (rows, columns) != (height, width) && rows % height == 0 && columns % width == 0 && i64::from(rows) * i64::from(columns) <= 200_000;
+            let several = !own.cut && (rows, columns) != (height, width) && rows > 0 && rows % height == 0 && columns % width == 0 && i64::from(rows) * i64::from(columns) <= 200_000;
             self.act(|b| {
                 if several {
                     return b.tile(own.sheet, own.range, &own.data, to);
@@ -733,6 +872,7 @@ impl Workbook {
             let sheet = self.sheet();
             self.act(|b| b.m.paste_csv_string(&Area { sheet, row: r1, column: c1, width: 1, height: 1 }, clip.text.trim_end_matches(['\r', '\n'])));
         }
+        self.settle(self.area(), before);
         self.reveal = true;
     }
 
@@ -896,6 +1036,7 @@ impl Workbook {
             view = View::new(&self.m, sizes, sheet, area, self.zoom, &mut scroll);
         }
         self.pointer(ui, cx, &response, &view, sizes, &mut scroll);
+        self.settle_sizes(cx.text);
         // (what the pointer did can have changed the sheet)
         view = View::new(&self.m, sizes, sheet, area, self.zoom, &mut scroll);
 
@@ -1088,6 +1229,7 @@ impl Workbook {
                 // (handled when the button is let go)
             }
             self.press(ui, view, p, heads, sides, column_edge, row_edge, on_handle, shift);
+            self.pressed_at = Some(p);
         }
         if response.secondary_clicked() {
             self.press_menu(view, p, heads, sides);
@@ -1139,7 +1281,13 @@ impl Workbook {
             }
         }
         let (row, column) = view.cell_at(p);
+        // (a click selects one cell, also if the cells have moved since the button was pressed)
+        if self.pressed_at.is_some_and(|at| at.distance(p) > 3.0) {
+            self.pressed_at = None;
+        }
+        let still = self.pressed_at.is_some();
         match self.drag.take() {
+            Some(drag @ (Drag::Cells | Drag::Columns { .. } | Drag::Rows { .. } | Drag::Reference)) if still => self.drag = Some(drag),
             Some(Drag::Cells) => {
                 let _ = self.m.on_area_selecting(row, column);
                 self.drag = Some(Drag::Cells);
@@ -1287,11 +1435,13 @@ impl Workbook {
         match self.drag.take() {
             Some(Drag::Fill { area, to: Some((down, to)) }) => {
                 let [r1, c1, r2, c2] = area;
+                let before = self.m.count_changes();
                 self.act(|b| {
                     let area = Area { sheet: b.sheet(), row: r1, column: c1, width: c2 - c1 + 1, height: r2 - r1 + 1 };
                     if down { b.m.auto_fill_rows(&area, to) } else { b.m.auto_fill_columns(&area, to) }
                 });
                 let _ = if down { self.m.set_selected_range(r1.min(to), c1, r2.max(to), c2) } else { self.m.set_selected_range(r1, c1.min(to), r2, c2.max(to)) };
+                self.settle(self.area(), before);
             }
             Some(Drag::Cells) => {
                 if let Some((styles, keep)) = self.painter.take() {
@@ -1322,8 +1472,10 @@ impl Workbook {
             }
         }
         if to > r2 {
+            let before = self.m.count_changes();
             self.act(|b| b.m.auto_fill_rows(&Area { sheet, row: r1, column: c1, width: c2 - c1 + 1, height: r2 - r1 + 1 }, to));
             let _ = self.m.set_selected_range(r1, c1, to, c2);
+            self.settle(self.area(), before);
         }
     }
 

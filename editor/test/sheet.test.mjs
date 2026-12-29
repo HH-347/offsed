@@ -395,6 +395,112 @@ test('a filter hides rows, is saved the way Excel does it, and comes back', asyn
   await app.close();
 });
 
+// selects cells: row and column of the first and of the last one
+const range = (app, r1, c1, r2, c2) => app.page.evaluate((r) => {
+  const s = window.offsed.sheet();
+  s.model.setSelectedCell(r[0], r[1]);
+  s.model.setSelectedRange(...r);
+  s.refresh();
+  s.focus();
+}, [r1, c1, r2, c2]);
+
+test('what a filter hides is not changed', async () => {
+  const app = await newPage({ context: { permissions: ['clipboard-read', 'clipboard-write'] } });
+  await app.page.click('.home-actions button >> nth=1');
+  await app.page.waitForSelector('.sheet canvas');
+  await app.page.evaluate(() => {
+    const s = window.offsed.sheet();
+    [['Name', 'City'], ['Ann', 'Oslo'], ['Bob', 'Rome'], ['Cid', 'Oslo'], ['Dan', 'Rome']]
+      .forEach((row, r) => row.forEach((v, c) => s.model.setUserInput(0, r + 1, c + 1, v)));
+    s.model.setSelectedCell(1, 1);
+    s.refresh();
+  });
+  await app.page.click('[aria-label="Filter (Ctrl+Shift+L)"]');
+  await app.page.locator('.ic-filter-button').nth(1).click();
+  await app.page.locator('.ic-filter-item', { hasText: 'Oslo' }).click();
+  await app.page.click('.ic-filter-ok');
+  const press = (k) => app.page.keyboard.press(k);
+  await range(app, 3, 1, 5, 2);
+  await press('Control+c');
+  assert.equal(await app.page.evaluate(() => navigator.clipboard.readText()), 'Bob\tRome\nDan\tRome');
+  await select(app, 10, 1);
+  await press('Control+v');
+  await app.page.waitForFunction(() => window.offsed.sheet().model.getFormattedCellValue(0, 11, 1) === 'Dan');
+  assert.deepEqual([await show(app, 10, 1), await show(app, 12, 1)], ['Bob', '']);
+  await press('Control+z');
+  await range(app, 3, 1, 5, 2);
+  await press('Delete');
+  assert.deepEqual(await column(app, 1, 5), ['Name', 'Ann', '', 'Cid', '']);
+  await press('Control+z');
+  assert.deepEqual(await column(app, 1, 5), ['Name', 'Ann', 'Bob', 'Cid', 'Dan']);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('merging asks before it drops anything, and percentages are typed as such', async () => {
+  const app = await newPage();
+  await app.page.click('.home-actions button >> nth=1');
+  await app.page.waitForSelector('.sheet canvas');
+  await app.page.evaluate(() => { const { model } = window.offsed.sheet(); ['a', 'b', 'c'].forEach((v, i) => model.setUserInput(0, 1, i + 1, v)); });
+  const merged = () => app.page.evaluate(() => window.offsed.sheet().model.getMergedCells(0).length);
+  const row = () => app.page.evaluate(() => [1, 2, 3].map((c) => window.offsed.sheet().model.getFormattedCellValue(0, 1, c)));
+  const merge = async () => {
+    await app.page.click('[aria-label="Merge cells"]');
+    await app.page.getByText('Merge cells', { exact: true }).last().click();
+  };
+  await range(app, 1, 1, 1, 3);
+  await merge();
+  const box = app.page.locator('.ic-modal-dialog');
+  assert.match(await box.innerText(), /What is in 2 more will be lost/);
+  await box.locator('button', { hasText: 'Cancel' }).click();
+  assert.deepEqual([await merged(), await row()], [0, ['a', 'b', 'c']]);
+  await merge();
+  await box.locator('button', { hasText: 'Merge cells' }).click();
+  assert.deepEqual([await merged(), await row()], [1, ['a', '', '']]);
+  await app.page.evaluate(() => window.offsed.sheet().focus());
+  await app.page.keyboard.press('Control+z');
+  assert.deepEqual([await merged(), await row()], [0, ['a', 'b', 'c']]);
+
+  await app.page.evaluate(() => window.offsed.sheet().model.updateRangeStyle({ sheet: 0, row: 5, column: 1, width: 1, height: 1 }, 'num_fmt', '0%'));
+  await select(app, 5, 1);
+  await app.page.keyboard.type('15');
+  await app.page.keyboard.press('Enter');
+  assert.equal(await show(app, 5, 1), '15%');
+  await select(app, 5, 1);
+  assert.equal(await app.page.evaluate(() => window.offsed.sheet().model.getCellContent(0, 5, 1)), '15%');
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
+test('a column becomes wide enough for a date or a long number, unless it was given a width', async () => {
+  const app = await newPage();
+  await app.page.click('.home-actions button >> nth=1');
+  await app.page.waitForSelector('.sheet canvas');
+  const width = (c) => app.page.evaluate((n) => window.offsed.sheet().model.getColumnWidth(0, n), c);
+  const type = async (r, c, text) => {
+    await select(app, r, c);
+    await app.page.keyboard.type(text);
+    await app.page.keyboard.press('Enter');
+    await app.page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  };
+  const usual = await width(1);
+  await type(1, 1, '2026年12月29日');
+  await type(1, 2, 'a text that is a good deal longer than the column');
+  await type(1, 3, '1234567890.55');
+  assert.ok(await width(1) > usual);
+  assert.equal(await width(2), usual);
+  // in one step with what was typed
+  await app.page.keyboard.press('Control+z');
+  await app.page.keyboard.press('Control+z');
+  await app.page.keyboard.press('Control+z');
+  assert.deepEqual([await width(1), await show(app, 1, 1)], [usual, '']);
+  await app.page.evaluate(() => window.offsed.sheet().model.setColumnsWidth(0, 1, 1, 40));
+  await type(1, 1, '2026年12月29日');
+  assert.equal(await width(1), 40);
+  assert.deepEqual(app.errors, []);
+  await app.close();
+});
+
 test('the traces of a filter that was taken off before stay as they are', async () => {
   const app = await newPage();
   // Excel leaves the order of the last sorting, and the hidden name
